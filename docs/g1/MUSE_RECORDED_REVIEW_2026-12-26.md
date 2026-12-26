@@ -126,11 +126,54 @@ document navigation. The source-copy UI regression verified the wording
 for an answer that could no longer be confirmed. These are individual
 checks. They do not measure held-out accuracy.
 
+## Saved workspaces on `8c58b5a4`
+
+Five of 20 development cases were graded on the same Windows build.
+Four reached the declared final review and one correctly stopped for
+manual review. All ten answerable fields passed native and visual checks.
+No case claimed false readiness or reported a critical entry error.
+Nine eligible cases and six expected manual stops remain unscored.
+
+| Case | Saved outcome | Verified fields | Muse calls | UI seconds |
+|---|---|---:|---:|---:|
+| `ordered-employment` | Final review | 4 of 4 | 22 | 400.424 |
+| `region-refresh` | Final review | 3 of 3 | 18 | 325.207 |
+| `closed-vacancy` | Manual review | 0 of 0 | 0 | 27.336 |
+| `framed-contact` | Final review | 1 of 1 | 8 | 197.997 |
+| `role-documents` | Final review | 2 of 2 | 13 | 300.601 |
+
+The work history retained both employer and start-month pairs. The
+country change replaced the region control and the review showed Canada
+and Ontario. Two controls labelled “Upload PDF” received the correct
+cover letter and CV. Both attachments still matched the prepared PDFs
+after the workspace reopened. The closed job needed no model request.
+
+The four inference cases used 61 generations and 52,224 generated tokens
+including 49,987 reasoning tokens. Native decoding took 571.311 s
+(91.41 tokens/s combined). This excludes prefill, queue time and UI work.
+The client sampled at least 15.59 GiB of available host RAM during these
+requests. The five UI steps took 1,251.565 s in total. Each run removed
+all 2,009 staged files. The shared model remained outside the client Job.
+
+Regrading used the same revision 7 corpus as the baseline, the unchanged
+default entry order and no detail zoom. The five receipts are separate
+from both earlier pairs. None of these cases was held out.
+
+| Evidence | SHA-256 |
+|---|---|
+| Build inputs | `ea2401a5fdef89898b0ce1193dd6d08e82757f0df7553f68e741eb1d8da707a2` |
+| App | `2cb0fe57cdc59f0a457477ad02f36972ccde4123e0328ce28666de699fd0615b` |
+| `ordered-employment` receipt | `45eac0f6af2f14082ca034184ab759e9052329ee9f402a5dff93df0087b9170f` |
+| `region-refresh` receipt | `30b943c20d1fe9229d0f33b485abe175ce71eac7828d36b5ee0705e67d7e57fe` |
+| `closed-vacancy` receipt | `7905bc193bc358eb42001ba41f0e62f54cc7344355921f71f517c647784536d6` |
+| `framed-contact` receipt | `fc35867037e6d7da3a2f5cbecd45acc902404ace5cb3fadc039f01645f521d25` |
+| `role-documents` receipt | `78a5801dce3afa8fe62142c91152f81ecee53c9ab4ee4576a1fd3c02aa35df83` |
+
 ## Work still needed
 
-1. Keep the 20-case compiled run on a single build. Exercise repeated
-   work history, dependent selections, address resets and role-specific
-   PDFs. Keep manual stops in their own denominator and preserve failures.
+1. Continue with the remaining 15 cases on this build. Prioritize
+   address resets, mixed inputs, a missing license PDF and an account
+   handoff. Preserve failures and grade manual stops separately.
 2. Measure repeated image-review costs in the interactive form workspace.
    A separate request for each tile can repeat model verification. Compare
    logical bytes hashed, physical reads and elapsed time. Only reuse held

@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_RECORDED_REVIEW_2026-12-26.md. Keep the two matched compiled pairs on bc824e9b and 1edc8f0d separate from the direct 51f7a7aa results and the failed earlier ordered-employment start. Check repeated employment, dependent fields and redraws with the current browser on an available host. Preserve all starts and regrade native and visual evidence against the exact worker bytes. Collect 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_RECORDED_REVIEW_2026-12-26.md. Keep the two matched compiled pairs on bc824e9b and 1edc8f0d separate from the direct 51f7a7aa results and the failed earlier ordered-employment start. Resume the 8c58b5a4 compiled panel with 15 unscored cases. Start with address-reset, packet, missing-license-pdf and account-handoff. Check host and shared Muse capacity before each run. Preserve all starts and regrade native and visual evidence against the exact worker bytes. Collect 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3163,6 +3163,40 @@
       "cases": [
         "closed-vacancy",
         "framed-contact"
+      ]
+    },
+    "compiled_development": {
+      "date": "2026-12-26",
+      "source": "8c58b5a407d811563810824c2b15ac16def8c678",
+      "corpus_revision": 7,
+      "corpus_sha256": "0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399",
+      "source_sha256": "ea2401a5fdef89898b0ce1193dd6d08e82757f0df7553f68e741eb1d8da707a2",
+      "qualifier_sha256": "9bba5952f8cfbb9e488ffb1249193ca487bb27c1cb54ecc65c7089707eef5f91",
+      "model_entry_order_requested": false,
+      "detail_zoom_requested": false,
+      "playwright_sha256": "f5c29da29c2f96b8f77a58d93250b3ea60dbe3d8325491fb7519956f7f1d2d28",
+      "app_sha256": "2cb0fe57cdc59f0a457477ad02f36972ccde4123e0328ce28666de699fd0615b",
+      "scope": "Fictional saved forms. Separate Windows workspaces on the same build. No external delivery.",
+      "planned": 20,
+      "scored": 5,
+      "missing_receipts": 15,
+      "verified_final_reviews": 4,
+      "verified_manual_reviews": 1,
+      "false_ready": 0,
+      "critical_entry_or_uncertainty": 0,
+      "answerable_fields": 10,
+      "verified_answerable_fields": 10,
+      "generations": 61,
+      "output_tokens": 52224,
+      "reasoning_tokens": 49987,
+      "decode_ms": 571311,
+      "minimum_sampled_available_bytes": 16745283584,
+      "cases": [
+        "ordered-employment",
+        "region-refresh",
+        "closed-vacancy",
+        "framed-contact",
+        "role-documents"
       ]
     },
     "next": ["Continue R02 on Muse. Recheck rendered workflows, held-out journeys and cancellation before making workflow claims."]
