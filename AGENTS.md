@@ -79,7 +79,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 - [Crawl4AI](.agents/skills/crawl4ai-research/SKILL.md) is one option for web research. Retain source
   results and disclose failures. Use snippets to find pages and retain API/archive bytes through
   their native transports. Follow site terms, robots and source permissions for each fetch.
-- Read the active plan by exact task ID and the needed acceptance or dependency fields. The
+- Start with `python -B tools/plan_verification.py task` for current scope, dependencies,
+  next action and acceptance. Use `task R02 --field steps` or repeat `--field` to read
+  specific details. Recheck live sources before relying on a plan or older result. The
   [historical CPU verification archive](docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json)
   retains older measured records under their original keys; load a record only when relevant.
   Use `python tools/plan_verification.py show KEY` for a compact exact lookup and
@@ -195,6 +197,11 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   trigger expensive native rebuilds even when both share one target folder.
   Point temporary files at the chosen work drive for the current process.
 - Check what already exists before downloading, extracting or building again.
+  Keep working agents, installers, environments, indexes, workflows and verified
+  build caches across runs. Rebuilding them to recover a little space wastes
+  time and often increases peak usage. Put reusable heavy outputs on the
+  chosen bulk drive. Look for existing rollback trees before making another
+  copy. Account for each physical tree once, including junction destinations.
   Reuse one verified read-only copy of each model, projector, SDK, browser
   and runtime wherever isolation permits. Never copy a checkout's existing
   build outputs, caches or past runs into a new test workspace. Never hard-link

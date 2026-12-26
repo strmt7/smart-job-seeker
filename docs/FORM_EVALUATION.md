@@ -285,6 +285,8 @@ receipts remain readable under their original evidence requirements.
 Keep compiled panels separate from direct native probe
 panels and keep each retry in its own panel.
 
+### Paired outcomes
+
 For a paired comparison, repeat `--baseline-receipt` for the first
 collection and `--receipt` for the second. Both collections use the exact
 same `--corpus`, `--partition` and execution method. The tool regrades each
@@ -296,6 +298,35 @@ then accounts for cases scored in only one collection and cases awaiting
 scores in both. Each row retains its receipt and native evidence identities,
 interruption details and observed errors where available. An expected manual
 review that meets the truth key counts as verified.
+
+Read `comparison.by_expected.final_review` and
+`comparison.by_expected.manual_review` separately. One more correct draft
+can otherwise conceal one missed manual stop. `net_verified_cases` is the
+candidate-only count minus the baseline-only count. It is null for an
+empty or incompletely scored group. Always inspect the directional counts,
+unpaired outcomes and every false ready state. A net gain does not waive
+any release criterion.
+
+#### Planning example, 26 December 2026
+
+The [benchmark-first guidance](https://github.com/strmt7/ai_skills_collection_benchmarked/blob/e5a9fb0cff2d9c858393353f5fd8633678dddaa6/included/agent-ready/by-category/science-research-data-analysis/selected-project-reference/benchmark-first/SKILL.md)
+motivates a frozen comparison. Use the existing
+[paired power planner](https://github.com/strmt7/ai_skills_collection_benchmarked/blob/e5a9fb0cff2d9c858393353f5fd8633678dddaa6/tools/plan_paired_task_power.py)
+in a separate checkout when designing an experiment. It is optional and
+adds no app dependency. The two planner modules matched the pinned upstream
+Git blobs in this run.
+
+```powershell
+python -B tools/plan_paired_task_power.py --tasks 60 --candidate-only 0.15 --baseline-only 0.05 --alpha 0.05 --alternative two-sided --minimum-observed-gain 0.05
+```
+
+For one hypothetical comparison with independent scored pairs, these inputs
+give 30.75% probability of a favorable result at 60 pairs and 87.53% at
+200. These numbers assume a 15% chance of a candidate-only success and 5%
+of a baseline-only success. They are planning examples, not measured success
+rates or new release thresholds. Related templates and repeated attempts
+cannot be assumed independent. Keep the 60 eligible cases and 24 manual
+cases separate. The existing absolute acceptance checks still apply.
 
 ## Schema 6 — Exact saved candidate input
 

@@ -199,6 +199,16 @@ subdirectory from the host or set an unverified `OPENSSL_LIB_DIR`; the helper
 checks supported layouts. Set `RUST_TEST_THREADS=4` for a bounded workspace test
 run; ignored live tests still require explicit selection.
 
+The Windows helper keeps Cargo scratch under `target/build-temp` when
+`TEMP` or `TMP` is missing or points to the standard local profile Temp
+directory. It preserves custom scratch paths, job counts, target locations
+and explicit incremental settings. It defaults `CARGO_INCREMENTAL` to
+`0` and reuses compiled dependencies. It restores the calling process's
+environment after Cargo returns or throws. Test success, failure and
+explicit overrides with `apps/web_app/scripts/test-build-paths.ps1`.
+See [Cargo variables](https://github.com/rust-lang/cargo/blob/master/doc/book/src/reference/environment-variables.md)
+and [PowerShell process scope](https://github.com/MicrosoftDocs/PowerShell-Docs/blob/main/reference/7.5/Microsoft.PowerShell.Core/About/about_Environment_Variables.md).
+
 Windows/MSVC is the primary toolchain. The web interface uses JavaScript; document
 operations may use the configured local Python worker. Python and Node are also
 used by development tools and tests. Do not add WSL or Docker as product requirements.

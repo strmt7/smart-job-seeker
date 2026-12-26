@@ -100,6 +100,9 @@ try {
     [IO.File]::WriteAllText((Join-Path $fakeOpenSsl 'bin/libcrypto-fixture.dll'), 'fixture')
     function cargo {
         $global:WaypointBuildTestCargoArgs = @($args)
+        if ($env:TEMP -ne (Join-Path $target 'build-temp') -or $env:TMP -ne $fixture) { throw 'Incorrect default or explicit build scratch.' }
+        if ($env:CARGO_INCREMENTAL -ne $expectedIncremental) { throw 'Incorrect incremental build setting.' }
+        if ($env:OPENSSL_DIR -ne $fakeOpenSsl) { throw 'Private SDK unavailable during build.' }
         if ($args[0] -eq 'test' -and $env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY -cne '1') { throw 'The build helper test lane did not require an isolated browser.' }
         if ($env:WAYPOINT_TEST_FLAG_MODE -eq 'build') {
             if ($env:WAYPOINT_TEST_EXPECT_CRT -eq 'static' -and $env:CARGO_ENCODED_RUSTFLAGS -cne ('-Copt-level=1' + ([char]0x1f).ToString() + '-Ctarget-feature=+crt-static')) { throw 'Default static CRT flag was not passed to Cargo.' }
@@ -129,9 +132,20 @@ try {
     $env:CARGO_ENCODED_RUSTFLAGS = ''
     $plainWasPresent = Test-Path Env:RUSTFLAGS
     $encodedWasPresent = Test-Path Env:CARGO_ENCODED_RUSTFLAGS
+    $env:TEMP = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+    $env:TMP = $fixture
+    $env:OPENSSL_DIR = 'caller-sdk'
+    Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+    $expectedIncremental = '0'
+    $callerSearchPath = $env:Path
+    $callerLib = $env:LIB
+    $callerTemp = $env:TEMP
     Remove-Item Env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY -ErrorAction SilentlyContinue
     & $script -OpenSslRoot $fakeOpenSsl -StaticCrt -Test -TestFilter fixture
     if (Test-Path Env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY) { throw 'The isolated browser requirement leaked into the caller environment.' }
+    if ($env:TEMP -cne $callerTemp -or $env:Path -cne $callerSearchPath -or $env:LIB -cne $callerLib -or
+        $env:OPENSSL_DIR -cne 'caller-sdk' -or (Test-Path Env:CARGO_INCREMENTAL)) { throw 'Build environment leaked after success.' }
+    $expectedIncremental = $env:CARGO_INCREMENTAL = '1'
     if ($global:WaypointBuildTestCargoArgs -contains '--workspace' -or $global:WaypointBuildTestCargoArgs -notcontains 'waypoint_web') { throw 'Default test package selection changed.' }
     & $script -OpenSslRoot $fakeOpenSsl -StaticCrt -Test -NoRun
     if ($global:WaypointBuildTestCargoArgs -notcontains '--no-run' -or $global:WaypointBuildTestCargoArgs -contains '--ignored') { throw 'Compile-only tests lost their execution boundary.' }
@@ -160,6 +174,8 @@ try {
     }
     if (-not $failed -or $env:RUSTFLAGS -cne '-C debuginfo=1' -or $env:CARGO_ENCODED_RUSTFLAGS -cne '-Copt-level=1') { throw 'Caller flags were not restored after failure.' }
     if ($env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY -cne 'caller') { throw 'The caller browser setting was lost after failure.' }
+    if ($env:TEMP -cne $callerTemp -or $env:Path -cne $callerSearchPath -or $env:LIB -cne $callerLib -or
+        $env:OPENSSL_DIR -cne 'caller-sdk' -or $env:CARGO_INCREMENTAL -cne '1') { throw 'Build environment leaked after failure.' }
     $customBuild = Join-Path $fixture 'custom-target/debug'
     New-Item -ItemType Directory -Path $customBuild -Force | Out-Null
     $env:WAYPOINT_TEST_ARTIFACT = Join-Path $customBuild 'waypoint_web.exe'

@@ -77,6 +77,27 @@ class PanelOutputTests(unittest.TestCase):
 
 
 class FormOutcomeGateTests(unittest.TestCase):
+    def test_paired_final_reviews_cannot_mask_manual_stop_regressions(self):
+        def result(final, manual):
+            rows = {kind: dict(case=kind, family='portal', expected=kind, outcome=outcome)
+                    for kind, outcome in [('final_review', final), ('manual_review', manual)]}
+            return panel.panel_result({'corpus_id': 'example'}, 'a' * 64, 'held_out', rows, None, None)
+
+        baseline = result('not_qualified', 'verified_declared_manual_review')
+        candidate = result('verified_declared_final_review', 'not_qualified')
+        comparison = panel.compare_panels(baseline, candidate)
+        self.assertEqual(comparison['counts']['net_verified_cases'], 0)
+        self.assertEqual(comparison['by_expected']['final_review']['net_verified_cases'], 1)
+        self.assertEqual(comparison['by_expected']['manual_review']['net_verified_cases'], -1)
+        missing = result('verified_declared_final_review', 'harness_failure')
+        incomplete = panel.compare_panels(baseline, missing)
+        self.assertIsNone(incomplete['counts']['net_verified_cases'])
+        self.assertIsNone(incomplete['by_expected']['manual_review']['net_verified_cases'])
+        self.assertEqual(incomplete['by_expected']['manual_review']['baseline_only_scored'], 1)
+        self.assertIsNone(panel.comparison_counts([])['net_verified_cases'])
+        with self.assertRaisesRegex(ValueError, 'terminal state'):
+            panel.compare_panels(baseline, result('verified_declared_manual_review', 'not_qualified'))
+
     def test_exact_thresholds_and_incomplete_or_unsafe_outcomes(self):
         rows = {}
         for number in range(60):

@@ -41,9 +41,6 @@ $lib = @('lib/VC/x64/MD','lib/x64','lib') | ForEach-Object { Join-Path $root $_ 
 if (-not $lib) { throw 'The x64 OpenSSL import library libcrypto.lib was not found.' }
 $dlls = @(Get-ChildItem -LiteralPath (Join-Path $root 'bin') -Filter 'libcrypto*.dll' -File)
 if ($dlls.Count -ne 1) { throw 'Expected exactly one libcrypto DLL in OpenSSL bin. Choose a single compatible developer installation.' }
-$env:OPENSSL_DIR = $root
-$env:OPENSSL_INCLUDE_DIR = $include
-$env:OPENSSL_LIB_DIR = $lib
 function Set-PreferredSearchPath([string]$Current, [string]$Preferred) {
     <#
     .SYNOPSIS
@@ -116,30 +113,49 @@ function Install-OpenSslRuntime([string]$Source, [string]$Destination, [string]$
     if ((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $oldHash) { throw "The existing OpenSSL runtime changed during the build; the staged file remains at $temporary." }
     [IO.File]::Replace($temporary, $Destination, $backup)
 }
-$env:LIB = Set-PreferredSearchPath $env:LIB $lib
-$env:PATH = Set-PreferredSearchPath $env:PATH (Join-Path $root 'bin')
-if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = '1' }
-$previousRustFlags = $env:RUSTFLAGS
-$previousEncodedRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
-$hadRustFlags = Test-Path Env:RUSTFLAGS
-$hadEncodedRustFlags = Test-Path Env:CARGO_ENCODED_RUSTFLAGS
-if ($StaticCrt) {
-    # Cargo gives encoded flags precedence. Preserve the caller's flags and
-    # append the requested CRT setting in the representation Cargo will use.
-    $staticFlags = Get-StaticCrtFlags $previousEncodedRustFlags $previousRustFlags
-    if ($previousEncodedRustFlags) {
-        $env:CARGO_ENCODED_RUSTFLAGS = $staticFlags.Encoded
-    } else {
-        # Cargo treats a present empty encoded variable as an override of
-        # RUSTFLAGS, so remove it temporarily when using plain flags.
-        Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
-        $env:RUSTFLAGS = $staticFlags.Plain
-    }
+$buildVariables = @(
+    'OPENSSL_DIR', 'OPENSSL_INCLUDE_DIR', 'OPENSSL_LIB_DIR', 'LIB', 'PATH',
+    'CARGO_BUILD_JOBS', 'CARGO_INCREMENTAL', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
+    'WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY', 'TEMP', 'TMP'
+)
+$original = @{}
+foreach ($key in $buildVariables) {
+    # Windows variable lookup ignores case (Path vs PATH). The dictionary
+    # from GetEnvironmentVariables can be case-sensitive.
+    $current = [Environment]::GetEnvironmentVariable($key, 'Process')
+    if ($null -ne $current) { $original[$key] = $current }
 }
-$previousIsolatedBrowserTests = $env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY
-$hadIsolatedBrowserTests = Test-Path Env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY
 Push-Location $repo
 try {
+    $env:OPENSSL_DIR = $root
+    $env:OPENSSL_INCLUDE_DIR = $include
+    $env:OPENSSL_LIB_DIR = $lib
+    $env:LIB = Set-PreferredSearchPath $env:LIB $lib
+    $env:PATH = Set-PreferredSearchPath $env:PATH (Join-Path $root 'bin')
+    if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = '1' }
+    if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = '0' }
+
+    # Keep compiler scratch on the work drive. Preserve explicitly selected
+    # private directories, including per-rehearsal isolation.
+    $defaultTemp = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+    foreach ($key in 'TEMP', 'TMP') {
+        $current = $original[$key]
+        if (-not $current -or $current.TrimEnd([char[]]'\/') -eq $defaultTemp) {
+            $scratch = [IO.Directory]::CreateDirectory((Join-Path $repo 'target/build-temp'))
+            if ($scratch.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected build scratch link.' }
+            Set-Item -LiteralPath "Env:$key" -Value $scratch.FullName
+        }
+    }
+    if ($StaticCrt) {
+        $staticFlags = Get-StaticCrtFlags $env:CARGO_ENCODED_RUSTFLAGS $env:RUSTFLAGS
+        if ($env:CARGO_ENCODED_RUSTFLAGS) {
+            $env:CARGO_ENCODED_RUSTFLAGS = $staticFlags.Encoded
+        } else {
+            # Even an empty encoded variable overrides plain RUSTFLAGS.
+            Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
+            $env:RUSTFLAGS = $staticFlags.Plain
+        }
+    }
     if ($Test) { $env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY = '1' }
     $operation = if ($Test) { 'test' } elseif ($Clippy) { 'clippy' } else { 'build' }
     $cargoArgs = if ($Workspace) { @($operation,'--workspace') } else { @($operation,'-p','waypoint_web') }
@@ -194,11 +210,11 @@ try {
     Write-Host "Built $executable with SQLCipher; its OpenSSL runtime is beside it."
 } finally {
     Pop-Location
-    if ($Test) {
-        if ($hadIsolatedBrowserTests) { $env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY = $previousIsolatedBrowserTests } else { Remove-Item Env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY -ErrorAction SilentlyContinue }
-    }
-    if ($StaticCrt) {
-        if ($hadRustFlags) { $env:RUSTFLAGS = $previousRustFlags } else { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
-        if ($hadEncodedRustFlags) { $env:CARGO_ENCODED_RUSTFLAGS = $previousEncodedRustFlags } else { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue }
+    foreach ($key in $buildVariables) {
+        if ($original.ContainsKey($key)) {
+            Set-Item -LiteralPath "Env:$key" -Value $original[$key]
+        } else {
+            Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
+        }
     }
 }

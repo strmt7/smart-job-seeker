@@ -324,7 +324,11 @@ def comparison_counts(cases):
     observed = Counter(case['comparison_outcome'] for case in cases)
     paired = {outcome: observed[outcome] for outcome in PAIRED_OUTCOMES.values()}
     unpaired = {outcome: observed[outcome] for outcome in UNPAIRED_OUTCOMES.values()}
-    return {'planned': len(cases), 'paired_scored': sum(paired.values()), **paired, **unpaired}
+    scored = sum(paired.values())
+    # Never present a gain from the completed subset of an interrupted trial.
+    net = paired['candidate_only_verified'] - paired['baseline_only_verified']
+    return {'planned': len(cases), 'paired_scored': scored, **paired, **unpaired,
+            'net_verified_cases': net if scored and scored == len(cases) else None}
 
 
 def compare_panels(baseline, candidate):
@@ -357,9 +361,13 @@ def compare_panels(baseline, candidate):
     comparisons = []
     for row in candidate['cases']:
         previous = earlier[row['case']]
-        if any(previous[key] != row[key] for key in ('family', 'expected')):
+        if (row['expected'] not in ('final_review', 'manual_review')
+                or any(previous[key] != row[key] for key in ('family', 'expected'))):
             raise ValueError('Paired case truth differs')
         outcomes = (previous['outcome'], row['outcome'])
+        if any(outcome in VERIFIED_OUTCOMES and outcome != 'verified_declared_' + row['expected']
+               for outcome in outcomes):
+            raise ValueError('Verified outcome differs from the declared terminal state')
         scored = tuple(outcome not in UNSCORED_OUTCOMES for outcome in outcomes)
         if all(scored):
             verified = tuple(outcome in VERIFIED_OUTCOMES for outcome in outcomes)
@@ -377,6 +385,8 @@ def compare_panels(baseline, candidate):
     return {
         'baseline': {key: baseline[key] for key in baseline_keys if key in baseline},
         'counts': comparison_counts(comparisons),
+        'by_expected': {kind: comparison_counts([row for row in comparisons if row['expected'] == kind])
+                        for kind in ('final_review', 'manual_review')},
         'by_family': {family: comparison_counts([row for row in comparisons if row['family'] == family])
                       for family in candidate['by_family']},
         'cases': comparisons,
@@ -831,6 +841,7 @@ def main():
     printed_counts = dict(summary['counts'])
     if 'comparison' in summary:
         printed_counts['comparison'] = summary['comparison']['counts']
+        printed_counts['comparison_by_expected'] = summary['comparison']['by_expected']
     if 'release_intake' in summary:
         intake = summary['release_intake']
         printed_counts['release_intake'] = {

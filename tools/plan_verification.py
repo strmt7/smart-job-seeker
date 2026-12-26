@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read or rotate measured CPU verification records without loading them into a prompt."""
+"""Read a scoped work item or verify and rotate the CPU evidence archive."""
 
 from __future__ import annotations
 
@@ -56,6 +56,26 @@ class VerificationHistory:
         if key in self.historical:
             return self.historical[key]
         raise ValueError("Verification record not found")
+
+    def task(self, task_id: str | None = None, fields: list[str] | None = None) -> dict:
+        """Return one exact work item without its history unless explicitly requested.
+
+        Defaults to the active task and its decision criteria. Reject missing
+        or duplicate IDs and unknown requested fields instead of guessing.
+        """
+        selected = self.plan.get("next_task") if task_id is None else task_id
+        tasks = self.plan.get("tasks")
+        if not isinstance(selected, str) or not selected or not isinstance(tasks, list):
+            raise ValueError("Missing task selection or task list")
+        matches = [row for row in tasks if _object(row, "Task").get("id") == selected]
+        if len(matches) != 1:
+            raise ValueError("Expected exactly one matching task")
+        task = matches[0]
+        keys = fields or ["title", "status", "priority", "depends_on", "start_requirements",
+                          "next_action", "acceptance", "completion_rule"]
+        if fields and any(key not in task for key in fields):
+            raise ValueError("Unknown task field")
+        return {key: task[key] for key in ["id", *keys] if key in task}
 
 
 def _object(value: object, label: str) -> dict:
@@ -185,18 +205,26 @@ def rotate(root: Path) -> VerificationHistory:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run verify, show or rotate; print only compact results or one record."""
+    """Print the requested work item, record or verified archive summary."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("verify", help="check archive hash, count and key coverage")
+    task = commands.add_parser("task", help="read the current or specified task and its decision criteria")
+    task.add_argument("id", nargs="?", help="exact task ID, defaults to next_task")
+    task.add_argument("--field", action="append", help="select an exact task field, repeatable")
     show = commands.add_parser("show", help="read one verification record by exact key")
     show.add_argument("key")
     commands.add_parser("rotate", help="move excess active records to the archive")
     args = parser.parse_args(argv)
     try:
         history = rotate(args.root) if args.command == "rotate" else load(args.root)
-        value = history.record(args.key) if args.command == "show" else history.summary()
+        if args.command == "task":
+            value = history.task(args.id, args.field)
+        elif args.command == "show":
+            value = history.record(args.key)
+        else:
+            value = history.summary()
         print(json.dumps(value, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, RecursionError) as error:

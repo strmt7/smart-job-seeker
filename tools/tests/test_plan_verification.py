@@ -54,6 +54,27 @@ class PlanVerificationTests(unittest.TestCase):
             self.assertEqual(history.summary()["total_records"], 14)
             self.assertEqual(before, (active.read_bytes(), archive.read_bytes()))
 
+    def test_task_selection_is_exact_and_keeps_history_out_of_default_output(self):
+        with tempfile.TemporaryDirectory() as location:
+            root = Path(location)
+            active, archive, plan, _ = self.fixture(root)
+            before = active.read_bytes(), archive.read_bytes()
+            history = verification.load(root)
+            tasks = history.plan["tasks"]
+            tasks[0]["completed_scopes"] = ["large prior work"]
+            tasks.append({"id": "R12", "status": "in_progress", "next_action": "Ζουμ"})
+            self.assertEqual(history.task(), plan["tasks"][0])
+            self.assertEqual(history.task("R12", ["next_action"]), {"id": "R12", "next_action": "Ζουμ"})
+            self.assertEqual(history.task(fields=["completed_scopes"])["completed_scopes"], ["large prior work"])
+            with self.assertRaises(ValueError):
+                history.task("R1")
+            with self.assertRaises(ValueError):
+                history.task(fields=["unknown"])
+            tasks.append(tasks[0])
+            with self.assertRaises(ValueError):
+                history.task()
+            self.assertEqual(before, (active.read_bytes(), archive.read_bytes()))
+
     def test_rotation_preserves_every_value_order_and_task_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as location:
             root = Path(location)

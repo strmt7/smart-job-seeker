@@ -119,6 +119,19 @@ precision of skill selection, answer correctness, full journey completion,
 manual walls and harness failures. Preserve conditions that produce no work,
 artifacts outside the requested output and failed attempts.
 
+## Compare fresh decisions
+
+Freeze one baseline and the changed condition on the same input before
+running either. Alternate the order. Regrade retained recordings when
+only the evaluator changed. Keep the original result and the new grade.
+Distinguish a proposed order from the prefix actually attempted. A redraw
+ends that plan. Bind each attempted target to its observed scoped control.
+
+Use the [paired report](../../../docs/FORM_EVALUATION.md#paired-outcomes)
+to separate completed journeys from correct manual stops. Count interruptions
+and missing pairs. Never pool retries as independent tasks or interpret a
+power calculation as observed performance.
+
 ## Keep continuation reliable
 
 At a substantial checkpoint retain the source/configuration identity, frozen
