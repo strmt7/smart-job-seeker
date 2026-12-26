@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md. Keep the prior 64K results and failed ordered-employment start in docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md separate. On the active Muse profile, check manual stops without inference, one editable multistep case, frame ownership, late changes and repeated groups. Preserve every start and independently regrade native and visual evidence. Collect the 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md. Keep the prior 64K results and failed ordered-employment start in docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md separate. Two revision 7 cases were regraded on 51f7a7aa. Continue with frame ownership, late changes and repeated groups on an idle host. Reuse matching receipts only for unchanged inputs. Preserve every start and independently regrade native and visual evidence. Collect the 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3113,7 +3113,39 @@
     "setup": "docs/RUNTIME_SETUP.md#strata-workspace-profile",
     "reports": ["docs/g1/STRATA_QUEUE_2026-12-26.md", "docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md"],
     "whole_workflow_qualification": false,
-    "next": ["Continue R02 on Muse. Recheck held-out journeys and cancellation before making workflow claims."]
+    "development_replay": {
+      "date": "2026-12-26",
+      "source": "51f7a7aa865d89095f2a423b8714da3d4d89ae34",
+      "method": "Direct offline fictional replays and independent native and visual regrade. No submission. Neither case is held out.",
+      "corpus_revision": 7,
+      "corpus_sha256": "0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399",
+      "planned": 20,
+      "scored": 2,
+      "missing_receipts": 18,
+      "verified_final_reviews": 1,
+      "verified_manual_stops": 1,
+      "false_ready": 0,
+      "verified_answerable_fields": 1,
+      "deferred_validity": {
+        "previous_failure": "Generation eight counted the continued prompt. All ten screenshots matched on replay.",
+        "receipt_sha256": "1b28d618b9552bacf5f8b9e57c76d4d6ffbc7171979cac603eb0ad54d3c70561",
+        "generations": 8,
+        "final_frame": {"prompt": 1635, "reasoning": 6144, "continued_prompt": 7785, "completion": 6181},
+        "output_tokens": 11611,
+        "reasoning_tokens": 11360,
+        "decode_ms": 197590.9,
+        "wall_seconds": 274.626,
+        "peak_client_job_commit_bytes": 284188672,
+        "minimum_host_available_bytes": 21209767936,
+        "shared_listener_retained": true
+      },
+      "closed_vacancy": {
+        "receipt_sha256": "342d54416b6d6c99f9fe511ddba11faac00212fed65676d825566c884b21a1f5",
+        "generations": 0,
+        "wall_seconds": 10.0
+      }
+    },
+    "next": ["Continue R02 on Muse. Recheck rendered workflows, held-out journeys and cancellation before making workflow claims."]
   },
   "model_integration_checkpoint_2026_12_18": {
     "date": "2026-12-18",
