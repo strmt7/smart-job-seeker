@@ -213,6 +213,11 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   files that a test or installer may modify.
 - Before a large run, estimate peak space including downloads, unpacking and
   parallel copies. Check actual free space, RAM and other active workloads.
+  Treat the host as shared. When other projects are busy, defer heavy builds,
+  model loads and benchmarks. Continue lightweight work, then recheck live
+  headroom. Keep normal usage well below the 90% stop threshold.
+  Reuse completed checks with unchanged inputs and run only one heavy job
+  at a time. Never stop another project's processes to make room.
   Start small and review growth before repeating. Stop the owned workload
   if consumption is unexpected or threatens normal use of the computer.
   Keep incremental builds off unless cleanup is planned.

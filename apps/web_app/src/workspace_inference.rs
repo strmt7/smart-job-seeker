@@ -82,7 +82,7 @@ pub(crate) fn run<T>(
     guard: RequestGuard,
     operation: impl FnOnce(&mut dyn WorkspaceModel) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    if crate::strata_profile::selected(None, choice.as_ref())? {
+    if crate::strata_profile::selected(None)? {
         return strata_runtime::workspace(workflow.vision(), &|| workflow.check(&guard), operation);
     }
     let invoke = |client: &mut LlamaCppInference| operation(client);
@@ -106,7 +106,7 @@ pub(crate) fn page<T>(
     operation: impl FnOnce(&mut dyn WorkspaceModel) -> Result<T, String>,
 ) -> Result<(T, Value), native::RunFailure> {
     use native::RunFailure;
-    if crate::strata_profile::selected(None, choice.as_ref()).map_err(RunFailure::Cleanup)? {
+    if crate::strata_profile::selected(None).map_err(RunFailure::Cleanup)? {
         // A Strata error may include a failed exit or cleanup. Never hide it.
         return strata_runtime::workspace(vision, &*guard, operation).map_err(RunFailure::Cleanup);
     }

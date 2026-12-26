@@ -124,6 +124,23 @@ model only needs client headroom. The 22 GiB process Job cap and system
 commit checks serve different purposes. A sampled check cannot prevent
 instantaneous spikes or govern other programs.
 
+Settings reads the active engine before showing file management. With
+Strata active, use **Check text and vision** to verify the configured
+model. The check uses fictional data. A shared server stays available
+when the client disconnects. A private session closes after the check.
+**Set up tools** handles the private browser and document converter.
+It does not download another inference engine or model. Existing model
+file preferences and past receipts stay in storage. Stale pages cannot
+reset them or start a competing model installation.
+
+The browser and model checks use the same physical RAM ceiling. The
+capture worker needs at least 2 GiB beyond the reserve at launch. Tool
+setup requires at least 3 GiB available and the same percentage reserve.
+A cold model load has its own physical and commit checks. An isolated
+replay with no editable fields can stop for review before any inference.
+Only a matching frozen development case can count that result as a
+correct manual stop. It contributes no model completions.
+
 Check the compiled Settings workflow with
 `python tools/qualify_search_model.py --installed --case workspace`.
 Use `--case workspace-unconfigured` for the missing-profile control and

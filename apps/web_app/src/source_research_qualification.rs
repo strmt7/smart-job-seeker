@@ -66,7 +66,7 @@ impl PublicTools for Replay<'_> {
             .ok_or("No recorded response for this URL; replay did not access the internet".into())
     }
     fn check(&self) -> Result<(), String> {
-        crate::InferenceMemoryPolicy::Owned.check()
+        crate::runtime_memory::check()
     }
 }
 struct Trace<'a> {
@@ -166,7 +166,7 @@ fn owned_runtime_evaluates_research_decisions_without_browser_work() {
         if Instant::now() >= deadline {
             return Err("Research qualification exceeded its deadline".into());
         }
-        crate::InferenceMemoryPolicy::Owned.check()
+        crate::runtime_memory::check()
     });
     let native = Arc::new(Mutex::new(Vec::<Value>::new()));
     let mut probes = Vec::new();

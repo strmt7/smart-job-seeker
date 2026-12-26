@@ -695,12 +695,72 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         n = len(frames) - 1
         assets = corpus.strata_assets()
         admission = dict(corpus.STRATA_PROFILE, **assets, profile_sha256=corpus.strata_rehearsal_digest(assets),
+                         total_physical_bytes=80*2**30, ram_reserve_bytes=8*2**30,
+                         initial_free_ram=35*2**30, minimum_free_ram=11*2**30,
+                         connection='owned', listener_closed=True,
                          frames=frames, verified_completions=n + 1, image_tokens=64 * n,
                          prompt_tokens=100 + 150 * n, decode_timing=dict(tokens=12 + 20 * n, reasoning_tokens=8 + 10 * n))
         self.preview['model_admission'] = admission
         self.preview['rehearsal']['vision_model'] = dict(engine='Strata', name=admission['model'],
             digest=admission['weights_sha256'], profile_sha256=admission['profile_sha256'])
         return admission
+
+    def test_strata_grading_binds_host_pressure_and_listener_ownership_in_bytes(self):
+        admission = self.use_strata()
+        reserve = admission['ram_reserve_bytes']
+        owned = panel.runtime_identity(admission)
+        self.assertNotIn('ram_reserve_gib', owned)
+        self.assertEqual(owned['ram_reserve_bytes'], reserve)
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        admission.update(connection='shared', listener_closed=False)
+        self.assertNotEqual(panel.runtime_identity(admission), owned)
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for change in (dict(connection='owned'), dict(connection='unknown'), dict(listener_closed=0),
+                       dict(total_physical_bytes=None), dict(ram_reserve_bytes=reserve-1),
+                       dict(total_physical_bytes=80*2**30+1), dict(minimum_free_ram=reserve-1),
+                       dict(initial_free_ram=reserve), dict(minimum_free_ram=True),
+                       dict(admission_limit=4)):
+            with self.subTest(change=change), patch.dict(admission, change):
+                with self.assertRaises(ValueError):
+                    self.score()
+                with self.assertRaises(ValueError):
+                    panel.runtime_identity(admission)
+
+    def test_direct_muse_panel_regrades_the_native_result_and_keeps_failures_visible(self):
+        self.case['partition'] = 'development'
+        admission = self.use_strata()
+        grade = self.score()
+        images = self.root / 'automatic-rehearsal/screenshots'
+        images.mkdir(parents=True)
+        for path in self.root.glob('*.png'):
+            (images / path.name).write_bytes(path.read_bytes())
+        native = self.write('automatic-rehearsal.private.json', json.dumps(self.preview))
+        observed = {key: grade[key] for key in ('model_engine', 'model_digest', 'projector_digest',
+                    'context_length', 'runtime_profile_digest', 'reasoning_effort', 'verified_completions')}
+        data = dict(source_scope='working-tree-build-inputs-v1', sources={'source.rs': 'b'*64},
+                    engine='Strata', model=admission['model'], digest=admission['weights_sha256'],
+                    complete=True, reported_model=admission['model'], verified_model=observed,
+                    run=dict(exit_code=0, tests=dict(executed_tests=1, ignored_tests=0)),
+                    native_result_sha256=corpus.sha(native), evaluation=grade, development_only=True,
+                    model_entry_order_requested=False, detail_zoom_requested=False)
+
+        def summarize(**changes):
+            receipt = self.write('result.private.json', json.dumps(dict(data, **changes)))
+            return panel.summarize(self.root / 'corpus.json', [receipt], 'development', self.root)
+
+        result = summarize()
+        self.assertEqual(result['runtime']['connection'], 'owned')
+        self.assertEqual(result['counts']['verified_final_reviews'], 1)
+        self.assertEqual(result['cases'][0]['strata']['generations'], admission['verified_completions'])
+        failed = summarize(complete=False, evaluation=dict(status='ungraded', binding=grade['binding']))
+        self.assertEqual(failed['counts']['harness_failures'], 1)
+        self.assertIsNone(failed['runtime'])
+        for change in (dict(development_only=False), dict(digest='f'*64), dict(model_unused=True),
+                       dict(reported_model='another model'), dict(original_binding={}),
+                       dict(detail_zoom_requested=True), dict(model_entry_order_requested=True),
+                       dict(native_result_sha256='0'*64), dict(verified_model={})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                summarize(**change)
 
     def test_zoom_summary_needs_original_and_its_own_bound_generation(self):
         admission = self.use_strata()

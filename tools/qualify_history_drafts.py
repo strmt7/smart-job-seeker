@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 import tempfile
-from muse_profile import CONTEXT, MODEL, WORKER_GIB, installed_directory
+from muse_profile import CONTEXT, MODEL, WORKER_GIB, installed_directory, qualification_budget
 from owned_process import available_physical_bytes, physical_reserve_bytes
 from native_qualification_profile import NativeQualificationProfile, add_profile_arguments, select_profile
 from qualify_history_ui import RamSamples
@@ -690,15 +690,8 @@ def verify_progressive(profile, native, result):
 
 
 def rendered_job_limits(available, reserve):
-    """Choose nested worker and aggregate Windows Job caps in whole GiB.
-
-    The launcher and model share the outer limit. Keep at least two GiB
-    above the worker cap for the app and browser pair. The model still
-    checks physical and commit headroom independently when it starts.
-    Returning the minimum below admission lets the caller report the gap.
-    """
-    usable = (available - reserve) // 1024**3
-    return WORKER_GIB, max(WORKER_GIB + 2, min(WORKER_GIB + 4, usable))
+    """Return worker and outer Job caps. A hot shared model is outside both."""
+    return WORKER_GIB, qualification_budget(available, reserve, client_gib=4) // 1024**3
 
 
 def verify_heading_probe(result, native, scenario, scale=1):
@@ -1003,7 +996,7 @@ def main():
         form_budget, job_budget = rendered_job_limits(available, reserve)
         budget = job_budget * gib
     elif args.strata:
-        budget = (WORKER_GIB + 2) * gib
+        budget = qualification_budget(available, reserve, client_gib=2)
     elif args.suite == 'grounded-answers':
         # Prior compiled answer runs peaked below 17 GiB. The measured
         # device-local replay peaked at 17.40 GiB of native Job commit.

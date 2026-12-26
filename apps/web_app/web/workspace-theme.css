@@ -491,6 +491,7 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 .qualification-correction p:empty { display: none; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .form-actions button { margin: 0; }
+[data-file-model-only][hidden] { display: none; }
 #model-install-actions { margin-block-start: 8px; }
 #model-install-source:not([hidden]) { display: grid; gap: 8px; min-width: 0; margin-block-start: 8px; }
 .native-model-settings { margin-block: 8px; }

@@ -12192,7 +12192,7 @@ function nativeRuntimeStatusText(status) {
   if (status.checking) return 'A native model check is in progress.';
   if (status.engine === 'Strata') {
     if (!Number.isSafeInteger(status.requested_context_tokens) || !status.model) return 'Strata model status is unavailable.';
-    return `Strata · ${status.display_name || status.model} · ${status.requested_context_tokens.toLocaleString("en-US")} tokens maximum · xhigh. This session uses the Windows HIP profile. Check text and vision before use.`;
+    return `Strata · ${status.display_name || status.model} · ${status.requested_context_tokens.toLocaleString("en-US")} tokens maximum · xhigh. Manage the model in Strata. Smart Jobseeker reuses a running profile or starts a private session on demand.`;
   }
   if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
   if (typeof status.display_name !== 'string' || !Number.isSafeInteger(status.requested_context_tokens)) return 'Native model status is unavailable.';
@@ -12229,7 +12229,17 @@ function nativeRuntimeStatusText(status) {
   return summary;
 }
 let nativeStatusRequest = 0;
-let workspaceEngine = 'llama.cpp';
+let workspaceProfile = null;
+/** Hide file management until the active engine confirms it can use those assets. */
+function applyWorkspaceProfile(status) {
+  const fileModel = status?.engine === 'llama.cpp';
+  workspaceProfile = status;
+  for (const item of document.querySelectorAll('[data-file-model-only]')) {
+    item.hidden = !fileModel;
+    if (item.tagName === 'OPTION') item.disabled = !fileModel;
+  }
+  nativeSelectionPanel?.setEnabled(fileModel);
+}
 /**
  * Refreshes native model status while rejecting an older read response.
  * @returns {Promise<void>} Displays the newest status or read error.
@@ -12241,10 +12251,18 @@ async function refreshNativeRuntimeStatus() {
   try {
     const status = await api('/api/model-status');
     if (request !== nativeStatusRequest) return;
-    workspaceEngine = status.engine === 'Strata' ? 'Strata' : 'llama.cpp';
+    if (!['Strata','llama.cpp'].includes(status?.engine) ||
+        (status.engine === 'Strata' && (!status.model || !Number.isSafeInteger(status.requested_context_tokens)))) {
+      throw new Error('Local model settings are unavailable. Try checking again.');
+    }
+    applyWorkspaceProfile(status);
     message = nativeRuntimeStatusText(status);
   }
-  catch (error) { message = error.message; }
+  catch (error) {
+    if (request !== nativeStatusRequest) return;
+    applyWorkspaceProfile(null);
+    message = error.message;
+  }
   if (request === nativeStatusRequest) info.textContent = message;
 }
 /**
@@ -12267,12 +12285,15 @@ async function followRuntimeStart(task){
     sessionStorage.removeItem('waypoint-runtime-start');
     if(result.status!=='complete')throw new Error(result.error || 'Runtime startup failed');
     const runtime=result.result;
+    if (!workspaceProfile) await refreshNativeRuntimeStatus();
     const strata = runtime?.engine === 'Strata' && runtime.backend === 'HIP'
-      && runtime.context_tokens === 524288 && runtime.reasoning_effort === 'xhigh'
+      && runtime.model === workspaceProfile?.model && runtime.context_tokens === workspaceProfile?.requested_context_tokens
+      && runtime.reasoning_effort === 'xhigh' && runtime.verified_completions === 2
       && runtime.admission_limit === 3 && ((runtime.connection === 'shared' && runtime.listener_closed === false)
         || (runtime.connection === 'owned' && runtime.listener_closed === true))
-      && runtime.reasoning_present === true && runtime.image_tokens > 0;
-    if((!strata && runtime?.engine!=='llama.cpp') || runtime.stopped!==true ||
+      && runtime.reasoning_present === true && Number.isSafeInteger(runtime.image_tokens) && runtime.image_tokens > 0;
+    if(!workspaceProfile || runtime?.engine!==workspaceProfile.engine ||
+      (!strata && runtime?.engine!=='llama.cpp') || runtime.stopped!==true ||
       (!strata && ![32768,65536].includes(runtime.context_tokens)) || runtime.vision_verified!==true ||
       !Number.isSafeInteger(runtime.verified_completions) || runtime.verified_completions<2){
       throw new Error('The native runtime check is incomplete');
@@ -12333,12 +12354,14 @@ async function startRuntimeTask(request, working){
  * Requests a check of the active workspace engine.
  * @returns {Promise<void>} Admits or recovers the existing runtime check.
  */
-function startRuntime(){
-  return startRuntimeTask({engine:workspaceEngine},'Checking the selected local model…');
+async function startRuntime(){
+  if (!workspaceProfile) await refreshNativeRuntimeStatus();
+  if (!workspaceProfile) return;
+  return startRuntimeTask({engine:workspaceProfile.engine},'Checking the selected local model…');
 }
 for(const button of document.querySelectorAll('[data-runtime-start]'))button.addEventListener('click',startRuntime);
 const nativeSelectionPanel=window.WaypointModelPreferences?.mountNative?.(document.querySelector('#native-model-form'),{
-  api,activate:startRuntimeTask,message:runtimeStartMessage,
+  api,activate:startRuntimeTask,message:runtimeStartMessage,deferred:true,
   stop:document.querySelector('[data-native-model-stop]'), refreshStatus:refreshNativeRuntimeStatus,
 });
 void refreshNativeRuntimeStatus();

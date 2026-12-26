@@ -615,7 +615,7 @@ STRATA_PROFILE = {
     'vision_device': 'cpu', 'model': MUSE_MODEL, 'context_tokens': MUSE_CONTEXT,
     'sampling': {'temperature': 0}, 'reasoning_effort': 'xhigh', 'reasoning_present': True,
     'kv': 'q8_0', 'invalid_completions': 0, 'mode': 'private', 'admission_limit': 3,
-    'session_closed': True, 'stopped': True,
+    'session_closed': True, 'stopped': True, 'ram_budget_gib': 22, 'vram_reserve_mib': 0,
 }
 
 
@@ -981,6 +981,21 @@ def consume_recheck(row, proof, consume, root, phase):
         raise ValueError(f'Invalid Strata {phase} recheck scope')
 
 
+def check_strata_resources(admission):
+    """Recheck the recorded host, queue and server lifecycle without using the grading PC's RAM."""
+    total = admission.get('total_physical_bytes')
+    low, initial = admission.get('minimum_free_ram'), admission.get('initial_free_ram')
+    if (any(type(value) is not int for value in (total, low, initial))
+            or not 0 < total < 2**64 or not (total + 9) // 10 <= low <= initial <= total
+            or not exact_count(admission.get('ram_reserve_bytes'), (total + 9) // 10)):
+        raise ValueError('Invalid physical RAM evidence for Strata')
+    owned = admission.get('connection') == 'owned'
+    if (not (owned or admission.get('connection') == 'shared')
+            or admission.get('listener_closed') is not owned
+            or not exact_count(admission.get('admission_limit'), STRATA_PROFILE['admission_limit'])):
+        raise ValueError('Invalid Strata ownership or queue evidence')
+
+
 def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
     """Bind credited field and final reads to retained images, including repeated identical captures."""
     assets = strata_assets()
@@ -988,6 +1003,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
     expected = dict(STRATA_PROFILE, **assets, sampling=rehearsal_sampling(seed), profile_sha256=profile)
     if json.dumps({k: admission.get(k) for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError('Unrecognized Strata rehearsal profile or lifecycle')
+    check_strata_resources(admission)
     if rehearsal.get('vision_model') != dict(engine='Strata', name=expected['model'],
                                              digest=expected['weights_sha256'], profile_sha256=profile):
         raise ValueError('Strata rehearsal model differs from admission')

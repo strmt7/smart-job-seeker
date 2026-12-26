@@ -11,7 +11,7 @@ import time
 
 from qualify_headless import headless_workspace, private_environment, wait_for_report
 from qualify_model_preferences import GIB, REPO, digest
-from muse_profile import CONTEXT, MODEL, WORKER_GIB, installed_directory
+from muse_profile import CONTEXT, MODEL, installed_directory, qualification_budget
 from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_rehearsal import run_with_private_scratch
 
@@ -272,14 +272,6 @@ def execute(folder, settings, report):
             if (current['current'] is not False or report['stale']['status'] != 'stale'
                     or 'queries' in report['stale']):
                 raise RuntimeError('An outdated plan remained available after a fact change')
-
-
-def qualification_budget(available, reserve):
-    """Cap this Windows Job by remaining headroom. The worker admits cold loads separately."""
-    room = (available - reserve) // GIB
-    if room < 1:
-        raise RuntimeError('Insufficient physical RAM for the qualification client and host reserve')
-    return min(WORKER_GIB + 1, room) * GIB
 
 
 def main():

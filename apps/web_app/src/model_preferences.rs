@@ -297,11 +297,15 @@ pub(crate) fn save_native(
         })
 }
 
-/// Returns the optional current native model selection using the retained settings binding. Does
-/// not load the model.
+/// Return a file selection only for a runtime that consumes those files.
+/// An installed Strata profile owns its assets. Historical paths and choices
+/// remain in settings and must never be copied into new worker requests.
 /// # Errors
-/// Reports unavailable or invalid saved settings.
+/// Reports invalid active profile settings or an unreadable native choice.
 pub(crate) fn for_native(ws: &Workspace) -> Result<Option<NativeSelection>, String> {
+    if crate::strata_profile::selected(None)? {
+        return Ok(None);
+    }
     Ok(current_native(ws)?.selection)
 }
 
@@ -335,12 +339,20 @@ pub(crate) fn current_native(ws: &Workspace) -> Result<NativeConfiguration, Stri
 pub(crate) fn runtime_status(ws: &Workspace, checking: bool) -> Result<Value, String> {
     let configuration = current_native(ws)?;
     #[cfg(windows)]
-    if crate::strata_profile::selected(None, configuration.selection.as_ref())? {
+    if crate::strata_profile::selected(None)? {
         let family = crate::strata_profile::family()?;
         return Ok(json!({"engine":"Strata","model":family.name(),
             "display_name":family.display(),"requested_context_tokens":crate::strata_runtime::CONTEXT_TOKENS,
             "checking":checking,"selection_required":false,"last_check":null}));
     }
+    saved_native_status(ws, checking, &configuration)
+}
+
+fn saved_native_status(
+    ws: &Workspace,
+    checking: bool,
+    configuration: &NativeConfiguration,
+) -> Result<Value, String> {
     let last_check = ws
         .native_model_check()
         .map_err(|error| error.to_string())?
@@ -351,7 +363,7 @@ pub(crate) fn runtime_status(ws: &Workspace, checking: bool) -> Result<Value, St
         Some(check)
             if check.checked_at > 0
                 && check.binding == configuration.binding
-                && check.result.verifies(&configuration)? =>
+                && check.result.verifies(configuration)? =>
         {
             Some(check)
         }
@@ -410,7 +422,7 @@ pub(crate) fn record_check(
         );
     }
     #[cfg(windows)]
-    if crate::strata_profile::selected(None, current.selection.as_ref())? {
+    if crate::strata_profile::selected(None)? {
         // This profile expires with the process. Its check must never replace
         // a persisted result for a different engine or saved pair.
         if receipt["engine"] != "Strata"
@@ -423,7 +435,16 @@ pub(crate) fn record_check(
         }
         return Ok(());
     }
-    ws.save_native_model_check(&check_record(&current, receipt, checked_at)?)
+    record_native_check(ws, &current, receipt, checked_at)
+}
+
+fn record_native_check(
+    ws: &Workspace,
+    current: &NativeConfiguration,
+    receipt: &Value,
+    checked_at: i64,
+) -> Result<(), String> {
+    ws.save_native_model_check(&check_record(current, receipt, checked_at)?)
         .map_err(|error| error.to_string())
 }
 
@@ -498,7 +519,7 @@ impl ModelSelection {
     /// Borrows the selected model name or the reviewed default name when no selection is retained.
     pub(crate) fn name(&self) -> &str {
         #[cfg(windows)]
-        if crate::strata_profile::selected(None, self.0.as_ref()).unwrap_or(false) {
+        if crate::strata_profile::selected(None).unwrap_or(false) {
             return crate::strata_profile::family().map_or("Strata", |model| model.name());
         }
         self.0.as_ref().map_or(
@@ -587,14 +608,17 @@ mod tests {
             "reasoning_effort":"xhigh","weights_sha256":catalogue.weights.sha256,
             "projector_sha256":catalogue.projector.sha256,"stopped":false,
             "vision_verified":true,"verified_completions":2});
-        assert!(record_check(&ws, &initial, &receipt, 1).is_err());
+        assert!(record_native_check(&ws, &initial, &receipt, 1).is_err());
         receipt["stopped"] = json!(true);
         receipt["context_tokens"] = json!(32_768);
-        assert!(record_check(&ws, &initial, &receipt, 1).is_err());
-        assert!(runtime_status(&ws, true).unwrap()["last_check"].is_null());
+        assert!(record_native_check(&ws, &initial, &receipt, 1).is_err());
+        assert!(
+            saved_native_status(&ws, true, &current_native(&ws).unwrap()).unwrap()["last_check"]
+                .is_null()
+        );
         receipt["context_tokens"] = json!(65_536);
-        record_check(&ws, &initial, &receipt, 2).unwrap();
-        let old = runtime_status(&ws, false).unwrap();
+        record_native_check(&ws, &initial, &receipt, 2).unwrap();
+        let old = saved_native_status(&ws, false, &current_native(&ws).unwrap()).unwrap();
         assert!(old["last_check"]["result"].get("memory").is_none());
         assert!(old["last_check"]["result"]
             .get("launch_args_sha256")
@@ -602,8 +626,8 @@ mod tests {
         let gib = 1024u64.pow(3);
         receipt["memory"] = json!({"job_commit_limit_bytes":20*gib,"peak_job_commit_bytes":16*gib,
             "minimum_sampled_host_free_bytes":11*gib,"host_reserve_bytes":6*gib,"host_sample_count":40});
-        record_check(&ws, &initial, &receipt, 3).unwrap();
-        let status = runtime_status(&ws, false).unwrap();
+        record_native_check(&ws, &initial, &receipt, 3).unwrap();
+        let status = saved_native_status(&ws, false, &current_native(&ws).unwrap()).unwrap();
         assert_eq!(status["last_check"]["result"]["memory"], receipt["memory"]);
         receipt["memory"]["gpu_process_sample"] = json!({
             "sampled_at_unix_ms":3_500, "dedicated_bytes":13*gib, "shared_bytes":null
@@ -617,11 +641,11 @@ mod tests {
         receipt["decode_timing"] = json!({"completions":2,"tokens":80,"elapsed_ms":4250.5});
         receipt["runtime_inventory_sha256"] = json!("b".repeat(64));
         receipt["launch_args_sha256"] = json!("c".repeat(64));
-        record_check(&ws, &initial, &receipt, 4).unwrap();
+        record_native_check(&ws, &initial, &receipt, 4).unwrap();
         drop(ws);
 
         let ws = Workspace::open(dir.path()).unwrap();
-        let status = runtime_status(&ws, false).unwrap();
+        let status = saved_native_status(&ws, false, &current_native(&ws).unwrap()).unwrap();
         assert_eq!(status["last_check"]["checked_at"], 4);
         assert_eq!(status["last_check"]["result"]["reasoning_effort"], "xhigh");
         assert_eq!(status["last_check"]["result"]["memory"], receipt["memory"]);
@@ -645,8 +669,55 @@ mod tests {
             assert_eq!(status["last_check"]["result"][key], receipt[key]);
         }
         save_native(&ws, 0, None).unwrap();
-        assert!(runtime_status(&ws, false).unwrap()["last_check"].is_null());
+        assert!(
+            saved_native_status(&ws, false, &current_native(&ws).unwrap()).unwrap()["last_check"]
+                .is_null()
+        );
         assert!(record_check(&ws, &initial, &receipt, 5).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn muse_uses_its_own_assets_and_preserves_a_previous_custom_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(dir.path()).unwrap();
+        let file = |name| ModelFile {
+            path: dir.path().join(name),
+            size: 1,
+            sha256: "a".repeat(64),
+        };
+        let prior = NativeChoice {
+            name: "Previous local pair".into(),
+            weights: file("weights.gguf"),
+            projector: file("vision.gguf"),
+            context_tokens: DEFAULT_CONTEXT_TOKENS,
+        };
+        save_native(&ws, 0, Some(&prior)).unwrap();
+        let saved = ws.native_model_preferences().unwrap();
+        let current = current_native(&ws).unwrap();
+        assert!(matches!(
+            current.selection,
+            Some(NativeSelection::Custom(_))
+        ));
+        assert!(for_native(&ws).unwrap().is_none());
+        let status = runtime_status(&ws, false).unwrap();
+        assert_eq!(status["engine"], "Strata");
+        assert_eq!(
+            status["model"],
+            crate::strata_profile::Family::Glimmer.name()
+        );
+        assert_eq!(status["selection_required"], false);
+        assert!(status["last_check"].is_null());
+        let check = json!({"engine":"Strata","model":status["model"],"stopped":true,
+                           "vision_verified":true,"verified_completions":2});
+        record_check(&ws, &current, &check, 1).unwrap();
+        assert_eq!(saved, ws.native_model_preferences().unwrap());
+        assert!(ws.native_model_check().unwrap().is_none());
+        let mut wrong = check.clone();
+        wrong["model"] = json!(prior.name);
+        assert!(record_check(&ws, &current, &wrong, 2).is_err());
+        save_native(&ws, saved.0, None).unwrap();
+        assert!(record_check(&ws, &current, &check, 3).is_err());
     }
 
     #[test]

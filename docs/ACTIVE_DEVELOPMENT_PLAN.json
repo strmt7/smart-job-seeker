@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md. Revision 7 compiled 64K Strata development cases 5–12 verified five of six attempted final reviews and both manual stops. Preserve the ordered-employment GPU stop as a failed start. Recheck host contention before rerunning it. Do not mix builds or repeat completed starts under the same identity. Check repeated owners, late choice changes and redraws. Collect coherent 13-final and seven-manual panels, pairing default scale and default ordering separately. Keep all 18 revision 5 inputs reproducible. Review the independent 60 eligible and 24 manual inputs across 13 families and seven locales before collecting held-out receipts. Preserve the first failure, outcome and teardown for each start.",
+      "next_action": "Follow docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md. Keep the prior 64K results and failed ordered-employment start in docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md separate. On the active Muse profile, check manual stops without inference, one editable multistep case, frame ownership, late changes and repeated groups. Preserve every start and independently regrade native and visual evidence. Collect the 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3111,7 +3111,7 @@
     "context_tokens": 524288,
     "reasoning_effort": "xhigh",
     "setup": "docs/RUNTIME_SETUP.md#strata-workspace-profile",
-    "reports": ["docs/g1/STRATA_QUEUE_2026-12-26.md"],
+    "reports": ["docs/g1/STRATA_QUEUE_2026-12-26.md", "docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md"],
     "whole_workflow_qualification": false,
     "next": ["Continue R02 on Muse. Recheck held-out journeys and cancellation before making workflow claims."]
   },

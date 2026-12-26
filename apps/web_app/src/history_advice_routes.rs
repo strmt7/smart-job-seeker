@@ -128,7 +128,7 @@ fn start(
     let (input, digest) = history_inputs(ws, current, entry, &selectors)?;
     verify_history_page(current)?;
     let choice = model_preferences::for_native(ws)?;
-    let model = if crate::strata_profile::selected(Some("SJS_STRATA_HISTORY"), choice.as_ref())? {
+    let model = if crate::strata_profile::selected(Some("SJS_STRATA_HISTORY"))? {
         local_advice::Backend::Strata
     } else {
         local_advice::Backend::Native(choice)

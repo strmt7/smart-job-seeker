@@ -1,5 +1,4 @@
 //! Use the installed Muse Glimmer profile. Preserve prior choices in storage.
-use crate::model_preferences::NativeSelection;
 use std::ffi::OsStr;
 
 const PROFILE: &str = "SJS_STRATA_PROFILE";
@@ -61,7 +60,7 @@ pub(crate) fn family() -> Result<Family, String> {
 
 #[cfg(windows)]
 pub(crate) fn explicit() -> Result<bool, String> {
-    selected(None, None)
+    selected(None)
 }
 
 #[cfg(windows)]
@@ -100,11 +99,10 @@ fn choose(profile: Option<&OsStr>, task: Option<(&str, &OsStr)>) -> Result<bool,
     Ok(profile.is_some() || task.is_some())
 }
 
-/// Keep historical selections in storage. Never switch models when Muse is missing.
-pub(crate) fn selected(
-    task: Option<&str>,
-    _choice: Option<&NativeSelection>,
-) -> Result<bool, String> {
+/// Select the active inference profile independently of archived workspace choices.
+/// # Errors
+/// Reject malformed task flags or an unsupported model. Never fall back on failure.
+pub(crate) fn selected(task: Option<&str>) -> Result<bool, String> {
     let flag = task.and_then(|key| std::env::var_os(key).map(|value| (key, value)));
     let requested = choose(
         std::env::var_os(PROFILE).as_deref(),
@@ -134,7 +132,7 @@ mod tests {
         assert!(choose(Some(on), Some(("task", bad))).is_err());
         assert!(choose(Some(bad), Some(("task", on))).is_err());
         #[cfg(windows)]
-        assert!(selected(None, None).unwrap());
+        assert!(selected(None).unwrap());
     }
 
     #[test]

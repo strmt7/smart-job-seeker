@@ -263,7 +263,7 @@ pub(crate) fn render(
         .ok_or("Model record folder is unavailable")?;
     let duration = std::time::Duration::from_secs(archive.config.seconds);
     let model = selection.native_selection();
-    if crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), model.as_ref())? {
+    if crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"))? {
         if selection.native_choice.is_some() {
             return Err("The Strata rehearsal override conflicts with a saved custom model".into());
         }
@@ -275,7 +275,6 @@ pub(crate) fn render(
             crate::strata_runtime::rehearsal(attempt, task, &*guard, |session| {
                 render_archive(source, python, screenshots, archive, |browser_deadline| {
                     RehearsalVision {
-                        memory: crate::InferenceMemoryPolicy::Owned,
                         model: Some(crate::visual_review::RecordedModel::strata(
                             session,
                             guard.clone(),
@@ -1136,7 +1135,6 @@ fn stage_sample_attachments(
 
 #[cfg(windows)]
 struct RehearsalVision<'a> {
-    memory: crate::InferenceMemoryPolicy,
     model: Option<crate::visual_review::RecordedModel<'a>>,
     identity: Value,
     targets: Vec<Value>,
@@ -1182,7 +1180,7 @@ impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_
         let mut receipt = json!({"view":self.view,"status":"needs_review","controls":options,
             "schema_sha256":waypoint_domain::sha256_hex(form.schema.schema_hash_input().as_bytes())});
         let started = std::time::Instant::now();
-        let plan = self.vision.memory.check().and_then(|_| {
+        let plan = crate::runtime_memory::check().and_then(|_| {
             if std::time::Instant::now() >= self.vision.deadline {
                 return Err("Navigation time budget reached".into());
             }
@@ -1237,7 +1235,7 @@ impl<'a> RehearsalVision<'a> {
         &mut self,
         input: crate::recorded_summary::SummaryVisual<'_>,
     ) -> Result<Value, String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         crate::visual_review::inspect_recorded_summary_image(model, input)
     }
@@ -1248,7 +1246,7 @@ impl<'a> RehearsalVision<'a> {
         profile: &Value,
         context: &str,
     ) -> Result<Value, String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         crate::visual_review::research_recorded_issue(model, directory, profile, context)
     }
@@ -1258,7 +1256,7 @@ impl<'a> RehearsalVision<'a> {
         records: &[crate::candidate_history::SelectedRecord],
         previous: Option<&crate::history_batch::PreviousSectionHistory>,
     ) -> Result<Value, String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         crate::visual_review::propose_recorded_history(
             model,
@@ -1274,7 +1272,7 @@ impl<'a> RehearsalVision<'a> {
         profile: &Value,
         scope: &crate::suggestions::ContactPlanningScope,
     ) -> Result<crate::visual_review::RecordedFactPlan, String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         Ok(crate::visual_review::propose_recorded_facts(
             model, form, profile, scope,
@@ -1286,7 +1284,7 @@ impl<'a> RehearsalVision<'a> {
         fields: &[waypoint_applications::form_mapping::FormField],
         facts: &crate::rehearsal_facts::Snapshot,
     ) -> Result<Value, String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         crate::visual_review::propose_recorded_qualifications(model, fields, facts)
     }
@@ -1296,14 +1294,13 @@ impl<'a> RehearsalVision<'a> {
         schema: &waypoint_applications::form_mapping::FormSchema,
         documents: &[crate::attachment_mapping::DocumentOption<'_>],
     ) -> Result<crate::attachment_mapping::Plan, String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         crate::visual_review::propose_recorded_attachments(model, schema, documents)
     }
 
     fn manual(deadline: std::time::Instant) -> Self {
         Self {
-            memory: crate::InferenceMemoryPolicy::Shared,
             model: None,
             identity: Value::Null,
             targets: Vec::new(),
@@ -1316,7 +1313,7 @@ impl<'a> RehearsalVision<'a> {
             if std::time::Instant::now() >= deadline {
                 return Err("The rehearsal time budget was reached".into());
             }
-            crate::InferenceMemoryPolicy::Owned.check()
+            crate::runtime_memory::check()
         })
     }
 
@@ -1326,7 +1323,6 @@ impl<'a> RehearsalVision<'a> {
     ) -> Self {
         let guard = Self::owned_guard(deadline);
         Self {
-            memory: crate::InferenceMemoryPolicy::Owned,
             model: Some(crate::visual_review::RecordedModel::native(client, guard)),
             identity: json!({"engine":"llama.cpp"}),
             targets: Vec::new(),
@@ -1387,7 +1383,7 @@ impl<'a> RehearsalVision<'a> {
             } else {
                 Err("Detail evidence unavailable".into())
             },
-            self.memory.check(),
+            crate::runtime_memory::check(),
         ) {
             crate::visual_review::review_recorded_target(model, target, |image, label| {
                 let (image, digest) = evidence.save(image)?;
@@ -1423,7 +1419,7 @@ impl<'a> RehearsalVision<'a> {
         capture: &waypoint_browser::RecordedFieldCapture,
         retain_focused_image: impl FnMut(&str, [f64; 4]) -> Result<(), String>,
     ) -> Result<(&'static str, Option<Value>), String> {
-        self.memory.check()?;
+        crate::runtime_memory::check()?;
         let model = self
             .model
             .as_mut()
@@ -1444,24 +1440,26 @@ impl<'a> RehearsalVision<'a> {
     ) {
         let mut recovered = false;
         #[cfg(not(test))]
-        let admission = self.memory.sample();
+        let admission = crate::runtime_memory::sample();
         #[cfg(test)]
         let admission = if TEST_FIELD_MEMORY_REFUSALS
             .with(|entries| entries.borrow_mut().remove(&(index + 1)))
         {
-            Err(crate::InferenceMemoryRefusal::Pressure {
+            Err(crate::runtime_memory::InferenceMemoryRefusal::Pressure {
                 available: 3 * 1024_u64.pow(3),
-                required: crate::InferenceMemoryPolicy::OWNED_RESERVE_BYTES,
+                required: crate::runtime_memory::reserve_bytes(40 * 1024_u64.pow(3)),
             })
         } else {
-            self.memory.sample()
+            crate::runtime_memory::sample()
         };
         if let Err(refusal) = admission {
             result["review_reason"] = json!(bounded_text(&refusal.to_string()));
             // A request that was already issued can still be running. Only
             // a known admission refusal before review permits this recovery.
-            if !matches!(refusal, crate::InferenceMemoryRefusal::Pressure { .. })
-                || self.model.is_none()
+            if !matches!(
+                refusal,
+                crate::runtime_memory::InferenceMemoryRefusal::Pressure { .. }
+            ) || self.model.is_none()
             {
                 return;
             }
@@ -1489,7 +1487,7 @@ impl<'a> RehearsalVision<'a> {
             let started = std::time::Instant::now();
             let wait = REVIEW_MEMORY_WAIT.min(self.deadline.saturating_duration_since(started));
             let outcome = recover_field_observation(driver, capture, replay_before, || {
-                wait_for_review_memory(|| self.memory.sample(), wait)
+                wait_for_review_memory(crate::runtime_memory::sample, wait)
             })
             .and_then(|()| save_field_images(evidence, capture, result));
             result["visual_recovery"] = json!({
@@ -1643,7 +1641,7 @@ fn recover_field_observation(
     driver: &mut waypoint_browser::CdpDriver,
     capture: &mut waypoint_browser::RecordedFieldCapture,
     replay_before: Option<&Value>,
-    wait: impl FnOnce() -> Result<(), crate::InferenceMemoryRefusal>,
+    wait: impl FnOnce() -> Result<(), crate::runtime_memory::InferenceMemoryRefusal>,
 ) -> Result<(), String> {
     verify_recovery_replay(driver, replay_before)?;
     wait().map_err(|error| error.to_string())?;
@@ -1656,10 +1654,10 @@ fn recover_field_observation(
 
 #[cfg(any(windows, test))]
 fn wait_for_review_memory(
-    mut sample: impl FnMut() -> Result<(), crate::InferenceMemoryRefusal>,
+    mut sample: impl FnMut() -> Result<(), crate::runtime_memory::InferenceMemoryRefusal>,
     limit: std::time::Duration,
-) -> Result<(), crate::InferenceMemoryRefusal> {
-    use crate::InferenceMemoryRefusal;
+) -> Result<(), crate::runtime_memory::InferenceMemoryRefusal> {
+    use crate::runtime_memory::InferenceMemoryRefusal;
     use std::time::{Duration, Instant};
     let started = Instant::now();
     loop {
@@ -1851,7 +1849,7 @@ impl<'a> Rehearsal<'a> {
             candidate_selected,
             attachment_plans: Vec::new(),
             fact_plans: Vec::new(),
-            model_entry_order: crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), None)
+            model_entry_order: crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"))
                 .unwrap_or(false)
                 && std::env::var("SJS_STRATA_ENTRY_ORDER").as_deref() == Ok("1"),
             progress_checkpoints: Vec::new(),
@@ -2116,7 +2114,7 @@ impl<'a> Rehearsal<'a> {
                         .filter(|state| input_sha256.as_ref() == Some(&state.input_sha256))
                         .and_then(|state| {
                             if std::time::Instant::now() < self.vision.deadline
-                                && self.vision.memory.check().is_ok()
+                                && crate::runtime_memory::check().is_ok()
                                 && driver.retain_recorded_review(&mut state.questions, form)
                                     == selectors
                             {
@@ -2430,7 +2428,7 @@ impl<'a> Rehearsal<'a> {
             }
         } else if let Some((document, image)) = ordering.filter(|_| entries.len() > 1) {
             let result = entry_order::choose(&entries, |prompt, schema| {
-                self.vision.memory.check()?;
+                crate::runtime_memory::check()?;
                 let model = self
                     .vision
                     .model
@@ -2827,7 +2825,7 @@ impl<'a> Rehearsal<'a> {
             return None;
         }
         let outcome = (|| -> Result<Option<waypoint_applications::driver::LiveForm>, String> {
-            self.vision.memory.check()?;
+            crate::runtime_memory::check()?;
             let model = self
                 .vision
                 .model
@@ -2860,7 +2858,7 @@ impl<'a> Rehearsal<'a> {
                 record["image"] = json!(name);
                 record["sha256"] = json!(digest);
                 if let Some(capture) = capture {
-                    self.vision.memory.check()?;
+                    crate::runtime_memory::check()?;
                     let model = self
                         .vision
                         .model
@@ -3315,7 +3313,7 @@ pub(crate) mod tests {
 
     #[test]
     fn review_memory_wait_requires_a_valid_sample_within_its_budget() {
-        use crate::InferenceMemoryRefusal;
+        use crate::runtime_memory::InferenceMemoryRefusal;
         use std::time::Duration;
         let pressure = || InferenceMemoryRefusal::Pressure {
             available: 7 * 1024_u64.pow(3),
@@ -4729,11 +4727,18 @@ pub(crate) mod tests {
         cleanup.unwrap();
         let result = result.unwrap();
         let admission = &result["model_admission"];
-        assert_eq!(admission["mode"], "private");
-        assert_eq!(admission["session_closed"], true);
         let engine = if strata { "Strata" } else { "llama.cpp" };
-        assert_eq!(admission["engine"], engine);
-        assert_eq!(admission["stopped"], true);
+        if strata && fixture.collect_only && admission["mode"] == "unused" {
+            // Only the independent corpus grader knows whether this stop was expected.
+            assert_eq!(admission, &json!({"mode":"unused","session_closed":true}));
+            assert_eq!(result["rehearsal"]["fields"], json!([]));
+            assert_eq!(result["rehearsal"].get("vision_model"), Some(&Value::Null));
+        } else {
+            assert_eq!(admission["mode"], "private");
+            assert_eq!(admission["session_closed"], true);
+            assert_eq!(admission["engine"], engine);
+            assert_eq!(admission["stopped"], true);
+        }
         let process_state: Value =
             serde_json::from_slice(&read(&attempt.join("model-session.json"), 4096).unwrap())
                 .unwrap();

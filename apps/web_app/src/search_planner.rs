@@ -45,7 +45,7 @@ fn run_native(
     instructions: &str,
     protected: &[String],
 ) -> Result<Option<GeneratedPlan>, String> {
-    if crate::strata_profile::selected(Some("SJS_STRATA_SEARCH"), choice.as_ref())? {
+    if crate::strata_profile::selected(Some("SJS_STRATA_SEARCH"))? {
         let prompt = search_prompt(facts, instructions)?;
         let (response, receipt) = match crate::strata_runtime::search(&prompt, cancelled, STOPPED) {
             Err(error) if error == STOPPED => return Ok(None),

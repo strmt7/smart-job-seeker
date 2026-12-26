@@ -1751,22 +1751,24 @@ fn finalize(
 
 #[cfg(any(windows, test))]
 fn host_reserve(free: u64, total: u64) -> Result<(), String> {
-    if total == 0 || free > total || free < 3 * 1024u64.pow(3) {
-        return Err(
-            "Page capture stopped to preserve host RAM; partial files were retained".into(),
-        );
-    }
-    Ok(())
+    crate::runtime_memory::headroom(free, total)
+        .map(|_| ())
+        .map_err(|_| {
+            "Page capture stopped to preserve host RAM. Partial files were retained.".into()
+        })
 }
+
 #[cfg(any(windows, test))]
-fn memory_limit(free: u64, total: u64) -> Result<u64, String> {
-    let gib = 1024u64.pow(3);
-    if total == 0 || free > total || free < 5 * gib {
-        return Err(
-            "Page capture needs at least 5 GiB free RAM to keep a 3 GiB host reserve".into(),
-        );
+fn memory_limit(free: u64, total: u64, rehearsal: bool) -> Result<u64, String> {
+    const GIB: u64 = 1024u64.pow(3);
+    // Limit the whole capture tree. A shared server is outside that Job.
+    // The inference worker rechecks RAM and commit before a cold load.
+    let room = crate::runtime_memory::headroom(free, total)
+        .map_err(|_| "Page capture paused. Check available system memory.")?;
+    if room < 2 * GIB {
+        return Err("Page capture needs 2 GiB above the 10% system memory reserve.".into());
     }
-    Ok(free.saturating_sub(3 * gib).min(4 * gib))
+    Ok(room.min(if rehearsal { 20 * GIB } else { 4 * GIB }))
 }
 
 #[cfg(windows)]
@@ -1784,11 +1786,11 @@ fn run_request(
     use processkit::{ProcessGroup, ProcessGroupOptions};
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();
-    let memory = if request.model_choice.is_some() {
-        crate::owned_runtime::memory_budget(sys.available_memory(), sys.total_memory())?
-    } else {
-        memory_limit(sys.available_memory(), sys.total_memory())?
-    };
+    let memory = memory_limit(
+        sys.available_memory(),
+        sys.total_memory(),
+        request.model_choice.is_some(),
+    )?;
     let request_sha256 = Sha256Digest::of(&input);
     let rehearsal_seconds = request
         .replay
@@ -2332,14 +2334,23 @@ mod tests {
     #[test]
     fn memory_admission_preserves_reserve_and_caps_the_worker() {
         let gib = 1024u64.pow(3);
-        assert_eq!(memory_limit(5 * gib, 8 * gib).unwrap(), 2 * gib);
-        assert_eq!(memory_limit(6 * gib, 8 * gib).unwrap(), 3 * gib);
-        assert_eq!(memory_limit(20 * gib, 64 * gib).unwrap(), 4 * gib);
-        for (free, total) in [(4 * gib, 8 * gib), (9 * gib, 8 * gib), (5 * gib, 0)] {
-            assert!(memory_limit(free, total).is_err());
+        for total in [8 * gib, 64 * gib, 128 * gib] {
+            let reserve = crate::runtime_memory::reserve_bytes(total);
+            assert!(host_reserve(reserve, total).is_ok());
+            assert!(host_reserve(reserve - 1, total).is_err());
+            for rehearsal in [false, true] {
+                assert_eq!(
+                    memory_limit(reserve + 2 * gib, total, rehearsal).unwrap(),
+                    2 * gib
+                );
+                for (free, size) in [(reserve + 2 * gib - 1, total), (total + 1, total), (0, 0)] {
+                    assert!(memory_limit(free, size, rehearsal).is_err());
+                }
+            }
         }
-        assert!(host_reserve(3 * gib, 8 * gib).is_ok());
-        assert!(host_reserve(3 * gib - 1, 8 * gib).is_err());
+        assert_eq!(memory_limit(32 * gib, 64 * gib, false).unwrap(), 4 * gib);
+        assert_eq!(memory_limit(32 * gib, 64 * gib, true).unwrap(), 20 * gib);
+        assert_eq!(memory_limit(12 * gib, 80 * gib, true).unwrap(), 4 * gib);
         assert!(host_reserve(9 * gib, 8 * gib).is_err());
         assert!(host_reserve(0, 0).is_err());
     }

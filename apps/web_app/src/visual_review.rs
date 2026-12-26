@@ -1376,16 +1376,15 @@ fn analyze_native(
     #[cfg(windows)]
     {
         let target = target_label;
-        let (mut report, receipt) =
-            if crate::strata_profile::selected(Some("SJS_STRATA_VISION"), model.as_ref())? {
-                crate::strata_runtime::vision(&|| lifetime.check(), |read| {
-                    analyze_strata_image(read, image, expected, target)
-                })?
-            } else {
-                crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
-                    analyze_native_image(client, image, expected, target)
-                })?
-            };
+        let (mut report, receipt) = if crate::strata_profile::selected(Some("SJS_STRATA_VISION"))? {
+            crate::strata_runtime::vision(&|| lifetime.check(), |read| {
+                analyze_strata_image(read, image, expected, target)
+            })?
+        } else {
+            crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
+                analyze_native_image(client, image, expected, target)
+            })?
+        };
         lifetime.check()?;
         report["inference"] = receipt;
         report["presence_assisted"] = json!(target.is_some_and(|(_, verified)| verified));

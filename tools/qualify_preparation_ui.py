@@ -18,7 +18,7 @@ from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bi
 from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
-from muse_profile import WORKER_GIB, installed_directory
+from muse_profile import installed_directory, qualification_budget
 from owned_process import physical_reserve_bytes
 from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, inventory, run)
@@ -1328,7 +1328,6 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 if cancel:
                     runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
                 else:
-                    runtime_env["WAYPOINT_REHEARSAL_JOB_BYTES"] = str((WORKER_GIB + 1) * 2**30)
                     if model_entry_order:
                         runtime_env["SJS_STRATA_ENTRY_ORDER"] = "1"
                     if detail_zoom:
@@ -1363,9 +1362,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 # Keep the outer app + browser Job within current headroom. The
                 # nested worker independently checks Windows physical RAM.
                 available = available_physical_bytes()
-                memory_limit = min((WORKER_GIB + 4) * 2**30, available - reserve - 512 * 2**20)
-                if memory_limit < (WORKER_GIB + 2) * 2**30:
-                    raise RuntimeError("Insufficient headroom for the compiled Strata rehearsal")
+                memory_limit = qualification_budget(available - 512 * 2**20, reserve, client_gib=4)
+                environment["WAYPOINT_REHEARSAL_JOB_BYTES"] = str(memory_limit)
             if name == "ui" and args.fixture and model_directory:
                 # The reviewed model needs a 17 GiB native Job. The shorter
                 # contact flows can use a smaller enclosing Job with room for

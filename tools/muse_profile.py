@@ -2,10 +2,19 @@
 import os
 from pathlib import Path
 
-from form_corpus import MUSE_CONTEXT as CONTEXT, MUSE_MODEL as MODEL
+from form_corpus import MUSE_CONTEXT as CONTEXT, MUSE_MODEL as MODEL, STRATA_PROFILE
 
-WORKER_GIB = 22
+WORKER_GIB = STRATA_PROFILE['ram_budget_gib']
+GIB = 2**30
 LEGACY_PATHS = ('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_PYTHON', 'SJS_STRATA_VISION_DIR')
+
+
+def qualification_budget(available, reserve, *, client_gib=1):
+    """Bound the outer Windows Job. Only a cold engine needs a fresh model allocation."""
+    room = (available - reserve) // GIB
+    if room < client_gib:
+        raise RuntimeError('Insufficient physical RAM for the qualification client and host reserve')
+    return min(WORKER_GIB + client_gib, room) * GIB
 
 
 def installed_directory():

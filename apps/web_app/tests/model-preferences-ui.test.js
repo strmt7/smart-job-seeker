@@ -35,20 +35,35 @@ function control(initial = {}) {
   let selected;
   let stopped;
   const messages = [];
+  let reads = 0, pendingRead;
   const panel = window.WaypointModelPreferences.mountNative(form, {
-    stop, refreshStatus: async () => {},
+    stop, deferred: true, refreshStatus: async () => {},
     message: text => messages.push(text),
     activate: async request => { selected = request; },
     api: async (path, body) => {
       if (path === '/api/runtime-start/cancel') { stopped = body.task_id; return {}; }
       assert.equal(path, '/api/native-model-preferences');
-      if (!body) return saved;
+      if (!body) { reads++; return pendingRead ?? saved; }
       assert.equal(body.revision, saved.revision);
       if (conflict) throw Error('Model settings changed');
       saved = {revision: 5, choice: null};
       return saved;
     },
   });
+  await panel.refresh();
+  await reset.listeners.click();
+  assert.equal(reads, 0);
+  assert.ok(reset.disabled && submit.disabled && elements.weights.disabled);
+  let resolve;
+  pendingRead = new Promise(done => { resolve = done; });
+  panel.setEnabled(true);
+  panel.setEnabled(false);
+  resolve(saved);
+  await new Promise(done => setImmediate(done));
+  assert.equal(elements.weights.value, '');
+  assert.ok(reset.disabled && submit.disabled);
+  pendingRead = null;
+  panel.setEnabled(true);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(summary.textContent, /Fixture model.*65,536 tokens/);
   assert.equal(elements.weights.value, saved.choice.weights.path);
@@ -76,6 +91,9 @@ function control(initial = {}) {
   assert.match(summary.textContent, /reviewed Qwen/i);
   assert.equal(elements.weights.value, '');
   const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
+  assert.match(html, /<details class="native-model-settings" data-file-model-only hidden>/);
+  assert.match(html, /<div data-file-model-only hidden><label>Install a local model/);
+  assert.match(html, /<option value="llama-cpp" data-file-model-only hidden disabled>/);
   assert.ok(html.indexOf('/model-preferences.js') < html.indexOf('/app.js'));
   assert.doesNotMatch(html, /id="model-inventory"/i);
   console.log('Native model selection, revision conflict and Stop checks passed.');

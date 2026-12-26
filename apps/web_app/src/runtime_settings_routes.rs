@@ -80,7 +80,7 @@ pub(crate) fn reply(
 fn start_runtime(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let current = model_preferences::current_native(ws)?;
     #[cfg(windows)]
-    let profile = crate::strata_profile::selected(None, current.selection.as_ref())?;
+    let profile = crate::strata_profile::selected(None)?;
     #[cfg(not(windows))]
     let profile = false;
     let action = match body.get("engine") {
@@ -118,6 +118,7 @@ fn cancel(
 /// # Errors
 /// Rejects incomplete or stale revision and workspace failure.
 fn reset_native_preferences(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    require_file_model_settings()?;
     let revision = body["revision"]
         .as_u64()
         .filter(|_| body.as_object().is_some_and(|body| body.len() == 1))
@@ -131,6 +132,7 @@ fn reset_native_preferences(ws: &Workspace, body: &Value) -> Result<Value, Reque
 /// # Errors
 /// Rejects missing model, malformed local pair or unavailable installation.
 fn start_install(body: &Value) -> Result<Value, RequestError> {
+    require_file_model_settings()?;
     let model = body["model"].as_str().ok_or("missing model")?;
     let source = body
         .get("source")
@@ -141,6 +143,15 @@ fn start_install(body: &Value) -> Result<Value, RequestError> {
     let id = random_id()?;
     model_install::start(id.clone(), model, source)?;
     Ok(json!({"task_id":id}))
+}
+
+// An old Settings tab must not reset a saved choice or download an unrelated
+// model after the workspace switches to a Strata-managed installation.
+fn require_file_model_settings() -> Result<(), RequestError> {
+    if crate::strata_profile::selected(None)? {
+        return Err("Manage the active model in Strata.".into());
+    }
+    Ok(())
 }
 
 /// Returns the active, configured and default workspace paths and override state.
@@ -173,4 +184,20 @@ fn configure_storage(body: &Value) -> Result<Value, RequestError> {
     let value = body["path"].as_str().ok_or("missing folder")?;
     let selected = storage_settings::save_at(&storage_settings::control_dir()?, value)?;
     Ok(json!({"configured":selected.to_string_lossy(),"restart_required":true}))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_settings_tab_cannot_change_managed_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(dir.path()).unwrap();
+        let before = ws.native_model_preferences().unwrap();
+        assert!(reset_native_preferences(&ws, &json!({"revision":before.0})).is_err());
+        assert_eq!(ws.native_model_preferences().unwrap(), before);
+        assert!(require_file_model_settings().is_err());
+        assert!(start_runtime(&ws, &json!({"engine":"llama.cpp"})).is_err());
+    }
 }

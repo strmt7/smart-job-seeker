@@ -905,12 +905,13 @@ class StrataProtocolTests(unittest.TestCase):
     def test_rendered_jobs_preserve_worker_limits_and_host_reserve(self):
         gib = 1024**3
         reserve = 8*gib
-        for free, expected in [(32*gib-1, (22, 24)), (32*gib, (22, 24)),
+        for free, expected in [(12*gib, (22, 4)), (32*gib-1, (22, 23)), (32*gib, (22, 24)),
                                (33*gib, (22, 25)), (34*gib, (22, 26)), (64*gib, (22, 26))]:
             worker, job = drafts.rendered_job_limits(free, reserve)
             self.assertEqual((worker, job), expected)
-            self.assertGreaterEqual(job-worker, 2)
-            self.assertEqual(free >= job*gib + reserve, free >= 32*gib)
+            self.assertLessEqual(job*gib + reserve, free)
+        with self.assertRaises(RuntimeError):
+            drafts.rendered_job_limits(12*gib - 1, reserve)
 
     def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):
         gib = 1024**3

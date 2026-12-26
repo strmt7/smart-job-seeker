@@ -16,10 +16,13 @@ const buttons = [{
   addEventListener(_event, handler) { this.click = () => handler({currentTarget: this}); },
 }];
 let reply = {already_running: false};
-const nativeStatus = {display_name:'Reviewed Qwen', requested_context_tokens:65536, last_check:null};
+const fileControls = [{tagName:'DETAILS',hidden:true},{tagName:'OPTION',hidden:true,disabled:true}];
+const nativeStatus = {engine:'llama.cpp',display_name:'Reviewed Qwen', requested_context_tokens:65536, last_check:null};
+let statusUnavailable = false;
 const context = {
   window: {},
-  document: {querySelector: selector => selector==='#native-runtime-info'?nativeInfo:info, querySelectorAll: () => buttons},
+  document: {querySelector: selector => selector==='#native-runtime-info'?nativeInfo:info,
+    querySelectorAll: selector => selector==='[data-file-model-only]' ? fileControls : buttons},
   sessionStorage: {
     getItem: key => store.get(key) || null,
     setItem: (key, value) => store.set(key, value),
@@ -27,7 +30,10 @@ const context = {
   },
   setTimeout: handler => handler(),
   api: async (path, body) => {
-    if (path==='/api/model-status') return nativeStatus;
+    if (path==='/api/model-status') {
+      if (statusUnavailable) throw Error('Settings unavailable');
+      return {...nativeStatus};
+    }
     assert.ok(buttons.every(button => button.disabled));
     calls.push([path, body]);
     return path.endsWith('/start') ? {task_id: 'fixture'} : {status: 'complete', result: reply};
@@ -39,6 +45,8 @@ const context = {
   await buttons[0].click();
   assert.deepEqual(calls.map(call => call[0]), ['/api/runtime-start/start', '/api/runtime-start/status']);
   assert.equal(calls[0][1].engine,'llama.cpp');
+  assert.ok(fileControls.every(control => !control.hidden));
+  assert.equal(fileControls[1].disabled, false);
   assert.match(nativeInfo.textContent,/65,536 tokens requested/);
   assert.equal(store.size, 0);
   assert.match(info.textContent, /incomplete/);
@@ -71,8 +79,10 @@ const context = {
   Object.assign(nativeStatus,{engine:'Strata',model:'Muse-Glimmer',display_name:'Muse Glimmer 1.5 30B',requested_context_tokens:524288});
   await context.refreshNativeRuntimeStatus();
   assert.match(nativeInfo.textContent, /Strata.*Muse Glimmer.*524,288.*xhigh/);
+  assert.ok(fileControls.every(control => control.hidden));
+  assert.equal(fileControls[1].disabled, true);
   assert.doesNotMatch(nativeInfo.textContent, /Last check/);
-  reply = {engine:'Strata',backend:'HIP',connection:'owned',listener_closed:true,admission_limit:3,context_tokens:524288,stopped:true,vision_verified:true,
+  reply = {engine:'Strata',model:'Muse-Glimmer',backend:'HIP',connection:'owned',listener_closed:true,admission_limit:3,context_tokens:524288,stopped:true,vision_verified:true,
     verified_completions:2,reasoning_effort:'xhigh',reasoning_present:true,image_tokens:38};
   await buttons[0].click();
   assert.equal(calls.at(-2)[1].engine, 'Strata');
@@ -87,5 +97,24 @@ const context = {
   reply.image_tokens = 0;
   await buttons[0].click();
   assert.match(info.textContent, /incomplete/);
+  reply.image_tokens = 38;
+  for (const change of [{model:'previous-model'}, {engine:'llama.cpp',context_tokens:65536},
+    {context_tokens:65536}, {verified_completions:3}, {image_tokens:'38'}]) {
+    const saved = reply;
+    reply = {...saved,...change};
+    await buttons[0].click();
+    assert.match(info.textContent, /incomplete/);
+    reply = saved;
+  }
+  statusUnavailable = true;
+  await context.refreshNativeRuntimeStatus();
+  const count = calls.length;
+  await buttons[0].click();
+  assert.equal(calls.length, count);
+  assert.ok(fileControls.every(control => control.hidden));
+  assert.match(nativeInfo.textContent, /Settings unavailable/);
+  statusUnavailable = false;
+  await buttons[0].click();
+  assert.equal(calls.at(-2)[1].engine, 'Strata');
   console.log('Runtime startup UI checks passed.');
 })().catch(error => {console.error(error); process.exitCode = 1;});

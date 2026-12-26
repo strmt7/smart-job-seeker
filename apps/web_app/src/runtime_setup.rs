@@ -201,8 +201,10 @@ pub(crate) fn check_setup_memory() -> Result<(), String> {
 }
 #[cfg(any(windows, test))]
 fn setup_memory_gate(available: u64, total: u64) -> Result<(), String> {
-    if total == 0 || available > total || available < 3 * 1024 * 1024 * 1024 {
-        return Err("Tool setup needs at least 3 GiB of available host RAM; existing tools were left unchanged".into());
+    if crate::runtime_memory::headroom(available, total).is_err()
+        || available < 3 * 1024 * 1024 * 1024
+    {
+        return Err("Tool setup needs at least 3 GiB of available RAM and 10% of system memory free. Existing tools were left unchanged.".into());
     }
     Ok(())
 }
@@ -393,6 +395,21 @@ pub fn active() -> Result<Option<String>, String> {
         .as_ref()
         .map(|task| task.id.clone()))
 }
+fn setup_tools(choice: &str, strata: bool) -> Result<Vec<Tool>, String> {
+    if choice == "missing" {
+        let mut tools = vec![Tool::Browser, Tool::Office];
+        if !strata {
+            tools.push(Tool::LlamaCpp);
+        }
+        return Ok(tools);
+    }
+    let tool = Tool::parse(choice)?;
+    if strata && tool == Tool::LlamaCpp {
+        return Err("Manage the active model in Strata.".into());
+    }
+    Ok(vec![tool])
+}
+
 /// Registers and starts private runtime setup for the supplied tool choice, or the missing-tools
 /// selection. Does not wait for installation.
 /// # Errors
@@ -402,11 +419,12 @@ pub fn start(id: String, choice: &str) -> Result<(), String> {
     if !checked_id(&id) {
         return Err("Invalid tool setup identity".into());
     }
-    let tools = if choice == "missing" {
-        vec![Tool::Browser, Tool::Office, Tool::LlamaCpp]
-    } else {
-        vec![Tool::parse(choice)?]
-    };
+    // Broken inference configuration must neither enable legacy downloads
+    // nor prevent repair of unrelated browser and document tools.
+    let tools = setup_tools(
+        choice,
+        crate::strata_profile::selected(None).unwrap_or(true),
+    )?;
     let missing_only = choice == "missing";
     let mut task = TASK.lock().map_err(|_| "Tool setup unavailable")?;
     if task.is_some() {
@@ -506,7 +524,13 @@ mod tests {
     fn memory_pressure_and_invalid_samples_never_start_setup() {
         let gib = 1024 * 1024 * 1024;
         assert!(setup_memory_gate(3 * gib, 16 * gib).is_ok());
-        for (available, total) in [(3 * gib - 1, 16 * gib), (0, 0), (5 * gib, 4 * gib)] {
+        assert!(setup_memory_gate(8 * gib, 80 * gib).is_ok());
+        for (available, total) in [
+            (3 * gib - 1, 16 * gib),
+            (8 * gib - 1, 80 * gib),
+            (0, 0),
+            (5 * gib, 4 * gib),
+        ] {
             assert!(setup_memory_gate(available, total).is_err());
         }
     }
@@ -557,6 +581,22 @@ mod tests {
         }
         assert!(managed_at(control, Tool::Browser).is_none());
     }
+    #[test]
+    fn setup_respects_external_model_ownership() {
+        assert_eq!(
+            setup_tools("missing", true).unwrap(),
+            [Tool::Browser, Tool::Office]
+        );
+        assert_eq!(setup_tools("office", true).unwrap(), [Tool::Office]);
+        assert_eq!(setup_tools("browser", true).unwrap(), [Tool::Browser]);
+        assert!(setup_tools("llama-cpp", true).is_err());
+        assert_eq!(
+            setup_tools("missing", false).unwrap(),
+            [Tool::Browser, Tool::Office, Tool::LlamaCpp]
+        );
+        assert_eq!(setup_tools("llama-cpp", false).unwrap(), [Tool::LlamaCpp]);
+    }
+
     #[test]
     fn setup_rejects_unknown_choices_before_starting() {
         assert!(start("d".repeat(32), "../office").is_err());

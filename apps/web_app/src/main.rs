@@ -1418,80 +1418,6 @@ fn merge_completed_selectors(existing: &mut Vec<String>, completed: &[Value]) {
     }
 }
 
-#[cfg(any(windows, test))]
-#[derive(Debug, PartialEq, Eq)]
-enum InferenceMemoryRefusal {
-    Unavailable,
-    Pressure { available: u64, required: u64 },
-}
-
-#[cfg(any(windows, test))]
-impl std::fmt::Display for InferenceMemoryRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        const MIB: u64 = 1024 * 1024;
-        match *self {
-            Self::Unavailable => {
-                f.write_str("System memory could not be sampled reliably. Local inference paused.")
-            }
-            Self::Pressure {
-                available,
-                required,
-            } => write!(
-                f,
-                "Local inference paused with {} MiB of system memory available. At least {} MiB is required to continue.",
-                available / MIB,
-                required.div_ceil(MIB)
-            ),
-        }
-    }
-}
-
-#[cfg(any(windows, test))]
-#[derive(Clone, Copy)]
-enum InferenceMemoryPolicy {
-    Shared,
-    Owned,
-}
-
-#[cfg(any(windows, test))]
-impl InferenceMemoryPolicy {
-    const OWNED_RESERVE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-    const SHARED_RESERVE_CAP_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-
-    /// Owned processes also have a job commit limit and continuous host
-    /// headroom supervision. Borrowed runtimes require a larger observed cushion.
-    fn check_sample(self, available: u64, total: u64) -> Result<(), InferenceMemoryRefusal> {
-        if total == 0 || available > total {
-            return Err(InferenceMemoryRefusal::Unavailable);
-        }
-        let floor = match self {
-            Self::Owned => Self::OWNED_RESERVE_BYTES,
-            Self::Shared => {
-                (total / 4).clamp(Self::OWNED_RESERVE_BYTES, Self::SHARED_RESERVE_CAP_BYTES)
-            }
-        };
-        if available < floor {
-            return Err(InferenceMemoryRefusal::Pressure {
-                available,
-                required: floor,
-            });
-        }
-        Ok(())
-    }
-
-    #[cfg(windows)]
-    fn sample(self) -> Result<(), InferenceMemoryRefusal> {
-        let mut system = sysinfo::System::new().map_err(|_| InferenceMemoryRefusal::Unavailable)?;
-        system.refresh_memory();
-        self.check_sample(system.available_memory(), system.total_memory())
-    }
-
-    #[cfg(windows)]
-    fn check(self) -> Result<(), String> {
-        self.sample().map_err(|error| error.to_string())
-    }
-}
-
 fn reply(stream: &mut impl Write, status: &str, content_type: &str, body: &str) {
     reply_bytes(stream, status, content_type, false, body.as_bytes());
 }
@@ -3640,48 +3566,6 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(dir.join("events.jsonl")).unwrap(),
             events
-        );
-    }
-
-    #[test]
-    fn inference_memory_gate_rejects_pressure_and_invalid_samples() {
-        const GIB: u64 = 1024 * 1024 * 1024;
-        let inference_memory_gate =
-            |available, total| InferenceMemoryPolicy::Shared.check_sample(available, total);
-        assert!(inference_memory_gate(8 * GIB, 64 * GIB).is_ok());
-        assert!(inference_memory_gate(10125 * 1024 * 1024, 64 * GIB).is_ok());
-        assert_eq!(
-            inference_memory_gate(8 * GIB - 1, 64 * GIB),
-            Err(InferenceMemoryRefusal::Pressure {
-                available: 8 * GIB - 1,
-                required: 8 * GIB,
-            })
-        );
-        assert!(inference_memory_gate(4 * GIB, 16 * GIB).is_ok());
-        assert!(inference_memory_gate(4 * GIB - 1, 16 * GIB).is_err());
-        assert_eq!(
-            inference_memory_gate(1, 0),
-            Err(InferenceMemoryRefusal::Unavailable)
-        );
-        assert_eq!(
-            inference_memory_gate(17 * GIB, 16 * GIB),
-            Err(InferenceMemoryRefusal::Unavailable)
-        );
-        assert!(inference_memory_gate(6 * GIB, 24 * GIB).is_ok());
-        assert!(inference_memory_gate(6 * GIB - 1, 24 * GIB).is_err());
-        let owned = InferenceMemoryPolicy::Owned;
-        assert!(owned.check_sample(8133 * 1024 * 1024, 64 * GIB).is_ok());
-        assert!(owned.check_sample(4 * GIB, 64 * GIB).is_ok());
-        assert_eq!(
-            owned.check_sample(4 * GIB - 1, 64 * GIB),
-            Err(InferenceMemoryRefusal::Pressure {
-                available: 4 * GIB - 1,
-                required: 4 * GIB,
-            })
-        );
-        assert_eq!(
-            owned.check_sample(0, 0),
-            Err(InferenceMemoryRefusal::Unavailable)
         );
     }
 

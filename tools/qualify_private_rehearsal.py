@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
-from muse_profile import WORKER_GIB, installed_directory
+from muse_profile import WORKER_GIB, installed_directory, qualification_budget
 from owned_process import available_physical_bytes, physical_reserve_bytes
 from form_corpus import (STRATA_PROFILE, bind_case, case_passed, evaluate_saved_preview,
                          model_evidence, read_corpus, strata_assets)
@@ -210,14 +210,27 @@ def unused_model_stop(result, manifest):
             'saved_frame_views': sum(view.get('kind') == 'frame' for view in views)}
 
 
-def default_job_budget(available_budget, strata):
-    """Reserve only a usable worker tier plus its browser and wrapper."""
-    if not strata:
-        return min(22 * GIB, available_budget)
-    # The supervisor samples again after staging. Requesting every last
-    # available byte makes ordinary fluctuations look like admission failures.
-    required = (WORKER_GIB + 1) * GIB
-    return required if available_budget >= required else 0
+def verify_worker_memory(admission, job_budget):
+    """The outer Job contains the server only when this run launched it."""
+    worker = admission.get('ram_budget_gib')
+    shared = admission.get('connection') == 'shared' and admission.get('listener_closed') is False
+    owned = admission.get('connection') == 'owned' and admission.get('listener_closed') is True
+    if (type(worker) is not int or worker != WORKER_GIB
+            or admission.get('ram_reserve_bytes') != physical_reserve_bytes()
+            or admission.get('admission_limit') != 3
+            or not (shared or (owned and (worker + 1) * GIB <= job_budget))):
+        raise RuntimeError('Unverified Strata rehearsal memory budget')
+    return worker
+
+
+def verify_unused_stop(evaluation):
+    """Only credit an independently graded empty manual stop with zero inference."""
+    if (evaluation.get('development_only') is not True or evaluation.get('model_unused') is not True
+            or evaluation.get('workflow_completion') != 'verified_declared_manual_review'
+            or evaluation.get('model_engine') is not None
+            or type(evaluation.get('verified_completions')) is not int or evaluation['verified_completions'] != 0
+            or not case_passed(evaluation)):
+        raise RuntimeError('Unverified stop before inference')
 
 
 def main():
@@ -301,11 +314,14 @@ def main():
         parser.error('Invalid saved rehearsal duration')
     timeout = args.timeout_seconds or max(1000, seconds + 300)
     reserve_bytes = max(physical_reserve_bytes(), args.host_reserve_gib * GIB)
-    available_budget = available_physical_bytes() - reserve_bytes
-    job_budget = (default_job_budget(available_budget, args.strata)
-                  if args.job_memory_gib is None else args.job_memory_gib * GIB)
-    if args.strata and job_budget < (WORKER_GIB + 1) * GIB:
-        parser.error('Strata rehearsal needs 22 GiB for inference and 1 GiB for the browser and wrapper')
+    available = available_physical_bytes()
+    available_budget = available - reserve_bytes
+    if args.job_memory_gib is not None:
+        job_budget = args.job_memory_gib * GIB
+    elif args.strata:
+        job_budget = qualification_budget(available, reserve_bytes)
+    else:
+        job_budget = min(22 * GIB, available_budget)
     if not 0 < job_budget <= available_budget:
         parser.error('Available physical RAM cannot accommodate the requested job and host reserve')
     source = Path(value['source']['directory']).resolve(strict=True)
@@ -443,38 +459,41 @@ def main():
         result_path = folder / 'automatic-rehearsal.private.json'
         result = json.loads(result_path.read_bytes())
         admission = result['model_admission']
-        if admission['mode'] != 'private' or admission['session_closed'] is not True:
+        unused = args.strata and binding is not None and admission['mode'] == 'unused'
+        if (not unused and admission['mode'] != 'private') or admission['session_closed'] is not True:
             raise RuntimeError('Private runtime lifecycle was not confirmed')
-        if admission.get('engine') != engine or result.get('manifest_sha256') != value['manifest_sha256']:
+        if (not unused and admission.get('engine') != engine) or result.get('manifest_sha256') != value['manifest_sha256']:
             raise RuntimeError('Private model or archive observation differs from the request')
         if binding is not None:
             if bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot) != binding:
                 raise RuntimeError('Frozen corpus inputs changed during qualification')
             evaluation = evaluate_saved_preview(grading, result,
-                evidence_root=folder / 'automatic-rehearsal/screenshots', strata_seed=args.strata_seed)
+                evidence_root=folder / 'automatic-rehearsal/screenshots', strata_seed=args.strata_seed,
+                compiled_strata=args.strata)
             report['evaluation'] = evaluation
         if args.strata:
             if evaluation.get('development_only') is not True:
                 raise RuntimeError('Missing Strata development evidence')
-            worker_budget = admission.get('ram_budget_gib')
-            if (type(worker_budget) is not int or worker_budget != WORKER_GIB
-                    or (worker_budget + 1) * GIB > job_budget or admission.get('ram_reserve_bytes') != physical_reserve_bytes()):
-                raise RuntimeError('Unverified Strata rehearsal memory budget')
-            report['worker_budget_gib'] = worker_budget
             ordered = evaluation.get('model_ordered_views', 0)
             if type(ordered) is not int or ordered < 0 or bool(ordered) != args.model_entry_order:
                 raise RuntimeError('Observed model entry ordering differs from the requested trial')
             zooms = evaluation.get('enlarged_text_details', 0)
             if type(zooms) is not int or zooms < 0 or bool(zooms) != args.strata_detail_zoom:
                 raise RuntimeError('Observed detail scaling differs from the requested trial')
-            observed = {key: evaluation[key] for key in ('model_engine', 'model_digest', 'projector_digest',
-                'context_length', 'runtime_profile_digest', 'reasoning_effort', 'verified_completions')}
+        if unused:
+            verify_unused_stop(evaluation)
+            report.update(model_unused=True, reported_model=None, verified_model=None)
         else:
-            observed = model_evidence(admission)
-        observed_binding = (observed['model_digest'], observed.get('projector_digest'))
-        if observed.get('model_engine') != engine or observed_binding != expected_binding:
-            raise RuntimeError('Private model or archive observation differs from the request')
-        report.update(reported_model=admission['model'], verified_model=observed)
+            if args.strata:
+                report['worker_budget_gib'] = verify_worker_memory(admission, job_budget)
+                observed = {key: evaluation[key] for key in ('model_engine', 'model_digest', 'projector_digest',
+                    'context_length', 'runtime_profile_digest', 'reasoning_effort', 'verified_completions')}
+            else:
+                observed = model_evidence(admission)
+            observed_binding = (observed['model_digest'], observed.get('projector_digest'))
+            if observed.get('model_engine') != engine or observed_binding != expected_binding:
+                raise RuntimeError('Private model or archive observation differs from the request')
+            report.update(reported_model=admission['model'], verified_model=observed)
         report['native_result_sha256'] = digest(result_path)
         report['complete'] = True
         if binding is not None and not case_passed(evaluation):

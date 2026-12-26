@@ -10,8 +10,9 @@ from pathlib import Path
 import runpy
 from tempfile import TemporaryDirectory
 
-from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
-                         model_evidence, read_corpus, validate_corpus)
+from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, check_strata_resources,
+                         evaluate_saved_preview, exact_count,
+                         model_evidence, read_corpus, STRATA_PROFILE, strata_assets, validate_corpus)
 from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES as RECEIPT_BYTES,
                                     PANEL_RUN_NAME, PARTITIONS, PROFILE,
                                     RECEIPT_NAME, archive_record, compiled_binding, entry_controller, grade_frozen_case,
@@ -54,6 +55,12 @@ def runtime_identity(admission):
     Returns:
         Runtime identity mapping.
     """
+    if admission.get('engine') == 'Strata':
+        check_strata_resources(admission)
+        return {key: admission[key] for key in (
+            'engine', 'version', 'control_version', 'connection', 'admission_limit',
+            'context_tokens', 'reasoning_effort', 'profile_sha256', 'engine_sha256', 'vision_sha256',
+            'ram_budget_gib', 'ram_reserve_bytes', 'total_physical_bytes')}
     identity = {key: admission[key] for key in ('engine', 'version', 'commit', 'context_tokens',
                                                 'reasoning_effort', 'profile_sha256', 'projector_sha256')}
     for key in ('runtime_inventory_sha256', 'launch_args_sha256', 'load_mode'):
@@ -602,14 +609,10 @@ def compiled_case_result(path, receipt, root, corpus, case):
         if admission.get('engine') != expected_engine or admission.get('mode') != 'private':
             raise ValueError('Compiled receipt lacks owned native inference')
         model = {'engine': expected_engine, 'model': admission['model'], 'digest': grade['model_digest']}
+        runtime = runtime_identity(admission)
         if strata:
-            runtime = {key: admission[key] for key in ('engine', 'version', 'context_tokens', 'reasoning_effort',
-                       'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib',
-                       'ram_reserve_bytes', 'total_physical_bytes')}
             runtime['model_entry_order_enabled'] = controller.model_entry_order
             runtime['detail_zoom_enabled'] = controller.detail_zoom
-        else:
-            runtime = runtime_identity(admission)
     outcome = workflow if regraded['passed'] else 'not_qualified'
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
@@ -755,6 +758,63 @@ def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
     return receipts, unfinished
 
 
+def direct_muse_binding(path, root, receipt, corpus, expected):
+    """Allow only the launcher’s job binding of a frozen development contact profile."""
+    case = expected['case']
+    if (case.get('source_kind') != 'fictional' or case['partition'] != 'development'
+            or receipt.get('development_only') is not True or receipt.get('strata_seed') is not None
+            or receipt['model'] != STRATA_PROFILE['model']
+            or receipt['digest'] != strata_assets()['weights_sha256']):
+        raise ValueError('Direct Muse receipts require the fictional development profile')
+    if 'original_binding' not in receipt:
+        return expected
+    if expected['schema'] != 6 or receipt['original_binding'] != expected:
+        raise ValueError('Invalid original contact binding')
+    _, fixture, digest = private_object(path.with_name('fixture.private.json'), root, MAX_BYTES)
+    _, staged, sha = private_object(path.with_name('expected-candidate.private.json'), root, MAX_CANDIDATE_BYTES)
+    contacts = fixture.get('frozen_contacts')
+    packed = json.dumps(contacts, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+    if (digest != receipt.get('fixture_sha256') or fixture.get('collect_only') is not True
+            or 'journey' in fixture or not isinstance(contacts, dict) or not contacts
+            or hashlib.sha256(packed).hexdigest() != case['profile_sha256']
+            or fixture.get('manifest_sha256') != case['input_manifest_sha256']
+            or fixture.get('expected_candidate_snapshot_sha256') != sha
+            or staged != dict(schema=5, source_profile_sha256=case['profile_sha256'],
+                              contacts=contacts, job_id=fixture['source']['job_id'])):
+        raise ValueError('Frozen contacts differ from their staged job input')
+    replacement = dict(case, candidate_snapshot_sha256=sha)
+    rebound = dict(corpus, cases=[replacement if item['id'] == case['id'] else item for item in corpus['cases']])
+    fingerprint = hashlib.sha256(json.dumps(rebound, ensure_ascii=False).encode()).hexdigest()
+    return dict(expected, case=replacement, corpus_sha256=fingerprint)
+
+
+def direct_muse_runtime(receipt, admission, grade, row):
+    """Verify direct Muse evidence without attributing an idle stop to the model."""
+    if grade.get('development_only') is not True:
+        raise ValueError('Missing development-only Strata grade')
+    for key, flag in (('model_ordered_views', 'model_entry_order_requested'),
+                      ('enlarged_text_details', 'detail_zoom_requested')):
+        count = grade.get(key, 0)
+        if type(count) is not int or count < 0 or bool(count) is not receipt[flag]:
+            raise ValueError('Observed Strata comparison differs from its trial settings')
+    if grade.get('model_unused') is True:
+        if (receipt.get('model_unused') is not True or receipt.get('reported_model') is not None
+                or receipt.get('verified_model') is not None or grade['verified_completions'] != 0
+                or grade['workflow_completion'] != 'verified_declared_manual_review'):
+            raise ValueError('An idle stop cannot claim a model or a completed application')
+        row['model_unused'] = True
+        return None
+    expected = {key: grade[key] for key in ('model_engine', 'model_digest', 'projector_digest',
+                'context_length', 'runtime_profile_digest', 'reasoning_effort', 'verified_completions')}
+    if (admission.get('engine') != 'Strata' or grade['model_engine'] != 'Strata'
+            or grade['model_digest'] != receipt['digest']
+            or receipt.get('model_unused') or receipt.get('reported_model') != admission['model']
+            or receipt.get('verified_model') != expected):
+        raise ValueError('Strata result differs from the observed model')
+    row['strata'] = strata_observations(admission)
+    return runtime_identity(admission)
+
+
 def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=()):
     """Account for every planned case and independently regrade its receipts.
 
@@ -818,6 +878,9 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
         case = selected.get(identity)
         expected = {'schema': corpus['schema'], 'corpus_id': corpus['corpus_id'], 'revision': corpus['revision'],
                     'corpus_sha256': corpus_digest, 'case': case, 'partition_counts': partitions}
+        strata = receipt.get('engine') == 'Strata'
+        if strata and case is not None:
+            expected = direct_muse_binding(path, root, receipt, corpus, expected)
         if case is None or binding != expected or rows[identity]['outcome'] != 'missing_receipt':
             raise ValueError('Receipt binding is outside the frozen partition or repeats a case')
         sources = receipt['sources']
@@ -825,14 +888,19 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
         if (receipt.get('source_scope') != 'working-tree-build-inputs-v1' or not isinstance(sources, dict)
                 or not sources or any(not isinstance(digest, str) or not SHA.fullmatch(digest)
                                       for digest in sources.values())
-                or engine != 'llama.cpp' or not isinstance(receipt['digest'], str)
+                or engine not in ('llama.cpp', 'Strata') or not isinstance(receipt['digest'], str)
                 or not SHA.fullmatch(receipt['digest']) or not receipt['model']
                 or type(receipt['complete']) is not bool
-                or grade.get('status') not in ('pending', 'accounted', 'interrupted')):
+                or grade.get('status') not in ('pending', 'accounted', 'interrupted', 'ungraded')):
             raise ValueError('Receipt lacks qualification source or model identity')
         source_digest = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
         this_candidate = {'source_sha256': source_digest, 'model': receipt['model'],
                           'digest': receipt['digest'], 'engine': engine}
+        if strata:
+            for flag in ('model_entry_order_requested', 'detail_zoom_requested'):
+                if type(receipt.get(flag)) is not bool:
+                    raise ValueError('Unverified Strata comparison settings')
+                this_candidate[flag] = receipt[flag]
         if candidate is not None and candidate != this_candidate:
             raise ValueError('Panel receipts use different source or model identities')
         candidate = this_candidate
@@ -850,7 +918,7 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
                        owned_tree_drained=interruption['owned_tree_drained'])
         elif interruption is not None:
             raise ValueError('Receipt has inconsistent interruption accounting')
-        if not receipt['complete'] or grade['status'] == 'pending':
+        if not receipt['complete'] or grade['status'] in ('pending', 'ungraded'):
             row['outcome'] = 'harness_failure'
             continue
         tests = receipt['run']['tests']
@@ -859,16 +927,23 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
             raise ValueError('Complete receipt lacks its unique passing native test')
         _, native, native_digest = private_object(path.with_name('automatic-rehearsal.private.json'), root)
         admission = native['model_admission']
-        observed = model_evidence(admission)
-        if native_digest != receipt['native_result_sha256'] or observed['model_digest'] != receipt['digest']:
+        if native_digest != receipt['native_result_sha256']:
             raise ValueError('Native receipt or private model lifecycle does not match')
-        if receipt.get('verified_model') != observed or receipt.get('reported_model') != admission['model']:
-            raise ValueError('The collected llama.cpp profile differs from its native evidence')
-        this_runtime = runtime_identity(admission)
-        if runtime is not None and runtime != this_runtime:
-            raise ValueError('Panel receipts use different effective runtime settings')
-        runtime = this_runtime
-        regraded = evaluate_saved_preview(binding, native, evidence_root=path.parent / 'automatic-rehearsal/screenshots')
+        regraded = evaluate_saved_preview(binding, native, compiled_strata=strata,
+                                          evidence_root=path.parent / 'automatic-rehearsal/screenshots')
+        if strata:
+            this_runtime = direct_muse_runtime(receipt, admission, regraded, row)
+        else:
+            observed = model_evidence(admission)
+            if observed['model_digest'] != receipt['digest']:
+                raise ValueError('Native receipt or private model lifecycle does not match')
+            if receipt.get('verified_model') != observed or receipt.get('reported_model') != admission['model']:
+                raise ValueError('The collected llama.cpp profile differs from its native evidence')
+            this_runtime = runtime_identity(admission)
+        if this_runtime is not None:
+            if runtime is not None and runtime != this_runtime:
+                raise ValueError('Panel receipts use different effective runtime settings')
+            runtime = this_runtime
         if regraded != grade:
             raise ValueError('Stored grade disagrees with its native evidence')
         row.update(outcome=regraded['workflow_completion'], fields=regraded['fields'],

@@ -14,14 +14,15 @@
     const submit = form.querySelector('[type="submit"]');
     const fields = form.elements;
     let revision = null, busy = false, stopTask = null;
+    let enabled = !dependencies.deferred, readVersion = 0;
 
     /**
      * Synchronizes model input and action availability with the current busy state and saved revision.
      * @returns {void}
      */
     function controls() {
-      for (const field of [fields.model_name, fields.weights, fields.projector, fields.context_tokens]) field.disabled = busy;
-      submit.disabled = reset.disabled = busy || revision === null;
+      for (const field of [fields.model_name, fields.weights, fields.projector, fields.context_tokens]) field.disabled = busy || !enabled;
+      submit.disabled = reset.disabled = busy || !enabled || revision === null;
     }
     /**
      * Updates busy state and control availability.
@@ -73,20 +74,29 @@
      * @returns {Promise<void>} Settles after rendering the status or its error and updating controls.
      */
     async function refresh(loadFields = false) {
-      try { apply(await api('/api/native-model-preferences'), loadFields); }
-      catch (error) { summary.textContent = error.message; revision = null; }
+      if (!enabled) return;
+      const version = ++readVersion;
+      try {
+        const saved = await api('/api/native-model-preferences');
+        if (version !== readVersion) return;
+        apply(saved, loadFields);
+      } catch (error) {
+        if (version !== readVersion) return;
+        summary.textContent = error.message;
+        revision = null;
+      }
       controls();
     }
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (busy || revision === null) return;
+      if (!enabled || busy || revision === null) return;
       const path = field => field.value.trim().replace(/^"(.*)"$/, '$1');
       const candidate = {name: fields.model_name.value.trim(), weights: path(fields.weights),
         projector: path(fields.projector), context_tokens: Number(fields.context_tokens.value)};
       await activate({engine: 'llama.cpp', selection: {revision, candidate}}, 'Checking the files and reading a fictional form…');
     });
     reset.addEventListener('click', async () => {
-      if (busy || revision === null) return;
+      if (!enabled || busy || revision === null) return;
       setBusy(true);
       try {
         apply(await api('/api/native-model-preferences', {revision}), false);
@@ -112,8 +122,18 @@
         if (stopTask === task) { message(error.message); stop.disabled = false; }
       }
     });
-    void refresh(true);
-    return {refresh, setBusy, setStop};
+    /** Enable file settings only for a workspace that manages its own model. */
+    function setEnabled(value) {
+      if (value === enabled) return;
+      enabled = value;
+      readVersion++;
+      revision = null;
+      controls();
+      if (enabled) void refresh(true);
+    }
+    controls();
+    if (enabled) void refresh(true);
+    return {refresh, setBusy, setStop, setEnabled};
   }
   window.WaypointModelPreferences = {mountNative};
 })();

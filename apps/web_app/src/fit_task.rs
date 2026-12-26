@@ -372,62 +372,61 @@ fn run_native(
     progress: &Arc<Progress>,
 ) -> Result<Value, String> {
     let flag = cancelled.clone();
-    let (mut result, inference) =
-        if crate::strata_profile::selected(Some("SJS_STRATA_FIT"), choice.as_ref())? {
-            crate::strata_runtime::run(
-                "fit",
-                cancelled,
-                STOPPED,
-                &|schema, usage| progress.observe_strata(schema, usage),
-                |model| {
-                    progress.phase("selecting_evidence");
-                    let result = assess_fit(
-                        &mut ObservedModel { model, progress },
-                        cancelled,
-                        pool,
-                        &instructions,
-                        &listing,
-                    );
-                    progress.phase("finishing_assessment");
-                    result
-                },
-            )?
-        } else {
-            crate::llama_cpp_runtime::run_fit(
-                choice,
-                Arc::new(move || check_cancel(&flag)),
-                |client| {
-                    record_model(
-                        id,
-                        cancelled,
-                        FitModel {
-                            name: waypoint_inference::generation_profile::DEFAULT_MODEL.into(),
-                            digest: None,
-                            context_length: None,
-                        },
-                    )?;
-                    progress.phase("selecting_evidence");
-                    let observed = progress.clone();
-                    let result = client.with_generation_tracking(
-                        move |schema, reply, _, context| {
-                            observed.observe_native(schema, reply, context)
-                        },
-                        None,
-                        |model| {
-                            assess_fit(
-                                &mut ObservedModel { model, progress },
-                                cancelled,
-                                pool,
-                                &instructions,
-                                &listing,
-                            )
-                        },
-                    );
-                    progress.phase("finishing_assessment");
-                    result
-                },
-            )?
-        };
+    let (mut result, inference) = if crate::strata_profile::selected(Some("SJS_STRATA_FIT"))? {
+        crate::strata_runtime::run(
+            "fit",
+            cancelled,
+            STOPPED,
+            &|schema, usage| progress.observe_strata(schema, usage),
+            |model| {
+                progress.phase("selecting_evidence");
+                let result = assess_fit(
+                    &mut ObservedModel { model, progress },
+                    cancelled,
+                    pool,
+                    &instructions,
+                    &listing,
+                );
+                progress.phase("finishing_assessment");
+                result
+            },
+        )?
+    } else {
+        crate::llama_cpp_runtime::run_fit(
+            choice,
+            Arc::new(move || check_cancel(&flag)),
+            |client| {
+                record_model(
+                    id,
+                    cancelled,
+                    FitModel {
+                        name: waypoint_inference::generation_profile::DEFAULT_MODEL.into(),
+                        digest: None,
+                        context_length: None,
+                    },
+                )?;
+                progress.phase("selecting_evidence");
+                let observed = progress.clone();
+                let result = client.with_generation_tracking(
+                    move |schema, reply, _, context| {
+                        observed.observe_native(schema, reply, context)
+                    },
+                    None,
+                    |model| {
+                        assess_fit(
+                            &mut ObservedModel { model, progress },
+                            cancelled,
+                            pool,
+                            &instructions,
+                            &listing,
+                        )
+                    },
+                );
+                progress.phase("finishing_assessment");
+                result
+            },
+        )?
+    };
     record_model(
         id,
         cancelled,

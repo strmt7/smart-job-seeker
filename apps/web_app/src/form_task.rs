@@ -947,7 +947,7 @@ pub(crate) fn prepare_mapping(
         #[cfg(windows)]
         ModelSource::Native(choice) => {
             use crate::llama_cpp_runtime::RunFailure;
-            if crate::strata_profile::selected(Some("SJS_STRATA_MAPPING"), choice.as_ref())? {
+            if crate::strata_profile::selected(Some("SJS_STRATA_MAPPING"))? {
                 if !live
                     .schema
                     .fields

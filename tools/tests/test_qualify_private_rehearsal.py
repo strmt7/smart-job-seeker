@@ -127,6 +127,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n')
                 (log.parent / 'automatic-rehearsal.private.json').write_text(json.dumps(dict(
                     manifest_sha256=digest, model_admission=dict(engine='Strata', mode='private',
+                    connection='owned', listener_closed=True, admission_limit=3,
                     session_closed=True, ram_budget_gib=22, ram_reserve_bytes=8 * launcher.GIB, model=launcher.STRATA_PROFILE['model']))))
                 return {'exit_code': 0}
 
@@ -169,15 +170,44 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, 'outcome gate'):
                             launcher.main()
                     evaluate.assert_called_once()
+                    self.assertTrue(evaluate.call_args.kwargs['compiled_strata'])
                     report = json.loads((receipt / 'result.private.json').read_bytes())
                     self.assertTrue(report['development_only'])
                     self.assertEqual(report['evaluation'], grade)
 
-    def test_automatic_job_admission_requests_only_usable_worker_tiers(self):
+    def test_budget_distinguishes_the_client_from_the_model(self):
         gib = launcher.GIB
-        for room, tier in [(11*gib-1, 0), (23*gib-1, 0), (23*gib, 23), (30*gib, 23)]:
-            self.assertEqual(launcher.default_job_budget(room, True), tier*gib)
-            self.assertEqual(launcher.default_job_budget(room, False), min(room, 22*gib))
+        for client in (1, 4):
+            with self.assertRaises(RuntimeError):
+                launcher.qualification_budget((client + 8)*gib - 1, 8*gib, client_gib=client)
+            for room in (client*gib, 11*gib-1, 23*gib-1, 23*gib, 30*gib):
+                budget = launcher.qualification_budget(room + 8*gib, 8*gib, client_gib=client)
+                self.assertEqual(budget, min(client + 22, room // gib)*gib)
+
+    def test_only_a_verified_shared_runtime_can_sit_outside_the_rehearsal_job(self):
+        gib = launcher.GIB
+        shared = dict(ram_budget_gib=22, ram_reserve_bytes=8*gib, connection='shared',
+                      listener_closed=False, admission_limit=3)
+        owned = dict(shared, connection='owned', listener_closed=True)
+        with patch.object(launcher, 'physical_reserve_bytes', return_value=8*gib):
+            self.assertEqual(launcher.verify_worker_memory(shared, 7*gib), 22)
+            self.assertEqual(launcher.verify_worker_memory(owned, 23*gib), 22)
+            for bad in (owned, dict(shared, listener_closed=True), dict(shared, listener_closed=0),
+                        dict(shared, admission_limit=4), dict(shared, connection=None),
+                        dict(shared, ram_budget_gib=16), dict(shared, ram_reserve_bytes=8*gib - 1)):
+                with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                    launcher.verify_worker_memory(bad, 23*gib - 1)
+
+    def test_no_model_credit_for_unused_sessions(self):
+        stop = dict(development_only=True, binding=dict(schema=6), model_unused=True,
+                    workflow_completion='verified_declared_manual_review',
+                    model_engine=None, verified_completions=0)
+        launcher.verify_unused_stop(stop)
+        for change in (dict(development_only=False), dict(model_unused=False), dict(model_engine='Strata'),
+                       dict(verified_completions=1), dict(verified_completions=False),
+                       dict(workflow_completion='verified_declared_final_review'), dict(workflow_completion='failed')):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                launcher.verify_unused_stop(dict(stop, **change))
 
     def test_source_snapshot_observes_new_changed_and_removed_build_inputs(self):
         target = launcher.REPO / 'target'

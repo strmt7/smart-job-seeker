@@ -619,7 +619,7 @@ pub(crate) fn check_workspace(guard: &dyn Fn() -> Result<(), String>) -> Result<
 #[test]
 #[ignore = "Requires the explicit Windows HIP workspace profile and the pinned model pack"]
 fn workspace_text_and_image_check() {
-    assert!(crate::strata_profile::selected(None, None).unwrap());
+    assert!(crate::strata_profile::selected(None).unwrap());
     let receipt = check_workspace(&|| Ok(())).unwrap();
     assert_eq!(receipt["engine"], "Strata");
     assert_eq!(receipt["context_tokens"], CONTEXT_TOKENS);
@@ -661,25 +661,20 @@ pub(crate) fn vision<T>(
     })
 }
 
-/// Leave the worker's eight GiB reserve and one GiB for startup variance.
-/// The worker checks physical and commit headroom again before loading weights.
-/// An idle session can still close without needing inference capacity.
-fn physical_headroom(total: u64, free: u64) -> bool {
-    total > 0 && (total.div_ceil(10)..=total).contains(&free)
-}
-
 fn valid_memory_receipt(receipt: &Value, total: u64) -> bool {
-    let reserve = total.div_ceil(10);
+    let reserve = crate::runtime_memory::reserve_bytes(total);
     total > 0
         && receipt["total_physical_bytes"] == total
         && receipt["ram_reserve_bytes"] == reserve
         && receipt["minimum_free_ram"]
             .as_u64()
-            .is_some_and(|free| physical_headroom(total, free))
+            .is_some_and(|free| crate::runtime_memory::headroom(free, total).is_ok())
 }
 
 fn rehearsal_budget_gib(available: u64, total: u64, job_cap: u64) -> u64 {
-    let room = available.saturating_sub(total.div_ceil(10)).min(job_cap);
+    let room = available
+        .saturating_sub(crate::runtime_memory::reserve_bytes(total))
+        .min(job_cap);
     if room >= 17 * GIB {
         16
     } else if room >= 13 * GIB {
@@ -792,7 +787,7 @@ fn run_session<T>(
     let mut system = sysinfo::System::new().map_err(|_| "Cannot read total RAM")?;
     system.refresh_memory();
     let host_total = system.total_memory();
-    if !physical_headroom(host_total, system.available_memory()) {
+    if crate::runtime_memory::headroom(system.available_memory(), host_total).is_err() {
         return Err("Insufficient RAM to keep 10% of physical memory available".into());
     }
     let system = std::cell::RefCell::new(system);
@@ -806,7 +801,7 @@ fn run_session<T>(
             let mut sample = system.borrow_mut();
             sample.refresh_memory();
             if sample.total_memory() != host_total
-                || !physical_headroom(host_total, sample.available_memory())
+                || crate::runtime_memory::headroom(sample.available_memory(), host_total).is_err()
             {
                 return Err("Strata client stopped at the 90% physical RAM ceiling or a change in total RAM".into());
             }

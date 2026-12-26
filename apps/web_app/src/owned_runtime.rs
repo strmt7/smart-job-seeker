@@ -47,27 +47,16 @@ pub(crate) fn launch_piped(
     })
 }
 
+#[cfg(test)]
 const GIB: u64 = 1024 * 1024 * 1024;
+#[cfg(test)]
 const DEFAULT_RESERVE: u64 = 3 * GIB;
 
 fn host_headroom(free: u64, total: u64, reserve: u64) -> Result<(), String> {
-    if total == 0 || free > total || free < reserve {
+    if crate::runtime_memory::headroom(free, total).is_err() || free < reserve {
         return Err(RuntimeStopReason::HostMemory.message().into());
     }
     Ok(())
-}
-
-/// Returns the existing bounded runtime memory budget from available and total host bytes. Does
-/// not reserve memory.
-///
-/// # Errors
-/// Rejects invalid sample or insufficient host headroom.
-pub(crate) fn memory_budget(free: u64, total: u64) -> Result<u64, String> {
-    host_headroom(free, total, DEFAULT_RESERVE)?;
-    if free < 5 * GIB {
-        return Err("Runtime startup needs at least 5 GiB free RAM".into());
-    }
-    Ok((free - DEFAULT_RESERVE).min(20 * GIB))
 }
 
 fn observe_host_memory(system: &mut sysinfo::System) -> (u64, u64) {
@@ -241,6 +230,7 @@ impl OwnedRuntime {
                     let mut system =
                         sysinfo::System::new().map_err(|_| "Cannot monitor runtime memory")?;
                     let (available, total) = sample_memory(&mut system);
+                    let reserve = reserve.max(crate::runtime_memory::reserve_bytes(total));
                     host_headroom(available, total, reserve)?;
                     let memory_limit = admit_job_limit(available, total)?;
                     if memory_limit == 0 {
@@ -260,15 +250,24 @@ impl OwnedRuntime {
                             .map_err(|_| "Runtime process creation timed out".to_owned())?
                             .map_err(|e| e.to_string())
                     })?;
-                    Ok((runtime, group, process, system, memory_limit, available))
+                    Ok((
+                        runtime,
+                        group,
+                        process,
+                        system,
+                        memory_limit,
+                        available,
+                        reserve,
+                    ))
                 };
-                let (runtime, group, process, mut system, memory_limit, available) = match setup() {
-                    Ok(owned) => owned,
-                    Err(error) => {
-                        let _ = ready.send(Err(error));
-                        return Ok(None);
-                    }
-                };
+                let (runtime, group, process, mut system, memory_limit, available, reserve) =
+                    match setup() {
+                        Ok(owned) => owned,
+                        Err(error) => {
+                            let _ = ready.send(Err(error));
+                            return Ok(None);
+                        }
+                    };
                 let identify = || -> Result<MemberInfo, String> {
                     let pid = process.pid().ok_or("Runtime PID is unavailable")?;
                     let identity = group
@@ -542,11 +541,12 @@ mod tests {
     }
 
     #[test]
-    fn startup_budget_preserves_host_headroom() {
-        assert_eq!(memory_budget(5 * GIB, 16 * GIB).unwrap(), 2 * GIB);
-        assert_eq!(memory_budget(64 * GIB, 64 * GIB).unwrap(), 20 * GIB);
-        for (free, total) in [(0, 0), (4 * GIB, 16 * GIB), (17 * GIB, 16 * GIB)] {
-            assert!(memory_budget(free, total).is_err());
+    fn explicit_process_limits_can_only_increase_the_physical_reserve() {
+        assert!(host_headroom(7 * GIB, 80 * GIB, 3 * GIB).is_err());
+        assert!(host_headroom(8 * GIB, 80 * GIB, 3 * GIB).is_ok());
+        assert!(host_headroom(8 * GIB, 80 * GIB, 9 * GIB).is_err());
+        for (free, total) in [(0, 0), (17 * GIB, 16 * GIB)] {
+            assert!(host_headroom(free, total, 0).is_err());
         }
     }
 
@@ -567,7 +567,8 @@ mod tests {
         assert!(owner.running().unwrap());
         let memory = owner.stop_with_memory().unwrap().unwrap();
         assert_eq!(memory.job_commit_limit_bytes, GIB);
-        assert_eq!(memory.host_reserve_bytes, DEFAULT_RESERVE);
+        assert!(memory.host_reserve_bytes >= DEFAULT_RESERVE);
+        assert!(memory.minimum_sampled_host_free_bytes >= memory.host_reserve_bytes);
         assert!(memory.host_sample_count > 0);
         assert!(memory.peak_job_commit_bytes.is_some_and(|peak| peak > 0));
         assert!(memory.stop_reason.is_none());
