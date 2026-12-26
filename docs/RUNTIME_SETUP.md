@@ -133,6 +133,14 @@ that listener ownership stayed the same and checks current capacity
 again before generation. Only Strata can admit a request. A successful
 early check cannot guarantee a place in the queue.
 
+The context setting is a token maximum. The workspace sends one complete
+UTF-8 request at a time, up to 4 MiB including the JSON envelope and newline.
+Control returns all rendered token IDs. Only the tokenizer response gets
+space for the full ID list. The worker checks the actual token count, image
+expansion and output allowance before generation. It rejects oversized or
+incomplete requests without trimming text. A transport test at this limit
+does not qualify end-to-end inference at the maximum context.
+
 Settings reads the active engine before showing file management. With
 Strata active, use **Check text and vision** to verify the configured
 model. The check uses fictional data. A shared server stays available

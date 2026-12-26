@@ -135,7 +135,8 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
 
     Args:
         command: Executable followed by arguments, run from the repository root.
-        environment: Complete child process environment.
+        environment: Complete child process environment. If it sets CARGO_BUILD_JOBS,
+            a single-job request from the parent also applies to nested builds.
         log: New file for combined standard output and error.
         seconds: Deadline in seconds for the command.
         memory_limit_bytes: Aggregate commit budget for the owned Windows job.
@@ -162,6 +163,8 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
         budget = memory_limit_bytes
     if budget + reserve > available_physical_bytes():
         raise AdmissionRefused('Insufficient host RAM for the requested app job and reserve')
+    if 'CARGO_BUILD_JOBS' in environment and os.environ.get('CARGO_BUILD_JOBS') == '1':
+        environment = {**environment, 'CARGO_BUILD_JOBS': '1'}
     if os.name == 'nt' and windows_session_id() != 0:
         environment = {**environment, 'WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY': '1'}
     containment = None

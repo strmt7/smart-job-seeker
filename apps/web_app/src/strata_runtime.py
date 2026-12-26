@@ -14,6 +14,10 @@ CONTEXT = 65536
 OUTPUT = 4096
 VISION_OUTPUT = 8192
 MAX_IMAGE_TOKENS = 1024
+CONTROL_FRAME_BYTES = 256 * 1024
+# Mirror the Rust turn envelope, including its terminating newline. This is
+# a transport ceiling, never an estimate of how many tokens a prompt uses.
+TURN_FRAME_BYTES = 524288 * 8
 OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history', 'rehearsal', 'workspace', 'workspace_text')
 IMAGE_TASKS = ('vision', 'rehearsal', 'workspace')
 GIB = 1024**3
@@ -406,7 +410,7 @@ def serve_workflow(task, first, directory, infer):
     image_total = 0
     recoveries = []
     while True:
-        request = first if first is not None else receive()
+        request = first if first is not None else receive(turn=True)
         first = None
         if set(request) == {'finish'} and request['finish'] is True:
             break
@@ -533,7 +537,7 @@ def execute(request):
     if request.get('task') in ('rehearsal', 'workspace', 'workspace_text'):
         # Input validation and manual walls may need no generation.
         # Wait for the first real request before hashing weights or loading HIP.
-        first = receive()
+        first = receive(turn=True)
         if set(first) == {'finish'} and first['finish'] is True:
             return {'unused': True}
         image_request(request['task'], first, 1)
@@ -559,10 +563,11 @@ def execute(request):
                         request.get('vision_seed'), first)
 
 
-def receive():
+def receive(*, turn=False):
     """Read one bounded UTF-8 frame from the owning process."""
-    raw = sys.stdin.buffer.readline(256 * 1024 + 1)
-    if not raw.endswith(b'\n') or len(raw) > 256 * 1024:
+    limit = TURN_FRAME_BYTES if turn else CONTROL_FRAME_BYTES
+    raw = sys.stdin.buffer.readline(limit + 1)
+    if not raw.endswith(b'\n') or len(raw) > limit:
         raise ValueError('Invalid or incomplete Strata request')
     request = json.loads(raw, object_pairs_hook=unique)
     if not isinstance(request, dict):

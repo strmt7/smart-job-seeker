@@ -67,7 +67,10 @@ const WORKER: &str = include_str!("strata_runtime.py");
 const CONTROL: &str = include_str!("installed_strata.py");
 const CONTROL_PYTHON: &str = "5d4228a6447fbd60653132ca692fbcf1da95c8229b05ad50176f5046b2401e90";
 const CONTROL_SERVER: &str = "fcdfdf92f283631ed0a1d45506085e4f5b51239c9e7ec7efbea267fc44ae45d1";
-const FRAME: u64 = 256 * 1024;
+// A UTF-8 prompt and its JSON envelope can be much larger than the answer.
+// Match the Python turn reader. The live tokenizer still decides model fit.
+const TURN_FRAME_BYTES: usize = CONTEXT_TOKENS as usize * 8;
+const RESPONSE_FRAME_BYTES: u64 = 256 * 1024;
 
 struct WorkerSource {
     python: PathBuf,
@@ -159,6 +162,15 @@ fn structured_prompt(prompt: &str, schema: &Value) -> String {
     format!("{prompt}\n{SCHEMA_HEADER}\n{schema}")
 }
 
+fn turn_line(data: &Value) -> Result<String, String> {
+    let line = data.to_string();
+    // write_line adds a newline to the serialized request.
+    if line.len() >= TURN_FRAME_BYTES {
+        return Err("The complete local request exceeds the worker frame".into());
+    }
+    Ok(line)
+}
+
 struct Session<'a> {
     task: &'a str,
     allow_image_recovery: bool,
@@ -228,10 +240,7 @@ impl Session<'_> {
         crate::recovery_observation::STRATA_REQUEST
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         (self.check)()?;
-        let line = data.to_string();
-        if line.len() >= FRAME as usize {
-            return Err("The complete local request exceeds the worker frame".into());
-        }
+        let line = turn_line(data)?;
         let io = async {
             self.input
                 .write_line(&line)
@@ -239,7 +248,7 @@ impl Session<'_> {
                 .map_err(|_| "Cannot write to the Strata worker")?;
             let mut raw = Vec::new();
             (&mut self.output)
-                .take(FRAME)
+                .take(RESPONSE_FRAME_BYTES)
                 .read_until(b'\n', &mut raw)
                 .await
                 .map_err(|_| "Cannot read the Strata worker")?;
@@ -1254,15 +1263,32 @@ mod tests {
     }
 
     #[test]
+    fn prompt_transport_accounts_for_serialization_and_line_terminator() {
+        let overhead = json!({"prompt":""}).to_string().len();
+        let mut frame = json!({"prompt":"a".repeat(TURN_FRAME_BYTES - overhead - 1)});
+        assert_eq!(turn_line(&frame).unwrap().len() + 1, TURN_FRAME_BYTES);
+        frame["prompt"] = json!("a".repeat(TURN_FRAME_BYTES - overhead));
+        assert!(turn_line(&frame).is_err());
+    }
+
+    fn pipe_test_frames() -> [Value; 2] {
+        [
+            json!({"sequence":1,"prompt":"Αθήνα 東京\n".repeat(20_000)}),
+            json!({"sequence":2,"prompt":"second"}),
+        ]
+    }
+
+    #[test]
     #[ignore = "private child for the two-way pipe regression"]
     fn pipe_child() {
         use std::io::Write;
         assert_eq!(std::env::var("SJS_STRATA_PIPE_TEST").as_deref(), Ok("1"));
-        for expected in ["first", "second"] {
+        for expected in pipe_test_frames() {
             let mut line = String::new();
             std::io::stdin().read_line(&mut line).unwrap();
-            assert_eq!(line.trim(), expected);
-            println!("\nreceived-{expected}");
+            let value: Value = serde_json::from_str(&line).unwrap();
+            assert!(value == expected);
+            println!("\nreceived-{}", value["sequence"]);
             std::io::stdout().flush().unwrap();
         }
     }
@@ -1295,15 +1321,18 @@ mod tests {
         let result = runtime.block_on(crate::owned_runtime::complete_guarded(
             &group,
             async {
-                for value in ["first", "second"] {
-                    writer.write_line(value).await.unwrap();
+                for value in pipe_test_frames() {
+                    writer
+                        .write_line(&turn_line(&value).unwrap())
+                        .await
+                        .unwrap();
                     loop {
                         let line = lines
                             .next_line()
                             .await
                             .unwrap()
                             .expect("worker ended early");
-                        if line == format!("received-{value}") {
+                        if line == format!("received-{}", value["sequence"]) {
                             break;
                         }
                     }

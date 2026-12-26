@@ -24,6 +24,82 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class InstalledControlTests(unittest.TestCase):
+    def test_long_multilingual_prompt_reaches_first_and_resident_turns_intact(self):
+        prompt = 'Ελληνικά • 工作 expérience\n' * 12000
+        requests = [{'prompt': prompt, 'sequence': n} for n in (1, 2)]
+        raw = b''.join(json.dumps(r, ensure_ascii=False).encode() + b'\n'
+                       for r in [*requests, {'finish': True}])
+        self.assertGreater(raw.index(b'\n'), 256 * 1024)
+
+        def fake_control(api, config, first):
+            self.assertEqual(first, requests[0])
+
+            def infer(text, image, marker):
+                self.assertEqual(text.split('\nAfter reasoning,')[0], prompt)
+                timing = dict(tokens=3, reasoning_tokens=1, elapsed_ms=2, prefill_ms=1)
+                return lambda: {}, timing, None, 10, 'a' * 64
+
+            return api.serve_workflow(config['task'], first, None, infer)
+
+        with (patch.object(sys, 'stdin') as stdin, patch.dict(sys.modules, installed_strata=control),
+              patch.object(control, 'run', side_effect=fake_control), patch.object(strata, 'send') as send):
+            stdin.buffer = io.BytesIO(raw)
+            evidence = strata.execute(dict(installed='fixture', task='workspace_text'))
+            self.assertEqual(evidence['verified_completions'], 2)
+            self.assertEqual([item.args[0]['sequence'] for item in send.call_args_list], [1, 2])
+
+    def test_turn_size_includes_one_newline(self):
+        self.assertEqual(strata.TURN_FRAME_BYTES, 8 * control.MUSE_CONTEXT)
+        with patch.object(sys, 'stdin') as stdin:
+            for extra in (0, 1):
+                maximum = strata.TURN_FRAME_BYTES
+                data = b'{"prompt":"' + b'a' * (maximum - len(b'{"prompt":""}\n') + extra) + b'"}\n'
+                stdin.buffer = io.BytesIO(data)
+                if extra:
+                    with self.assertRaisesRegex(ValueError, 'incomplete'):
+                        strata.receive(turn=True)
+                else:
+                    self.assertEqual(len(strata.receive(turn=True)['prompt']), maximum - len(b'{"prompt":""}\n'))
+
+    def test_only_tokenization_can_return_a_context_sized_list_of_ids(self):
+        count = control.MUSE_CONTEXT - strata.OUTPUT
+        data = json.dumps(dict(tokens=[123456] * count, count=count,
+                               max_model_len=control.MUSE_CONTEXT, token_strs=None)).encode()
+        self.assertGreater(len(data), 2**20)
+        owner = SimpleNamespace(is_running=lambda: True, net_connections=lambda _: [
+            SimpleNamespace(status='LISTEN', laddr=(control.LOOPBACK, 9)),
+            SimpleNamespace(status='ESTABLISHED', laddr=(control.LOOPBACK, 9), raddr=('127.0.0.1', 42))])
+        with patch.object(control.http.client, 'HTTPConnection') as connect:
+            client = connect.return_value
+            client.sock.getsockname.return_value = ('127.0.0.1', 42)
+            response = client.getresponse.return_value
+            response.status = 200
+            response.length = len(data)
+            response.read.side_effect = lambda limit: data[:limit]
+            args = (strata, owner, 9, None)
+            result = control.post(*args, '/tokenize', {'prompt': 'Αθήνα'})
+            self.assertEqual(client.request.call_args.kwargs['body'], '{"prompt":"Αθήνα"}'.encode())
+            self.assertEqual(control.prompt_evidence(strata, result, False, control.MUSE)[:2], (count, 0))
+            self.assertEqual(strata.generation_budget(count, False, control.MUSE_CONTEXT), strata.OUTPUT)
+            with self.assertRaisesRegex(ValueError, 'frame budget'):
+                control.post(*args, '/v1/chat/completions', {})
+            response.read.assert_called_once()
+            response.length = None
+            data = b' ' * (8 * control.MUSE_CONTEXT + 2048)
+            with self.assertRaisesRegex(ValueError, 'frame budget'):
+                control.post(*args, '/tokenize', {})
+            data = b'{"ok":true}'
+            response.length = len(data) + 1
+            with self.assertRaisesRegex(ValueError, 'Incomplete'):
+                control.post(*args, '/v1/status')
+            self.assertEqual(client.close.call_count, 4)
+
+    def test_counts_are_exact_and_fit_the_selected_context(self):
+        for ids, count in [([1], True), ([1], 1.0), ([1] * (control.MUSE_CONTEXT + 1), control.MUSE_CONTEXT + 1)]:
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'rendered context'):
+                control.prompt_evidence(strata, dict(tokens=ids, count=count, max_model_len=control.MUSE_CONTEXT),
+                                        False, control.MUSE)
+
     def test_muse_image_continuation_matches_only_the_verified_channel_boundary(self):
         markers = dict(tokens=[328, 19669, 200023, 200007, 328, 76976, 200023], count=7, max_model_len=524288)
 

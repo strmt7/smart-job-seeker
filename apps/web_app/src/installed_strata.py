@@ -22,6 +22,9 @@ from local_model_worker import reader, root, under
 
 MODEL = 'qwen4-35b-a3b-compact'
 MUSE_CONTEXT = 524288
+# Control returns numeric token IDs in a JSON array. Allow six decimal
+# digits and a comma and space per ID, with room for the response metadata.
+TOKEN_FRAME_BYTES = 8 * MUSE_CONTEXT + 1024
 MUSE = 'glimmer-gsq-rco-iq3_xxs'
 MUSE_MANIFEST = 'd6af1b22366adb2e1bde5fb5e736a94918485f7766a40080e54bdaaa5ad1747a'
 MUSE_ENGINE = '863de348fa240c32f6cf08bf1a998f0ced02c133a8478c04058a7aafe14c5ab1'
@@ -245,13 +248,22 @@ def post(api, owner, port, key, route, payload=None):
         if payload is None:
             client.request('GET', route, headers=headers)
         else:
-            client.request('POST', route, body=json.dumps(payload, allow_nan=False).encode(), headers=headers)
+            client.request('POST', route, headers=headers,
+                           body=json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(',', ':')).encode())
         response = client.getresponse()
         if response.status != 200:
             raise ValueError(f'Strata rejected {route} (HTTP {response.status})')
-        raw = response.read(2**20 + 1)
-        if len(raw) > 2**20:
+        limit = TOKEN_FRAME_BYTES if route == '/tokenize' else 2**20
+        # HTTPResponse.read(amt) can return a short, still parseable prefix.
+        # Snapshot length before read() consumes it.
+        declared = response.length
+        if declared is not None and declared > limit:
             raise ValueError('Strata response exceeded the local frame budget')
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError('Strata response exceeded the local frame budget')
+        if declared is not None and len(raw) != declared:
+            raise ValueError('Incomplete Strata response')
         check_listener(owner, port)
         try:
             return json.loads(raw, object_pairs_hook=api.unique)
@@ -313,7 +325,7 @@ def prompt_evidence(api, result, image, model=MODEL, patches=0):
     ids = result['tokens']
     context = MUSE_CONTEXT if model == MUSE else api.CONTEXT
     if (result.get('max_model_len') != context or not isinstance(ids, list)
-            or not ids or result.get('count') != len(ids)
+            or not 1 <= len(ids) <= context or type(result.get('count')) is not int or result['count'] != len(ids)
             or any(type(i) is not int or not 0 <= i < (202048 if model == MUSE else 248320) for i in ids)):
         raise ValueError('Strata did not confirm the rendered context')
     digest = hashlib.sha256(json.dumps(ids, separators=(',', ':')).encode()).hexdigest()
@@ -405,13 +417,15 @@ def turn(api, task, directory, send, prompt, name, marker, model=MODEL, render=N
         png = (directory / name).read_bytes()
         if model == MUSE:
             patches = muse_grid(png)
-        image = base64.b64encode(png).decode('ascii')
-        parts.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + image}})
+        url = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+        parts.append({'type': 'image_url', 'image_url': {'url': url}})
+        del png
     parts.append({'type': 'text', 'text': prompt})
     payload = dict(model=model, messages=[dict(role='user', content=parts)], stream=False,
                    reasoning_effort='xhigh', temperature=0, response_format={'type': 'json_object'})
     token_input = {'prompt': render(payload), 'parse_special': True} if patches else payload
     size, pixels, digest = prompt_evidence(api, send('/tokenize', token_input), bool(name), model, patches)
+    del token_input
     limit = api.generation_budget(size - pixels + int(bool(name)), bool(name),
                                   MUSE_CONTEXT if model == MUSE else api.CONTEXT)
     payload['max_tokens'] = limit
