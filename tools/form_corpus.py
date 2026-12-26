@@ -753,12 +753,15 @@ def check_entry_orders(rehearsal, views, consume):
 
 
 def check_neighbor_readback(field, transcription, check):
-    """Reconstruct the only ambiguous overview that admits an independent literal read."""
+    """Reconstruct a scoped text read from the native key and both observations."""
     initial = transcription['initial_review']
     rows = initial.get('observations')
     label = field.get('label')
     comparisons = initial.get('comparisons')
-    if ('same_value_neighbor' not in check and not (
+    separated = check.get('image_layout') == 'separated_text_pixels'
+    if separated != (field.get('kind') == 'text' and 'focused_image' in field):
+        raise ValueError('Missing separated text evidence')
+    if (not separated and 'same_value_neighbor' not in check and not (
             isinstance(comparisons, list) and any(isinstance(c, dict) and c.get('status') == 'unobserved'
                                                    for c in comparisons)
             and isinstance(rows, list) and any(isinstance(r, dict) and r.get('label') == label for r in rows))):
@@ -772,11 +775,17 @@ def check_neighbor_readback(field, transcription, check):
         raise ValueError('Missing native neighbor identity')
     full = dict(label=label, visible_value=value)
     bare = dict(label=key['label'], visible_value=value)
-    if (check.get('same_value_neighbor') is not True or check.get('scope') != 'same_native_field_detail'
+    if separated:
+        if ('same_value_neighbor' in check or not isinstance(rows, list) or len(rows) < 2
+                or not all(isinstance(r, dict) and isinstance(r.get('label'), str) for r in rows)
+                or [r for r in rows if r['label'] == key['label'] or r['label'].endswith(' — ' + key['label'])] != [bare]):
+            raise ValueError('Ambiguous separated text overview')
+    elif check.get('same_value_neighbor') is not True or rows not in ([full, bare], [bare, full]):
+        raise ValueError('Invalid same-value neighbor overview')
+    if (check.get('scope') != 'same_native_field_detail'
             or check.get('native_associated_detail_required') is not True or check.get('value_mode') != 'literal_readback'
             or initial.get('observation_limit_reached') is not False
             or comparisons != [dict(label=label, expected=value, status='unobserved')]
-            or rows not in ([full, bare], [bare, full])
             or transcription.get('literal_observations') != dict(observations=[dict(bare, sections=sections)])
             or transcription.get('observations') != [full]
             or transcription.get('comparisons') != [dict(label=label, expected=value, status='matches_transcription')]):

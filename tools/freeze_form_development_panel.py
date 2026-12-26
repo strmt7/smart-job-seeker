@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tools/tests/fixtures/form_panel"
 MAIN = "html:nth-child(1) > body:nth-child(2) > main:nth-child(1)"
 FORM = f"{MAIN} > form:nth-child(2)"
-REVISIONS = (1, 2, 3, 4, 5)
+REVISIONS = (1, 2, 3, 4, 5, 6)
 
 
 def json_bytes(value):
@@ -291,6 +291,8 @@ def stage_panel(root, revision=REVISIONS[-1]):
         cases.extend(stage_typed_cases(root))
     if revision >= 4:
         cases.extend(stage_extended_cases(root))
+    if revision >= 6:
+        cases.append(stage_address_reset(root))
     if revision >= 5:
         bind_recorded_labels(cases)
     corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
@@ -299,6 +301,24 @@ def stage_panel(root, revision=REVISIONS[-1]):
     with (root / "corpus.private.json").open("xb") as stream:
         stream.write(json_bytes(corpus))
     return corpus
+
+
+def stage_address_reset(root):
+    """Freeze a prerequisite that appears after the field it clears."""
+    group = f"{FORM} > fieldset:nth-child(1)"
+    city = control("city", "City", "text", "Home address", f"{group} > input:nth-child(3)",
+                   expected={"value": "Ottawa"})
+    country = control("country", "Country of residence", "select", "Home address",
+                      f"{group} > select:nth-child(5)", expected={"value": "Canada", "option_value": "CA"})
+    province = control("province", "Province", "text", "Home address",
+                       f"{group} > div:nth-child(7) > input:nth-child(2)", expected={"value": "Ontario"})
+    fields = [city, country, province]
+    return stage_case(root, "address-reset", "address-dependent-reset", "en-CA",
+                      {"city": "Ottawa", "country": "Canada", "region": "Ontario"}, fields,
+                      {"kind": "final_review", "reason": "no_editable_fields",
+                       "rows": [final_row(field, field["expected"]["value"]) for field in fields]},
+                      conditional={"section": 1, "trigger": "country", "before": ["city", "country"],
+                                   "after": ["city", "country", "province"]}, frozen_on="2026-12-26")
 
 
 def bind_recorded_labels(cases):

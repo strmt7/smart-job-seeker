@@ -150,6 +150,7 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
+    scenario.add_argument('--form-panel', type=Path, help='Preflight the frozen fictional form panel offline')
     scenario.add_argument('--saved-handoff', action='store_true', help='Render saved frame stops and final review offline')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
     scenario.add_argument('--native-origin-review', action='store_true', help='Check separate-origin frame classification offline')
@@ -169,12 +170,18 @@ def main():
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')
     engine = args.browser_bundle.absolute()
-    executable = args.executable.resolve(strict=not (args.contact_scope or args.career_redraw or args.saved_handoff))
+    executable = args.executable.resolve(strict=not (args.contact_scope or args.career_redraw or args.saved_handoff or args.form_panel))
     playwright = args.playwright.resolve(strict=True)
     script = REPO / 'apps/web_app/scripts/qualify-review.cjs'
     worker = REPO / 'crates/waypoint_browser/src/rehearsal_worker.py'
     inputs = [Path(__file__), script, script.with_name('isolated-playwright.cjs'), worker, playwright / 'package.json']
-    if args.career_redraw or args.saved_handoff:
+    if args.form_panel:
+        panel = args.form_panel.resolve(strict=True)
+        if panel.parent != (REPO / 'target').resolve(strict=True) or not panel.name.startswith('form-development-panel-'):
+            parser.error('Select a frozen development panel directly under target')
+        corpus = panel / 'corpus.private.json'
+        inputs.extend([REPO / 'tools/qualify_form_development_panel.cjs', corpus])
+    elif args.career_redraw or args.saved_handoff:
         inputs.append(script.with_name('qualify-saved-handoff.cjs' if args.saved_handoff else 'qualify-career-redraw.cjs'))
         inputs.extend(REPO / 'apps/web_app/web' / name for name in
                       ('app.js', 'source-copy.js' if args.saved_handoff else 'history-mapping.js',
@@ -210,7 +217,9 @@ def main():
         if args.restart:
             receipt['stage'] = stage_restart(folder, environment, args.observation)
         command = [node, str(script), str(folder), str(executable), str(playwright), sys.executable, str(worker)]
-        if args.restart:
+        if args.form_panel:
+            command.extend(['--form-panel', str(panel)])
+        elif args.restart:
             command.append('--restart')
         elif args.contact_scope:
             command.append('--contact-scope')
@@ -226,7 +235,23 @@ def main():
                 or result['ready']['capabilities'] != 0 or result['ready']['appcontainer'] is not True
                 or result['ready']['network_isolation']['loopback_exempt'] is not False):
             raise RuntimeError('Missing isolation or cleanup evidence')
-        if args.restart:
+        if args.form_panel:
+            panel_result = folder / 'browser-preflight.private.json'
+            preflight = json.loads(panel_result.read_bytes())
+            expected = json.loads(corpus.read_bytes())['cases']
+            if (result['exits'] != [0] or not expected or preflight['corpus_sha256'] != digest(corpus)
+                    or preflight['cases'] != result['cases']
+                    or [case['case'] for case in result['cases']] != [case['id'] for case in expected]
+                    or any(case.get('passed') is not True for case in result['cases'])):
+                raise RuntimeError('Incomplete fictional panel preflight')
+            receipt['screenshots'] = {}
+            for case in result['cases']:
+                image = folder / (case['case'] + '.png')
+                if digest(image) != case['terminal_sha256']:
+                    raise RuntimeError('Changed panel screenshot')
+                receipt['screenshots'][image.name] = case['terminal_sha256']
+            receipt['preflight_sha256'] = digest(panel_result)
+        elif args.restart:
             if (result['exits'] != [0, 0, 0] or len(result['cases']) != 1
                     or result['cases'][0].get('reopened') is not True
                     or result['cases'][0].get('polls') != 1 or result['cases'][0].get('lost') is not True

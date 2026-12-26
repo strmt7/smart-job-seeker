@@ -74,7 +74,8 @@ async function observeControls(page, fields, recordedLabels = false) {
 }
 
 async function verifyReview(page, testCase) {
-    const delivery = page.locator('#delivery');
+    const delivery = page.getByRole('button');
+    assert.equal(await delivery.count(), 1);
     assert.equal(await delivery.isVisible(), true);
     assert.equal(await delivery.isDisabled(), true);
     await observeControls(page, []);
@@ -228,7 +229,12 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
     const before = conditional ? fields.filter(field => conditional.before.includes(field.id)) : fields;
     const initial = await observeControls(root, before, recordedLabels);
     const observation = { initial: initial.active };
-    for (const field of fields) {
+    // This independent preflight knows the authored prerequisite. The model
+    // receives only the browser view and the candidate, never this order.
+    const ordered = conditional
+        ? [fields.find(field => field.id === conditional.trigger), ...fields.filter(field => field.id !== conditional.trigger)]
+        : fields;
+    for (const field of ordered) {
         const input = root.locator(field.control.logical.selector);
         if (field.answerability === 'unknown') {
             continue;
@@ -307,7 +313,7 @@ async function verifyManualReview(page, terminal, values) {
     return observation;
 }
 
-async function checkCase(browser, panel, testCase, result, recordedLabels) {
+async function checkCase(browser, panel, testCase, result, recordedLabels, output) {
     const folder = path.join(panel, testCase.id);
     const archive = path.join(folder, 'source-page', 'archive');
     const manifestBytes = await fs.readFile(path.join(archive, 'replay.json'));
@@ -392,16 +398,14 @@ async function checkCase(browser, panel, testCase, result, recordedLabels) {
         assert.deepEqual(blocked, []);
         assert.deepEqual(errors, []);
         const screenshot = await page.screenshot({ timeout: 5000 });
-        await fs.writeFile(path.join(folder, 'preflight-terminal.png'), screenshot, { flag: 'wx' });
+        await fs.writeFile(output, screenshot, { flag: 'wx' });
         result.terminal_sha256 = digest(screenshot);
     } finally {
         await context.close();
     }
 }
 
-async function main() {
-    const [panelDir, executablePath, playwright] = process.argv.slice(2);
-    assert.ok(panelDir && executablePath && playwright, 'Supply a frozen panel, Chromium and playwright-core');
+async function checkPanel(browser, panelDir, outputDir) {
     const panel = await fs.realpath(panelDir);
     const target = await fs.realpath(path.join(__dirname, '..', 'target'));
     assert.equal(path.dirname(panel), target);
@@ -409,7 +413,7 @@ async function main() {
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
     const expectedCases = ['packet', 'membership', 'locality'];
-    assert.ok([1, 2, 3, 4, 5].includes(corpus.revision));
+    assert.ok([1, 2, 3, 4, 5, 6].includes(corpus.revision));
     if (corpus.revision >= 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
     if (corpus.revision >= 3) expectedCases.push('formatted-telephone', 'confirmed-email', 'unconfirmed-availability');
     if (corpus.revision >= 4) {
@@ -417,34 +421,46 @@ async function main() {
                            'inactive-contact', 'deferred-validity', 'account-handoff', 'closed-vacancy',
                            'unconfirmed-custom-shift');
     }
+    if (corpus.revision >= 6) expectedCases.push('address-reset');
     assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
+    const receipt = { schema: 1, corpus_sha256: digest(corpusBytes), chromium_version: browser.version(), cases: [] };
+    for (const testCase of corpus.cases) {
+        const result = { case: testCase.id, family: testCase.family, passed: false };
+        receipt.cases.push(result);
+        const screenshot = outputDir ? path.join(outputDir, testCase.id + '.png')
+            : path.join(panel, testCase.id, 'preflight-terminal.png');
+        try {
+            await checkCase(browser, panel, testCase, result, corpus.revision >= 5, screenshot);
+            result.passed = true;
+        } catch (error) {
+            result.error = String(error.message).slice(0, 4000);
+        }
+    }
+    const output = path.join(outputDir || panel, 'browser-preflight.private.json');
+    await fs.writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
+    console.log(output);
+    return receipt.cases;
+}
+
+async function main() {
+    const [panelDir, executablePath, playwright] = process.argv.slice(2);
+    assert.ok(panelDir && executablePath && playwright, 'Supply a frozen panel, Chromium and playwright-core');
+    assert.notEqual(process.platform, 'win32', 'On Windows run tools/qualify_review_ui.py --form-panel with an isolated bundle');
     const { chromium } = require(path.resolve(playwright));
     const browser = await chromium.launch({
         executablePath, headless: true, timeout: 10000,
         args: ['--disable-quic', '--host-resolver-rules=MAP * ~NOTFOUND'],
     });
-    const receipt = { schema: 1, corpus_sha256: digest(corpusBytes), chromium_version: browser.version(), cases: [] };
     try {
-        for (const testCase of corpus.cases) {
-            const result = { case: testCase.id, family: testCase.family, passed: false };
-            receipt.cases.push(result);
-            try {
-                await checkCase(browser, panel, testCase, result, corpus.revision >= 5);
-                result.passed = true;
-            } catch (error) {
-                result.error = String(error.message).slice(0, 4000);
-            }
-        }
+        const cases = await checkPanel(browser, panelDir);
+        process.exitCode = cases.every(item => item.passed) ? 0 : 1;
     } finally {
         await browser.close();
     }
-    const output = path.join(panel, 'browser-preflight.private.json');
-    await fs.writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
-    console.log(output);
-    process.exitCode = receipt.cases.every(item => item.passed) ? 0 : 1;
 }
 
-main().catch(error => {
+module.exports = {checkPanel};
+if (require.main === module) main().catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

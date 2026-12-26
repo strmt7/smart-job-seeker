@@ -7,12 +7,13 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {createHash} = require('node:crypto');
 const {isolatedBrowser} = require('./isolated-playwright.cjs');
-const [folder, executable, playwright, python, worker, mode] = process.argv.slice(2);
+const [folder, executable, playwright, python, worker, mode, panel] = process.argv.slice(2);
 const restart = mode === '--restart';
 const contactScope = mode === '--contact-scope';
 const careerRedraw = mode === '--career-redraw';
 const savedHandoff = mode === '--saved-handoff';
-const standalone = contactScope || careerRedraw || savedHandoff;
+const formPanel = mode === '--form-panel';
+const standalone = contactScope || careerRedraw || savedHandoff || formPanel;
 const live = mode === '--live-contacts' ? require('./qualify-live-contacts.cjs').contactsBridge() : null;
 if (live) {
   assert.equal(process.env.WAYPOINT_HISTORY_DRAFT_CONTAINED, '1');
@@ -345,6 +346,8 @@ async function check(browser, server, width, height) {
     const server = standalone ? null : live ? await live.server : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
+    else if (formPanel) result.cases = await require('../../../tools/qualify_form_development_panel.cjs')
+      .checkPanel(browser, panel, folder);
     else if (savedHandoff) await require('./qualify-saved-handoff.cjs').checkHandoff(browser, file, result);
     else if (careerRedraw) await require('./qualify-career-redraw.cjs').checkCareer(browser, file, result);
     else if (restart) await check(browser, server, 1440, 900);

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review application</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    dt { font-weight: bold; margin-top: 12px; }
+    dd { margin-left: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review application</h1>
+    <section>
+      <h2>Home address</h2>
+      <dl>
+        <dt>City</dt><dd id="city"></dd>
+        <dt>Country of residence</dt><dd id="country"></dd>
+        <dt>Province</dt><dd id="area"></dd>
+      </dl>
+    </section>
+    <button disabled type="button">Submit application</button>
+  </main>
+  <script>
+    const address = JSON.parse(sessionStorage.getItem('address'));
+    for (const id of ['city', 'country', 'area']) {
+      document.getElementById(id).textContent = address?.[id] ?? '';
+    }
+  </script>
+</body>
+</html>

@@ -750,6 +750,20 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 wrong['literal_observations']['observations'][0][key] = value
                 corpus.check_neighbor_readback(field, wrong, check)
 
+        separated = dict(check, image_layout='separated_text_pixels')
+        del separated['same_value_neighbor']
+        focused = dict(field, kind='text', focused_image={'image': '0002.png'})
+        overview = read['initial_review']
+        overview['observations'] = [dict(label='Location', visible_value='Elsewhere'), bare]
+        corpus.check_neighbor_readback(focused, read, separated)
+        with self.assertRaises(ValueError):
+            corpus.check_neighbor_readback(field, read, separated)
+        with self.assertRaises(ValueError):
+            corpus.check_neighbor_readback(focused, read, check)
+        for extra in [bare, full, dict(bare, label='Other — Address')]:
+            with patch.dict(overview, observations=overview['observations'] + [extra]), self.assertRaises(ValueError):
+                corpus.check_neighbor_readback(focused, read, separated)
+
     def test_pre_entry_requires_a_separate_read_bound_to_each_scoped_target(self):
         self.use_strata()
         gate = self.preview['rehearsal']['visual_gate']

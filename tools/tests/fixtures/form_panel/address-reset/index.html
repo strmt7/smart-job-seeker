@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Applicant address</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    main { max-width: 35rem; }
+    label { display: block; margin: 14px 0 6px; }
+    select, input, button { font: inherit; padding: 6px; min-width: 15rem; }
+    button { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Applicant address</h1>
+    <form>
+      <fieldset>
+        <legend>Home address</legend>
+        <label for="city">City</label>
+        <input id="city" autocomplete="address-level2" required>
+        <label for="country">Country of residence</label>
+        <select id="country" autocomplete="country-name" aria-describedby="hint" required>
+          <option value="" selected disabled>Choose a country</option>
+          <option value="CA">Canada</option>
+          <option value="IE">Ireland</option>
+        </select>
+        <p id="hint">Changing country clears your city and updates the address fields.</p>
+        <div id="region"></div>
+      </fieldset>
+      <button id="review" type="button">Review application</button>
+    </form>
+  </main>
+  <template id="province">
+    <label for="area">Province</label>
+    <input id="area" autocomplete="address-level1" required>
+  </template>
+  <script>
+    const form = document.querySelector('form');
+    const city = document.getElementById('city');
+    const country = document.getElementById('country');
+    const region = document.getElementById('region');
+    form.addEventListener('submit', event => event.preventDefault());
+    country.addEventListener('change', () => {
+      city.value = '';
+      region.replaceChildren();
+      if (country.value === 'CA') {
+        region.append(document.getElementById('province').content.cloneNode(true));
+      }
+    });
+    document.getElementById('review').addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      sessionStorage.setItem('address', JSON.stringify({
+        city: city.value, country: country.selectedOptions[0].label,
+        area: document.getElementById('area')?.value
+      }));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>
