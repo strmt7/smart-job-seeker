@@ -556,6 +556,22 @@ const resolveChoiceList = owner => {
     return list;
 };"#;
 
+// A stale answer invalidates saved evidence. Preserve this distinction until
+// the recorded-section caller has checked for a concurrent replay violation.
+enum ClickFailure {
+    Control(DriverError),
+    #[cfg(windows)]
+    ParentReview(DriverError),
+    #[cfg(windows)]
+    FieldChanged(DriverError),
+}
+
+impl From<DriverError> for ClickFailure {
+    fn from(error: DriverError) -> Self {
+        Self::Control(error)
+    }
+}
+
 enum ClickGuard<'a> {
     Ordinary,
     NonSubmit,
@@ -5694,12 +5710,26 @@ impl CdpDriver {
         selector: &str,
         guard: ClickGuard<'_>,
     ) -> Result<(), DriverError> {
+        self.try_guarded_click(node, selector, guard)
+            .map_err(|error| match error {
+                ClickFailure::Control(error) => error,
+                #[cfg(windows)]
+                ClickFailure::FieldChanged(error) | ClickFailure::ParentReview(error) => error,
+            })
+    }
+
+    fn try_guarded_click(
+        &mut self,
+        node: u64,
+        selector: &str,
+        guard: ClickGuard<'_>,
+    ) -> Result<(), ClickFailure> {
         let locator = self.control_dom_locator(node)?;
         #[cfg(windows)]
         let locator = if let ClickGuard::RecordedSection { navigation, .. } = guard {
             let backend = self.backend_node_id(node)?;
             if backend != navigation.button {
-                return Err(DriverError("The saved section button changed".into()));
+                return Err(DriverError("The saved section button changed".into()).into());
             }
             json!({"backendNodeId": backend})
         } else {
@@ -5715,7 +5745,7 @@ impl CdpDriver {
             .ok_or_else(|| DriverError(format!("{selector} has no layout box")))?;
         let nums: Vec<f64> = quad.iter().filter_map(|v| v.as_f64()).collect();
         if nums.len() < 8 {
-            return Err(DriverError(format!("{selector} has a degenerate box")));
+            return Err(DriverError(format!("{selector} has a degenerate box")).into());
         }
         let x = (nums[0] + nums[2] + nums[4] + nums[6]) / 4.0;
         let y = (nums[1] + nums[3] + nums[5] + nums[7]) / 4.0;
@@ -5746,7 +5776,8 @@ impl CdpDriver {
         if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 || x >= width || y >= height {
             return Err(DriverError(
                 "Click target is outside the viewport; review it manually".into(),
-            ));
+            )
+            .into());
         }
         let captured_point = self.captured_pointer_point(selector, &locator, x, y)?;
         let (pointer_session, offset_x, offset_y) = captured_point
@@ -5956,14 +5987,16 @@ impl CdpDriver {
         if checked.pointer("/result/value").and_then(Value::as_str) == Some("unsafe") {
             return Err(DriverError(
                 "Click target could submit or navigate; review it manually".into(),
-            ));
+            )
+            .into());
         }
         if checked.get("exceptionDetails").is_some()
             || checked.pointer("/result/value").and_then(Value::as_bool) != Some(true)
         {
             return Err(DriverError(
                 "Click target is hidden, covered, or unavailable; review it manually".into(),
-            ));
+            )
+            .into());
         }
         let current = self
             .cdp
@@ -5982,13 +6015,14 @@ impl CdpDriver {
                 .abs()
                 > 0.5
         {
-            return Err(DriverError("Click target moved; review it manually".into()));
+            return Err(DriverError("Click target moved; review it manually".into()).into());
         }
         let after = self.captured_pointer_point(selector, &locator, x, y)?;
         if after != captured_point {
             return Err(DriverError(
                 "The embedded click position changed; inspect it again".into(),
-            ));
+            )
+            .into());
         }
         #[cfg(windows)]
         if let ClickGuard::RecordedSection {

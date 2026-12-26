@@ -239,27 +239,33 @@ impl RecordedNavigation<'_> {
         &self,
         driver: &mut CdpDriver,
         selector: &str,
-    ) -> Result<(), DriverError> {
+    ) -> Result<(), ClickFailure> {
         if driver.recorded_document()? != *self.document {
-            return Err(review());
+            return Err(review().into());
         }
         if let Some(composite) = &self.composite {
             composite.recheck(driver)?;
         } else {
             if let Some(parent) = self.parent {
-                driver.verify_parent_for_navigation(parent)?;
+                // Parent fields are rechecked separately after leaving the
+                // frame. A parent ambiguity cannot revoke child answers.
+                driver
+                    .verify_parent_for_navigation(parent)
+                    .map_err(ClickFailure::ParentReview)?;
             }
             if driver.inspect_current()? != *self.form
                 || driver.recorded_section_controls(self.inline)? != *self.controls
             {
-                return Err(review());
-            }
-            for capture in self.entries {
-                driver.verify_recorded_field(capture)?;
+                return Err(review().into());
             }
         }
+        for capture in self.entries {
+            driver
+                .verify_recorded_field(capture)
+                .map_err(ClickFailure::FieldChanged)?;
+        }
         if driver.recorded_field_backend(selector)? != self.button {
-            return Err(review());
+            return Err(review().into());
         }
         Ok(())
     }
@@ -1344,7 +1350,6 @@ impl CdpDriver {
                 scope,
                 &controls,
                 before,
-                verified_fields,
                 button,
                 embedded_fields.is_some(),
             ) else {
@@ -1424,23 +1429,24 @@ impl CdpDriver {
             controls: &controls,
         };
         let node = self.node_id(&target.selector)?.ok_or_else(review)?;
-        if self
-            .click_node_guarded(
-                node,
-                &target.selector,
-                ClickGuard::RecordedSection {
-                    label: &target.label,
-                    non_read_before: network_before,
-                    navigation: &navigation,
-                },
-            )
-            .is_err()
-        {
+        if let Err(failure) = self.try_guarded_click(
+            node,
+            &target.selector,
+            ClickGuard::RecordedSection {
+                label: &target.label,
+                non_read_before: network_before,
+                navigation: &navigation,
+            },
+        ) {
             return Ok(Stopped(
                 if self.observed_non_read_requests()? > network_before {
                     ReplayGap
                 } else {
-                    UnsupportedControl
+                    match failure {
+                        ClickFailure::FieldChanged(_) => FieldChanged,
+                        ClickFailure::ParentReview(_) => NavigationNeedsReview,
+                        ClickFailure::Control(_) => UnsupportedControl,
+                    }
                 },
             ));
         }

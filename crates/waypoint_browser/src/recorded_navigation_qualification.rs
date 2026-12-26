@@ -2678,7 +2678,13 @@ fn mixed_form_case(case: MixedCase) {
             }
             let used = driver.cdp.call("Runtime.evaluate", json!({"expression":"document.body.dataset.used === 'yes'","returnByValue":true})).map_err(derr)?;
             assert_eq!(used["result"]["value"], !hover && !competing);
-            if hover || competing {
+            if hover {
+                assert!(matches!(
+                    outcome,
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::NavigationNeedsReview)
+                ));
+                driver.verify_recorded_field(&supervisor)?;
+            } else if competing {
                 assert!(matches!(outcome, RecordedSectionOutcome::Stopped(_)));
             } else {
                 let RecordedSectionOutcome::Advanced { form, .. } = outcome else {
@@ -3807,7 +3813,7 @@ fn planned_navigation_binds_intent_and_native_control_before_acting() {
                 }
                 (
                     Case::ChangeAnswerOnHover,
-                    RecordedSectionOutcome::Stopped(RecordedSectionStop::UnsupportedControl),
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::FieldChanged),
                 ) => {
                     assert_eq!(events, json!([0, 0]));
                     assert_eq!(driver.text_value_snapshot("#first")?.value, "Morgan");

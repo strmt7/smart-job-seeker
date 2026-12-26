@@ -5,7 +5,6 @@ pub(crate) struct CompositeNavigation<'a> {
     scope: &'a InlineRecordedScope,
     controls: &'a PageControls,
     before: &'a LiveForm,
-    verified: &'a [&'a RecordedFieldCapture],
     owners: Owners,
     pub(crate) button: u64,
 }
@@ -22,7 +21,6 @@ impl<'a> CompositeNavigation<'a> {
         scope: &'a InlineRecordedScope,
         controls: &'a PageControls,
         before: &'a LiveForm,
-        verified: &'a [&'a RecordedFieldCapture],
         button: u64,
         child_only: bool,
     ) -> Option<Self> {
@@ -35,20 +33,16 @@ impl<'a> CompositeNavigation<'a> {
             scope,
             controls,
             before,
-            verified,
             owners,
             button,
         })
     }
 
-    /// Revalidate the original owners and answers after pointer movement.
+    /// Revalidate the owners before the shared navigation guard reads back answers.
     /// No replacement control can inherit the previous visual decision.
     pub(crate) fn recheck(&self, driver: &mut CdpDriver) -> Result<(), DriverError> {
         if driver.inspect_current()? != *self.before {
             return Err(review());
-        }
-        for field in self.verified {
-            driver.verify_recorded_field(field)?;
         }
         let child = driver.recorded_section_controls(Some(self.scope))?;
         if child.incomplete
