@@ -19,7 +19,9 @@ class ReviewedModelStagingTests(unittest.TestCase):
     def setUp(self):
         private = tempfile.TemporaryDirectory()
         self.addCleanup(private.cleanup)
-        self.root = Path(private.name)
+        # Windows runners can expose TEMP through an 8.3 name or junction.
+        # Build every staged path from the same physical root as the owner.
+        self.root = Path(private.name).resolve(strict=True)
         self.source = self.root / "source"
         self.source.mkdir()
         catalogue = {"revision": "fixture"}
@@ -47,6 +49,19 @@ class ReviewedModelStagingTests(unittest.TestCase):
         self.assertFalse(staged.exists())
         self.assertTrue((self.source / "weights.gguf").exists())
 
+    def test_owner_refuses_noncanonical_and_outside_inputs(self):
+        private = self.root / "private"
+        private.mkdir()
+        owner = models.StagedInputs(private)
+        staged = private / "staged.dll"
+        staged.write_bytes(b"fixture")
+        for path in (private / ".." / private.name / staged.name, self.source / "weights.gguf"):
+            with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, "escaped"):
+                owner.track(path)
+        self.assertEqual(owner.finish()["removed"], 0)
+        self.assertTrue(staged.is_file())
+        self.assertTrue((self.source / "weights.gguf").is_file())
+
     def test_links_on_the_same_volume_and_preserves_a_completed_stage(self):
         models.stage_reviewed_model(self.root, self.source)
         self.assertTrue(os.path.samefile(self.source / "weights.gguf", self.cache / "weights.gguf"))
@@ -57,7 +72,7 @@ class ReviewedModelStagingTests(unittest.TestCase):
     def test_only_staged_inputs_are_released_after_exit(self):
         for across in (False, True):
             with self.subTest(across=across):
-                root = self.root.resolve() / str(across)
+                root = self.root / str(across)
                 root.mkdir()
                 owner = models.StagedInputs(root)
                 link = OSError(errno.EXDEV, "different volume") if across else os.link
@@ -75,7 +90,7 @@ class ReviewedModelStagingTests(unittest.TestCase):
                 self.assertEqual((self.source / "weights.gguf").read_bytes(), b"fictional weights")
 
     def test_uncertain_exit_and_replaced_inputs_are_retained(self):
-        root = self.root.resolve()
+        root = self.root
         owner = models.StagedInputs(root)
         path = root / "temporary.dll"
         path.write_bytes(b"test")
@@ -101,7 +116,7 @@ class ReviewedModelStagingTests(unittest.TestCase):
 
     def test_interruption_requires_confirmed_drain_before_cleanup(self):
         for drained in (True, False):
-            root = self.root.resolve()
+            root = self.root
             owner = models.StagedInputs(root)
             path = root / f"private-{drained}.dll"
             path.write_bytes(b"staged")
@@ -119,7 +134,7 @@ class ReviewedModelStagingTests(unittest.TestCase):
         binary = self.source / name
         binary.parent.mkdir(parents=True)
         binary.write_bytes(b"fixture")
-        root = self.root.resolve()
+        root = self.root
         owner = models.StagedInputs(root)
         with self.assertRaisesRegex(ValueError, "Staged file differs"):
             preparation.copy_runtime(self.source, {name: "0" * 64}, prefix, root / "private", owner)

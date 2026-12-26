@@ -343,9 +343,10 @@ class PreparationPanelTests(unittest.TestCase):
                         preparation.verify_backend_activity({"backend_activity": [before, invalid]})
 
     def test_rendered_stop_requires_isolation_and_exact_operation_counts(self):
-        variables = patch.dict(preparation.os.environ, dict.fromkeys(preparation.STRATA_PATHS, str(self.root)))
-        variables.start()
-        self.addCleanup(variables.stop)
+        # Restoring the native Windows environment with patch.dict can lose
+        # empty Git configuration values inherited by later child processes.
+        paths = dict.fromkeys(preparation.STRATA_PATHS, str(self.root))
+        self.enterContext(patch.object(preparation.os, "environ", {**preparation.os.environ, **paths}))
         args = argparse.Namespace(fixture=None, interrupt=False, strata_cancel=True)
         for key, value in (("stops", 2), ("starts", 0), ("loopback_exempt", True),
                            ("cleanup_complete", False), ("capabilities", 1), ("errors", ["blocked"]),
