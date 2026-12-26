@@ -851,6 +851,21 @@ fn record_scope(
             rehearsal.sections.push(json!({"view":view,"status":"stopped","reason":"page_needs_review","barriers":form.independent_field_barriers()}));
             return Ok(());
         }
+        let before_entry = if item_list.is_none()
+            && !mixed
+            && rehearsal
+                .vision
+                .model
+                .as_ref()
+                .is_some_and(|model| model.uses_strata())
+        {
+            driver
+                .recorded_section_baseline(&form)
+                .map_err(|error| error.to_string())?
+        } else {
+            None
+        };
+        let previous_entry_count = rehearsal.fields.len();
         let continuation = if item_list.is_some() {
             None
         } else {
@@ -912,6 +927,15 @@ fn record_scope(
             .map(|(_, capture, _)| capture)
             .collect();
         let mut reviewer = RehearsalSectionReview {
+            before_entry: before_entry.filter(|_| {
+                let new_entries = &rehearsal.fields[previous_entry_count..];
+                !new_entries.is_empty()
+                    && new_entries.iter().all(|entry| {
+                        entry["view"] == view
+                            && entry["status"] == "visually_matched"
+                            && entry["native_verified"] == true
+                    })
+            }),
             vision: &mut rehearsal.vision,
             evidence,
             plans: &mut rehearsal.navigation_plans,
@@ -1135,6 +1159,7 @@ fn rehearsal_inference_timing(started: std::time::Instant, deadline: std::time::
 
 #[cfg(windows)]
 struct RehearsalSectionReview<'a, 'b, 'runtime> {
+    before_entry: Option<waypoint_browser::RecordedSectionBaseline>,
     vision: &'a mut RehearsalVision<'runtime>,
     evidence: &'a mut ScreenshotArchive<'b>,
     plans: &'a mut Vec<Value>,
@@ -1144,6 +1169,10 @@ struct RehearsalSectionReview<'a, 'b, 'runtime> {
 
 #[cfg(windows)]
 impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_, '_> {
+    fn before_entry(&self) -> Option<&waypoint_browser::RecordedSectionBaseline> {
+        self.before_entry.as_ref()
+    }
+
     fn choose(
         &mut self,
         form: &waypoint_applications::driver::LiveForm,

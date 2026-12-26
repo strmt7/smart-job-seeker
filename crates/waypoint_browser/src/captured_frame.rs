@@ -157,11 +157,41 @@ pub struct RecordedSectionOption {
     pub id: usize,
     pub label: String,
     pub eligible: bool,
+    /// Advisory evidence only. Absence means there was no proved transition.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disabled_before_entry: bool,
+}
+
+/// One view's pre-entry observations. Never persist selectors or backend IDs
+/// as a reusable navigation instruction.
+#[cfg(windows)]
+pub struct RecordedSectionBaseline {
+    document: RecordedViewDocument,
+    schema: String,
+    on_container: bool,
+    disabled: Vec<(PageControl, u64)>,
+}
+
+#[cfg(windows)]
+impl RecordedSectionBaseline {
+    fn was_disabled(&self, control: &PageControl, backend: Option<u64>) -> bool {
+        !control.disabled
+            && self.disabled.iter().any(|(old, id)| {
+                Some(*id) == backend
+                    && old.label == control.label
+                    && old.selector == control.selector
+            })
+    }
 }
 
 /// An advisory planner and an independent visual check of the selected button.
 #[cfg(windows)]
 pub trait RecordedSectionReviewer {
+    /// Optional context for a single verified entry interval.
+    fn before_entry(&self) -> Option<&RecordedSectionBaseline> {
+        None
+    }
+
     /// Capture the current viewport on demand, after entries and option discovery.
     /// A proposal still requires fresh native and visual target verification.
     fn choose(
@@ -1212,6 +1242,23 @@ impl CdpDriver {
                 if backends.iter().all(Option::is_none) {
                     return Ok(Stopped(UnsupportedControl));
                 }
+                let baseline = reviewer.before_entry().filter(|prior| {
+                    !verified_fields.is_empty()
+                        && list.is_none()
+                        && composite.is_none()
+                        && prior.document.container == document
+                        && prior.document.inline.as_ref()
+                            == inline.as_ref().or(embedded_fields.as_ref())
+                        && prior.on_container == inline.is_none()
+                        && prior.schema == before.schema.schema_hash_input()
+                });
+                if baseline.is_some()
+                    && verified_fields
+                        .iter()
+                        .any(|capture| self.verify_recorded_field(capture).is_err())
+                {
+                    return Ok(Stopped(FieldChanged));
+                }
                 let options = controls
                     .controls
                     .iter()
@@ -1221,6 +1268,8 @@ impl CdpDriver {
                         id: index + 1,
                         label: control.label.clone(),
                         eligible: backend.is_some(),
+                        disabled_before_entry: baseline
+                            .is_some_and(|prior| prior.was_disabled(control, *backend)),
                     })
                     .collect::<Vec<_>>();
                 let Some(choice) =
@@ -1660,6 +1709,81 @@ impl CdpDriver {
             address = Some(current);
         }
         Ok((container, address))
+    }
+
+    #[cfg(windows)]
+    /// Observe visible disabled native buttons on the recorded form, or on
+    /// its container when the embedded field document has no controls.
+    /// # Errors
+    /// Returns an error if the offline replay or native identities are lost.
+    pub fn recorded_section_baseline(
+        &mut self,
+        form: &LiveForm,
+    ) -> Result<Option<RecordedSectionBaseline>, DriverError> {
+        let document = self.recorded_view_document(form)?;
+        if self.mixed_frame.is_some()
+            || self
+                .recorded_section_address(std::iter::once(form))
+                .is_err()
+        {
+            return Ok(None);
+        }
+        let mut controls = self.recorded_section_controls(document.inline.as_ref())?;
+        let on_container = document.inline.is_none() || controls.controls.is_empty();
+        if document.inline.is_some() && on_container && !controls.incomplete {
+            controls = self.recorded_section_controls(None)?;
+        }
+        if controls.incomplete {
+            return Ok(None);
+        }
+        let started = Instant::now();
+        let mut disabled = Vec::new();
+        for control in &controls.controls {
+            if started.elapsed() >= Duration::from_secs(4) {
+                return Ok(None);
+            }
+            if !control.disabled
+                || restricted_section_label(&control.label)
+                || controls
+                    .controls
+                    .iter()
+                    .filter(|other| other.label == control.label)
+                    .count()
+                    != 1
+            {
+                continue;
+            }
+            let Some(node) = self.node_id(&control.selector)? else {
+                continue;
+            };
+            let result = self
+                .cdp
+                .call("DOM.describeNode", json!({"nodeId":node}))
+                .map_err(derr)?;
+            let target = &result["node"];
+            let attrs = attributes(target);
+            if matches!(target["nodeName"].as_str(), Some("BUTTON" | "INPUT"))
+                && attrs.contains_key("disabled")
+                && attrs
+                    .get("type")
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case("button"))
+            {
+                if let Some(id) = target["backendNodeId"].as_u64().filter(|id| *id > 0) {
+                    disabled.push((control.clone(), id));
+                }
+            }
+        }
+        let scope = document.inline.as_ref().filter(|_| !on_container);
+        if disabled.is_empty() || self.recorded_section_controls(scope)? != controls {
+            return Ok(None);
+        }
+        self.verify_recorded_view_document(&document)?;
+        Ok(Some(RecordedSectionBaseline {
+            document,
+            schema: form.schema.schema_hash_input(),
+            on_container,
+            disabled,
+        }))
     }
 
     #[cfg(windows)]

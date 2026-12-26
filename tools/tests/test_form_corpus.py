@@ -737,6 +737,15 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         admission['decode_timing']['tokens'] += 20
         admission['decode_timing']['reasoning_tokens'] += 10
         self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        changed = dict(id=1, eligible=True, disabled_before_entry=True, label='Overview')
+        plan['controls'] = [changed]
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for invalid in ([changed, changed], [dict(changed, eligible=False)], [dict(changed, id=True)],
+                        [dict(changed, disabled_before_entry=1)], [dict(changed, label='')]):
+            with patch.dict(plan, controls=invalid), self.assertRaisesRegex(ValueError, 'Unverified navigation'):
+                self.score()
+        with patch.dict(self.fields[0], native_verified=False), self.assertRaises(ValueError):
+            self.score()
         for invalid in ([plan, plan], [dict(plan, view=True)], [dict(plan, schema_sha256='7' * 64)],
                         [dict(plan, decision_image=dict(image, sha256='9' * 64))]):
             self.preview['rehearsal']['navigation_plans'] = invalid

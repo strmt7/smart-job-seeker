@@ -483,6 +483,16 @@ the selected target independently before a transition. A page may
 show only part of a long form. The viewport alone cannot establish
 destination or delivery safety.
 
+An eligible option can include `disabled_before_entry: true`. The browser
+observed an explicitly disabled native button before filling the current
+view, then found the same enabled button after independent entry checks.
+This can connect a form inside a frame to an action on its containing page.
+The observation describes timing. It does not prove what caused the
+change or what the action will do. If the option has no such observation,
+its earlier state is unknown. A duplicate label, replacement node, new
+document or changed field scope invalidates the association. The model
+can still decline to choose. The flag never grants permission to advance.
+
 Inspect `entry_order` for the number of views with a plan, changes to
 the attempted order, planned entries, attempts, verified entries and
 choices discarded on refresh. Enabling the option does not imply the

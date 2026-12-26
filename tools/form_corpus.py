@@ -733,6 +733,20 @@ def check_section_images(rehearsal, views, consume):
     for plan in plans:
         if not isinstance(plan, dict):
             raise ValueError('Invalid navigation plan')
+        controls = plan.get('controls', [])
+        if not isinstance(controls, list) or not all(isinstance(item, dict) for item in controls):
+            raise ValueError('Invalid section control inventory')
+        for index, option in enumerate(controls, 1):
+            if 'disabled_before_entry' not in option:
+                continue
+            entries = [field for field in rehearsal['fields'] if field.get('view') == plan.get('view')]
+            if (option['disabled_before_entry'] is not True or option.get('eligible') is not True
+                    or type(option.get('id')) is not int or option['id'] != index
+                    or not isinstance(option.get('label'), str) or not option['label'].strip()
+                    or sum(item.get('label') == option['label'] for item in controls) != 1
+                    or not entries or not all(field.get('native_verified') is True
+                                              and field.get('status') == 'visually_matched' for field in entries)):
+                raise ValueError('Unverified navigation state change')
         if 'decision_image' not in plan or 'observation' not in plan:
             continue
         view = plan.get('view')

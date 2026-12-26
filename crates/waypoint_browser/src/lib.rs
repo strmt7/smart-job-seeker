@@ -77,8 +77,8 @@ pub use captured_frame::{
 };
 #[cfg(windows)]
 pub use captured_frame::{
-    RecordedDocumentTransition, RecordedParent, RecordedSectionChoice, RecordedSectionIntent,
-    RecordedSectionOption, RecordedSectionReviewer,
+    RecordedDocumentTransition, RecordedParent, RecordedSectionBaseline, RecordedSectionChoice,
+    RecordedSectionIntent, RecordedSectionOption, RecordedSectionReviewer,
 };
 pub use conditional_field::review_addition;
 #[cfg(all(windows, feature = "paired-ui-test"))]

@@ -11,8 +11,14 @@ fn recorded_embedded_entry_can_reach_container_review() {
 
     struct Reviewer {
         selected: bool,
+        baseline: RecordedSectionBaseline,
+        expect_replacement: bool,
     }
     impl RecordedSectionReviewer for Reviewer {
+        fn before_entry(&self) -> Option<&RecordedSectionBaseline> {
+            Some(&self.baseline)
+        }
+
         fn choose(
             &mut self,
             _: &LiveForm,
@@ -22,6 +28,15 @@ fn recorded_embedded_entry_can_reach_container_review() {
             let eligible: Vec<_> = options.iter().filter(|option| option.eligible).collect();
             assert_eq!(eligible.len(), 1);
             assert_eq!(eligible[0].label, "Preview application details");
+            assert!(options
+                .iter()
+                .filter(|o| !o.eligible)
+                .all(|o| !o.disabled_before_entry));
+            assert_eq!(eligible[0].disabled_before_entry, !self.expect_replacement);
+            if self.expect_replacement {
+                self.expect_replacement = false;
+                return Ok(None);
+            }
             self.selected = true;
             Ok(Some(RecordedSectionChoice {
                 control: eligible[0].id,
@@ -108,12 +123,24 @@ fn recorded_embedded_entry_can_reach_container_review() {
     let (mut driver, _) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     let form = driver.open(entry).unwrap();
     assert_eq!(form.schema.fields.len(), 1);
-    let mut reviewer = Reviewer { selected: false };
+    let mut reviewer = Reviewer {
+        selected: false,
+        baseline: driver.recorded_section_baseline(&form).unwrap().unwrap(),
+        expect_replacement: true,
+    };
     let stopped = driver
         .advance_recorded_section_planned(&form, &[], &[], true, &mut reviewer)
         .unwrap();
     assert!(matches!(stopped, RecordedSectionOutcome::Stopped(_)));
     assert!(!reviewer.selected);
+    // Same visible text, ID and selector, different native object. The first
+    // inventory must not lend the replacement a history it never had.
+    let replaced = driver.cdp.call("Runtime.evaluate", json!({
+        "expression": "(() => {const old=document.querySelector('#preview'); const next=old.cloneNode(true); next.onclick=old.onclick; old.replaceWith(next); return !old.isConnected && next.disabled;})()",
+        "returnByValue": true
+    })).unwrap();
+    assert_eq!(replaced["result"]["value"], true);
+    let fresh = driver.recorded_section_baseline(&form).unwrap().unwrap();
     let field = &form.schema.fields[0];
     let capture = driver
         .rehearse_recorded_field_progressive(
@@ -142,6 +169,12 @@ fn recorded_embedded_entry_can_reach_container_review() {
         .iter()
         .any(|control| control.label == "Preview application details" && !control.disabled));
 
+    let stale = driver
+        .advance_recorded_section_planned(&form, &[], &[&capture], true, &mut reviewer)
+        .unwrap();
+    assert!(matches!(stale, RecordedSectionOutcome::Stopped(_)));
+    assert!(!reviewer.expect_replacement && !reviewer.selected);
+    reviewer.baseline = fresh;
     let result = driver
         .advance_recorded_section_planned(&form, &[], &[&capture], true, &mut reviewer)
         .unwrap();

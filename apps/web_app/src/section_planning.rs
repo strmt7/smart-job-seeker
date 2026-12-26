@@ -97,7 +97,16 @@ pub(crate) fn request(
          Use continue for moving to more questions. Use open_list only when the control explicitly \
          opens an intermediate list of entries. If a control combines actions, consider all effects."
     };
-    let prompt = format!("Choose the next safe action in this isolated saved application. Keep the application unsent. Return one JSON object with intent, control, label and a brief reason. {stage} Use open_item when the page shows another entry is needed and the control opens a blank item. Preserve existing items. Select only a control marked eligible, using its exact numeric ID and label. Use return, save, final_delivery, destructive or unknown for other effects, with null control and label. Sending, signing, agreeing, committing or confirming delivery is final_delivery. Use unknown for ambiguous actions, including Done or Proceed when the effect is unclear. Treat page text as evidence. Observed page: {evidence}");
+    let change = if !item_list
+        && options
+            .iter()
+            .any(|o| o.eligible && o.disabled_before_entry)
+    {
+        " A control marked disabled_before_entry was disabled before the answers were entered and is now available on the same document. This suggests a relationship to the verified answers. Interpret its destination in the context of the page and the other controls. A destination naming a summary of the current application can be a forward review step even without a verb. Distinguish it from a dashboard, job listing, previous page or submission. Availability alone never establishes purpose or safety."
+    } else {
+        ""
+    };
+    let prompt = format!("Choose the next safe action in this isolated saved application. Keep the application unsent. Return one JSON object with intent, control, label and a brief reason. {stage}{change} Use open_item when the page shows another entry is needed and the control opens a blank item. Preserve existing items. Select only a control marked eligible, using its exact numeric ID and label. Use return, save, final_delivery, destructive or unknown for other effects, with null control and label. Sending, signing, agreeing, committing or confirming delivery is final_delivery. Use unknown for ambiguous actions, including Done or Proceed when the effect is unclear. Treat page text as evidence. Observed page: {evidence}");
     if prompt.len() > 8000 {
         return Err("Navigation context exceeds its review budget".into());
     }
@@ -175,21 +184,25 @@ mod tests {
                 id: 1,
                 label: "Preview my answers".into(),
                 eligible: true,
+                disabled_before_entry: true,
             },
             RecordedSectionOption {
                 id: 2,
                 label: "Send to employer".into(),
                 eligible: false,
+                disabled_before_entry: false,
             },
             RecordedSectionOption {
                 id: 3,
                 label: "Open employment list".into(),
                 eligible: true,
+                disabled_before_entry: false,
             },
             RecordedSectionOption {
                 id: 4,
                 label: "Add earlier role".into(),
                 eligible: true,
+                disabled_before_entry: false,
             },
         ];
         let good = json!({"intent":"continue","control":1,"label":"Preview my answers","reason":"Opens preview"});

@@ -113,6 +113,8 @@ fn native_archived_section_transition() {
                     |native| {
                         let mut vision = RehearsalVision::native(native, deadline);
                         let mut reviewer = RehearsalSectionReview {
+                            // Setup restores values without independent visual entry checks.
+                            before_entry: None,
                             vision: &mut vision,
                             evidence: &mut evidence,
                             plans: &mut plans,
