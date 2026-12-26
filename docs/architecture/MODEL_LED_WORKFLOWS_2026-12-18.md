@@ -4,9 +4,10 @@
 
 Keep a single local planner responsible for choosing the next useful action.
 Start in isolated recorded rehearsals. Compare with the existing controller
-before replacing it. This is a proposed change. The present system still
-orders fields in `apps/web_app/src/recorded_preview.rs`, prioritizes an open
-dropdown and skips ambiguous duplicate labels. The model assists with
+before replacing it. As of 26 December, the [first opt-in experiment](../g1/FORM_REHEARSAL_2026-12-26.md)
+lets the model choose a complete order of eligible fields or defer the view.
+The default controller still orders fields in `apps/web_app/src/recorded_preview.rs`,
+prioritizes an open dropdown and skips ambiguous duplicate labels. The model assists with
 interpretation, mapping and visual checks. A successful model answer alone
 cannot establish that the browser retained a value.
 

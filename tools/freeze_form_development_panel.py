@@ -4,10 +4,11 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tempfile
 
 from form_corpus import PHONE_COMPARISON, sha, validate_corpus
-from qualify_rehearsal import fictional_pdf
+from qualify_rehearsal import fictional_pdf, inventory
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tools/tests/fixtures/form_panel"
@@ -96,6 +97,47 @@ def stage_replay(captured, case_id, pages, bodies):
     (captured / "inventory.json").write_bytes(json_bytes({"schema": 1, "task_id": attempt,
                                                           "entry": "index.html", "files": files}))
     return manifest_sha, attempt, files
+
+
+def stage_model_fixture(source, key, attempt, entry_url, manifest, files, engine, engine_files,
+                        filename="model-fixture.private.json"):
+    """Bind the headless runner to a fictional archive without giving it the grading key."""
+    summary = dict(status="complete", attempt_id=attempt, task_id=attempt, job_id=key,
+                   source_url_sha256=digest_bytes(entry_url.encode()),
+                   result=dict(archive_written=True, source_kind="fictional_controlled_fixture"))
+    config = dict(schema=2, content_root=str(source / "source-page" / "archive"), content_files=files,
+                  entry="index.html", seconds=1200, replay_manifest="replay.json",
+                  engine_root=str(engine), engine_files=engine_files)
+    fixture = dict(source=dict(directory=str(source), attempt_id=attempt, job_id=key, rehearse=True),
+                   python=sys.executable, config=config, manifest_sha256=manifest)
+    with (source / "source-page-summary.json").open("xb") as stream:
+        stream.write(json_bytes(summary))
+    with (source / filename).open("xb") as stream:
+        stream.write(json_bytes(fixture))
+
+
+def stage_contact_rehearsals(root, corpus, engine):
+    """Create native launch inputs for contact-only cases of the freshly authored panel."""
+    engine_files = inventory(engine)
+    for case in corpus["cases"]:
+        key = case["id"]
+        source = root / key
+        snapshot = source / "candidate.private.json"
+        if sha(snapshot) != case["candidate_snapshot_sha256"]:
+            raise ValueError("Changed frozen candidate")
+        candidate = json.loads(snapshot.read_bytes())
+        if candidate["schema"] != 5 or not candidate["contacts"]:
+            continue
+        archive = source / "source-page" / "archive"
+        manifest = archive / "replay.json"
+        if sha(manifest) != case["input_manifest_sha256"]:
+            raise ValueError("Changed frozen replay")
+        replay = json.loads(manifest.read_bytes())
+        files = {item["body_file"]: item["body_sha256"] for item in replay["resources"]}
+        files["replay.json"] = case["input_manifest_sha256"]
+        attempt = digest_bytes(key.encode("ascii"))[:32]
+        stage_model_fixture(source, key, attempt, replay["entry_url"], files["replay.json"],
+                            files, engine, engine_files)
 
 
 def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
@@ -547,11 +589,15 @@ def main():
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", type=int, choices=REVISIONS, default=REVISIONS[-1])
+    parser.add_argument("--browser-bundle", type=Path,
+                        help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    stage_panel(root, args.revision)
+    corpus = stage_panel(root, args.revision)
+    if args.browser_bundle:
+        stage_contact_rehearsals(root, corpus, args.browser_bundle.absolute())
     print(root)
 
 

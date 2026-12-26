@@ -211,7 +211,26 @@ pub(crate) fn separate(
 #[cfg(test)]
 pub(crate) fn double_samples(source: &str) -> Result<String, String> {
     let (pixels, info) = read_image(source)?;
-    let channels = image_channels(&info)?;
+    double_pixels(&pixels, &info)
+}
+
+/// Keep every original sample in an optional second-scale trial. The native
+/// vision budget must accommodate the entire double-size patch grid.
+#[cfg(test)]
+pub(crate) fn zoom_aligned_detail(source: &str) -> Result<Option<String>, String> {
+    let (pixels, info) = read_image(source)?;
+    if !info.width.is_multiple_of(32)
+        || !info.height.is_multiple_of(32)
+        || u64::from(info.width / 32) * u64::from(info.height / 32) > 1024 / 4
+    {
+        return Ok(None);
+    }
+    double_pixels(&pixels, &info).map(Some)
+}
+
+#[cfg(test)]
+fn double_pixels(pixels: &[u8], info: &OutputInfo) -> Result<String, String> {
+    let channels = image_channels(info)?;
     let size = pixels
         .len()
         .checked_mul(4)
@@ -300,6 +319,30 @@ fn render_regions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_requires_alignment_and_preserves_every_sample_within_budget() {
+        for (width, height, eligible) in [
+            (864, 288, true),
+            (512, 512, true),
+            (544, 512, false),
+            (865, 288, false),
+            (864, 287, false),
+        ] {
+            let source = write_image(
+                &vec![75; (width * height * 3) as usize],
+                width,
+                height,
+                ColorType::Rgb,
+            )
+            .unwrap();
+            let zoom = zoom_aligned_detail(&source).unwrap();
+            assert_eq!(zoom.is_some(), eligible);
+            if let Some(image) = zoom {
+                assert_eq!(image, double_samples(&source).unwrap());
+            }
+        }
+    }
 
     #[test]
     fn enlarged_view_preserves_samples_and_alpha() {

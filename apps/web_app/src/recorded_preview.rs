@@ -9,6 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(windows)]
+#[path = "recorded_entry_order.rs"]
+mod entry_order;
+
 #[cfg(all(test, windows))]
 #[path = "recorded_section_qualification.rs"]
 mod section_qualification;
@@ -759,13 +763,26 @@ fn record_scope(
     }
     loop {
         let view = views.len() + 1;
+        let ordering = if item_list.is_none()
+            && rehearsal.is_some()
+            && form.schema.fields.len() > 1
+            && std::env::var("SJS_STRATA_ENTRY_ORDER").as_deref() == Ok("1")
+        {
+            Some(
+                driver
+                    .recorded_view_document(&form)
+                    .map_err(|error| error.to_string())?,
+            )
+        } else {
+            None
+        };
         let capture = capture_view(
             driver,
             evidence,
             label,
             form.clone(),
             embedded,
-            item_list.as_deref(),
+            item_list.as_deref().or(ordering.as_ref()),
         );
         let (mut capture, image) = match capture {
             Ok(capture) => capture,
@@ -836,7 +853,13 @@ fn record_scope(
         let continuation = if item_list.is_some() {
             None
         } else {
-            rehearsal.exercise(driver, evidence, view, &form)
+            rehearsal.exercise(
+                driver,
+                evidence,
+                view,
+                &form,
+                ordering.as_ref().map(|doc| (doc, image.as_str())),
+            )
         };
         if rehearsal.halted {
             return Ok(());
@@ -1903,6 +1926,7 @@ impl<'a> Rehearsal<'a> {
         evidence: &mut ScreenshotArchive<'_>,
         view: usize,
         form: &waypoint_applications::driver::LiveForm,
+        ordering: Option<(&waypoint_browser::RecordedViewDocument, &str)>,
     ) -> Option<waypoint_applications::driver::LiveForm> {
         use waypoint_applications::driver::BrowserDriver;
         use waypoint_applications::form_mapping::FormFieldType;
@@ -2296,34 +2320,14 @@ impl<'a> Rehearsal<'a> {
         let mut settled_form = form.clone();
         let open = self.open_dropdown.clone();
         let fields = &form.schema.fields;
-        let is_open = |field: &&waypoint_applications::form_mapping::FormField| {
-            open.as_deref() == Some(field.selector.as_str())
-        };
-        for field in fields
-            .iter()
-            .find(is_open)
-            .into_iter()
-            .chain(fields.iter().filter(|field| !is_open(field)))
-        {
-            if self
-                .open_dropdown
-                .as_ref()
-                .is_some_and(|selector| *selector != field.selector)
-            {
-                break;
-            }
+        let mut entries = Vec::new();
+        for field in fields {
             if self
                 .captures
                 .iter()
                 .any(|(_, capture, _)| capture.matches_field(field))
             {
                 continue;
-            }
-            if std::time::Instant::now() >= self.vision.deadline {
-                self.sections
-                    .push(json!({"view":view,"status":"stopped","reason":"time_budget_reached"}));
-                self.halted = true;
-                break;
             }
             if field.sensitive
                 || crate::suggestions::credential_autocomplete(field)
@@ -2358,6 +2362,70 @@ impl<'a> Rehearsal<'a> {
                 };
                 value
             };
+            entries.push((field, value));
+        }
+        let mut order: Vec<_> = (1..=entries.len()).collect();
+        if let Some(selector) = &open {
+            if let Some(pos) = entries
+                .iter()
+                .position(|(field, _)| &field.selector == selector)
+            {
+                order[..=pos].rotate_right(1);
+            }
+        } else if let Some((document, image)) = ordering.filter(|_| entries.len() > 1) {
+            let result = entry_order::choose(&entries, |prompt, schema| {
+                self.vision.memory.check()?;
+                let model = self
+                    .vision
+                    .model
+                    .as_mut()
+                    .ok_or("The local model needs review")?;
+                model.entry_order(image, prompt, schema)
+            })
+            .and_then(|plan| {
+                driver
+                    .verify_recorded_view_document(document)
+                    .map_err(|e| e.to_string())?;
+                if driver.inspect_current().as_ref().ok() != Some(form) {
+                    return Err("The form changed while planning entry".into());
+                }
+                Ok(plan)
+            });
+            let mut receipt = json!({"view":view,"schema_sha256":schema_sha,
+                "image_base64_sha256":waypoint_domain::sha256_hex(image.as_bytes()),
+                "offered":entries.iter().map(|(field, _)| waypoint_browser::SummaryKey::from_field(field)).collect::<Vec<_>>()});
+            match result {
+                Ok(plan) => {
+                    receipt["order"] = json!(plan);
+                    order = plan;
+                }
+                Err(error) => {
+                    receipt["review_reason"] = json!(bounded_text(&error));
+                    self.halted = true;
+                }
+            }
+            if let Some(report) = self.fact_plans.last_mut() {
+                report["entry_plan"] = receipt;
+            }
+            if self.halted {
+                return None;
+            }
+        }
+        for id in order {
+            let (field, value) = entries[id - 1];
+            if self
+                .open_dropdown
+                .as_ref()
+                .is_some_and(|selector| *selector != field.selector)
+            {
+                break;
+            }
+            if std::time::Instant::now() >= self.vision.deadline {
+                self.sections
+                    .push(json!({"view":view,"status":"stopped","reason":"time_budget_reached"}));
+                self.halted = true;
+                break;
+            }
             let index = self.fields.len();
             let mut result =
                 json!({"view":view,"label":bounded_text(&field.label),"status":"entry_unverified"});

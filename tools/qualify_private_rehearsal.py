@@ -209,6 +209,15 @@ def unused_model_stop(result, manifest):
             'saved_frame_views': sum(view.get('kind') == 'frame' for view in views)}
 
 
+def default_job_budget(available_budget, strata):
+    """Reserve only a usable worker tier plus its browser and wrapper."""
+    if not strata:
+        return min(22 * GIB, available_budget)
+    # The supervisor samples again after staging. Requesting every last
+    # available byte makes ordinary fluctuations look like admission failures.
+    return next((size * GIB for size in (17, 13, 11) if size * GIB <= available_budget), 0)
+
+
 def main():
     """Run the selected owned isolated rehearsal qualification.
 
@@ -227,6 +236,10 @@ def main():
                          help='Use the configured Strata rehearsal worker with a frozen schema 5 or 6 case')
     backend.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed llama.cpp package and managed GGUF')
+    parser.add_argument('--model-entry-order', action='store_true',
+                        help='Let Strata order already resolved answers in the saved rehearsal')
+    parser.add_argument('--strata-detail-zoom', action='store_true',
+                        help='Double aligned pre-entry text details that fit the vision budget (development only)')
     parser.add_argument('--strata-seed', type=int,
                         help='Use seeded Qwen sampling for every Strata rehearsal turn (default greedy)')
     parser.add_argument('--job-memory-gib', type=int,
@@ -240,6 +253,10 @@ def main():
     parser.add_argument('--candidate-snapshot', type=Path,
                         help='Exact native candidate snapshot frozen for a schema 6 case')
     args = parser.parse_args()
+    if args.model_entry_order and not args.strata:
+        parser.error('--model-entry-order requires --strata')
+    if args.strata_detail_zoom and not args.strata:
+        parser.error('--strata-detail-zoom requires --strata')
     if args.strata_seed is not None and (not args.strata or not 1 <= args.strata_seed < 2**32):
         parser.error('--strata-seed requires --strata and a positive 32-bit integer')
     if os.name != 'nt': parser.error('Windows native qualification only')
@@ -284,7 +301,10 @@ def main():
     if args.strata:
         reserve_bytes = max(8 * GIB, reserve_bytes)
     available_budget = available_physical_bytes() - reserve_bytes
-    job_budget = min(22 * GIB, available_budget) if args.job_memory_gib is None else args.job_memory_gib * GIB
+    job_budget = (default_job_budget(available_budget, args.strata)
+                  if args.job_memory_gib is None else args.job_memory_gib * GIB)
+    if args.strata and job_budget < 11 * GIB:
+        parser.error('Strata rehearsal needs 10 GiB for inference and 1 GiB for the browser and wrapper')
     if not 0 < job_budget <= available_budget:
         parser.error('Available physical RAM cannot accommodate the requested job and host reserve')
     source = Path(value['source']['directory']).resolve(strict=True)
@@ -350,7 +370,7 @@ def main():
         'source_scope': 'working-tree-build-inputs-v1',
         'sources': source_snapshot(REPO), 'fixture_sha256': digest(input_path),
         'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(),
-        'host_reserve_bytes': reserve_bytes, 'timeout_seconds': timeout}
+        'host_reserve_bytes': reserve_bytes, 'job_budget_bytes': job_budget, 'timeout_seconds': timeout}
     if binding is not None:
         report['evaluation'] = {'status': 'pending', 'binding': grading}
         if grading != binding:
@@ -365,8 +385,18 @@ def main():
             'CARGO_BUILD_JOBS': '2', 'RUST_TEST_THREADS': '1', 'CARGO_TERM_COLOR': 'never'}
         scratch = folder / 'scratch'
         scratch.mkdir()
+        environment.pop('SJS_STRATA_ENTRY_ORDER', None)
+        if args.model_entry_order:
+            environment['SJS_STRATA_ENTRY_ORDER'] = '1'
+        report['model_entry_order_requested'] = args.model_entry_order
+        environment.pop('SJS_STRATA_DETAIL_ZOOM', None)
+        if args.strata_detail_zoom:
+            environment['SJS_STRATA_DETAIL_ZOOM'] = '1'
+        report['detail_zoom_requested'] = args.strata_detail_zoom
         environment.pop('WAYPOINT_STRATA_REHEARSAL_SEED', None)
         if args.strata:
+            environment.pop('WAYPOINT_STRATA_FORM_BUDGET_GIB', None)
+            environment['WAYPOINT_REHEARSAL_JOB_BYTES'] = str(job_budget)
             report['strata_seed'] = args.strata_seed
             if args.strata_seed is not None:
                 environment['WAYPOINT_STRATA_REHEARSAL_SEED'] = str(args.strata_seed)
@@ -422,6 +452,17 @@ def main():
         if args.strata:
             if evaluation.get('development_only') is not True:
                 raise RuntimeError('Missing Strata development evidence')
+            worker_budget = admission.get('ram_budget_gib')
+            if (type(worker_budget) is not int or worker_budget not in (10, 12, 16)
+                    or (worker_budget + 1) * GIB > job_budget or admission.get('ram_reserve_gib') != 8):
+                raise RuntimeError('Unverified Strata rehearsal memory budget')
+            report['worker_budget_gib'] = worker_budget
+            ordered = evaluation.get('model_ordered_views', 0)
+            if type(ordered) is not int or ordered < 0 or bool(ordered) != args.model_entry_order:
+                raise RuntimeError('Observed model entry ordering differs from the requested trial')
+            zooms = evaluation.get('enlarged_text_details', 0)
+            if type(zooms) is not int or zooms < 0 or bool(zooms) != args.strata_detail_zoom:
+                raise RuntimeError('Observed detail scaling differs from the requested trial')
             observed = {key: evaluation[key] for key in ('model_engine', 'model_digest', 'projector_digest',
                 'context_length', 'runtime_profile_digest', 'reasoning_effort', 'verified_completions')}
         else:

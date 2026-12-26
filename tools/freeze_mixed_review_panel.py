@@ -3,12 +3,11 @@
 import argparse
 from html import escape
 from pathlib import Path
-import sys
 import tempfile
 
 from form_corpus import sha, validate_corpus
 from freeze_form_development_panel import (FORM, MAIN, REPO, bind_recorded_labels, control,
-                                           digest_bytes, final_row, json_bytes, stage_replay)
+                                           digest_bytes, final_row, json_bytes, stage_model_fixture, stage_replay)
 from qualify_rehearsal import inventory
 
 LABELS = Path(__file__).with_name("tests") / "fixtures" / "mixed_review.tsv"
@@ -68,16 +67,8 @@ def stage(root, engine, locales=()):
             source = root / key
             folder = source / "source-page"
             manifest, attempt, files = stage_replay(folder, key, urls, pages(locale, labels, omit))
-            summary = dict(status="complete", attempt_id=attempt, task_id=attempt, job_id=key,
-                           source_url_sha256=digest_bytes(urls["index.html"].encode()),
-                           result=dict(archive_written=True, source_kind="fictional_controlled_fixture"))
-            (source / "source-page-summary.json").write_bytes(json_bytes(summary))
-            config = dict(schema=2, content_root=str(folder / "archive"), content_files=files,
-                          entry="index.html", seconds=1200, replay_manifest="replay.json",
-                          engine_root=str(engine), engine_files=engine_files)
-            fixture = dict(source=dict(directory=str(source), attempt_id=attempt, job_id=key, rehearse=True),
-                           python=sys.executable, config=config, manifest_sha256=manifest)
-            (source / "fixture.private.json").write_bytes(json_bytes(fixture))
+            stage_model_fixture(source, key, attempt, urls["index.html"], manifest, files,
+                                engine, engine_files, "fixture.private.json")
             selector = FORM + " > fieldset:nth-child(1) > input:nth-child(3)"
             upload = control("resume", resume, "file", documents, selector, expected={"sha256": pdf})
             person = control("name", name, "text", details, selector, expected={"value": "Avery Example"})

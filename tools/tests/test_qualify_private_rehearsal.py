@@ -115,6 +115,11 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
 
             def run(command, environment, log, seconds, **budget):
                 self.assertEqual(environment['SJS_STRATA_REHEARSAL'], '1')
+                self.assertNotIn('WAYPOINT_STRATA_FORM_BUDGET_GIB', environment)
+                self.assertEqual(int(environment['WAYPOINT_REHEARSAL_JOB_BYTES']), budget['memory_limit_bytes'])
+                self.assertEqual(environment.get('SJS_STRATA_ENTRY_ORDER'), '1' if ordering else None)
+                self.assertEqual(environment.get('SJS_STRATA_DETAIL_ZOOM'), '1' if zoom else None)
+                self.assertEqual(budget['memory_limit_bytes'], 17 * launcher.GIB)
                 self.assertEqual(Path(environment['APPDATA']), log.parent / 'scratch/appdata')
                 self.assertEqual(budget['host_reserve_bytes'], 8 * launcher.GIB)
                 payload = json.loads(Path(environment['WAYPOINT_AUTO_MODEL_FIXTURE']).read_bytes())
@@ -123,15 +128,25 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n')
                 (log.parent / 'automatic-rehearsal.private.json').write_text(json.dumps(dict(
                     manifest_sha256=digest, model_admission=dict(engine='Strata', mode='private',
-                    session_closed=True, model=launcher.STRATA_PROFILE['model']))))
+                    session_closed=True, ram_budget_gib=16, ram_reserve_gib=8, model=launcher.STRATA_PROFILE['model']))))
                 return {'exit_code': 0}
 
             argv = ['qualify_private_rehearsal', '--fixture', str(fixture), '--strata',
                     '--corpus', str(fixture), '--case-id', 'test']
-            for passed in (True, False):
-                receipt = root / str(passed)
+            paths['SJS_STRATA_ENTRY_ORDER'] = '1'
+            paths['SJS_STRATA_DETAIL_ZOOM'] = '1'
+            paths['WAYPOINT_STRATA_FORM_BUDGET_GIB'] = '10'
+            for passed, ordering, observed, zoom, scaled in [
+                    (True, False, 0, False, 0), (False, False, 0, False, 0), (True, True, 1, False, 0),
+                    (True, True, 0, False, 0), (True, False, 1, False, 0), (True, False, 0, True, 1),
+                    (True, False, 0, True, 0), (True, False, 0, False, 1)]:
+                grade['model_ordered_views'] = observed
+                grade['enlarged_text_details'] = scaled
+                receipt = root / f'{passed}-{ordering}-{observed}-{zoom}-{scaled}'
                 receipt.mkdir()
-                with (patch.object(os, 'environ', {**os.environ, **paths}), patch.object(sys, 'argv', argv),
+                with (patch.object(os, 'environ', {**os.environ, **paths}),
+                      patch.object(sys, 'argv', argv + (['--model-entry-order'] if ordering else [])
+                                   + (['--strata-detail-zoom'] if zoom else [])),
                       patch.object(launcher, 'available_physical_bytes', return_value=30 * launcher.GIB),
                       patch.object(launcher, 'RamSamples') as sampler,
                       patch.object(launcher, 'source_snapshot', return_value={}),
@@ -142,7 +157,13 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                       patch.object(launcher.shutil, 'which', return_value='pwsh'),
                       patch.object(launcher, 'run', side_effect=run)):
                     sampler.return_value.finish.return_value = {}
-                    if passed:
+                    if ordering != bool(observed):
+                        with self.assertRaisesRegex(RuntimeError, 'Observed model entry ordering'):
+                            launcher.main()
+                    elif zoom != bool(scaled):
+                        with self.assertRaisesRegex(RuntimeError, 'Observed detail scaling'):
+                            launcher.main()
+                    elif passed:
                         launcher.main()
                     else:
                         with self.assertRaisesRegex(RuntimeError, 'outcome gate'):
@@ -151,6 +172,13 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     report = json.loads((receipt / 'result.private.json').read_bytes())
                     self.assertTrue(report['development_only'])
                     self.assertEqual(report['evaluation'], grade)
+
+    def test_automatic_job_admission_requests_only_usable_worker_tiers(self):
+        gib = launcher.GIB
+        for room, tier in [(11*gib-1, 0), (11*gib, 11), (13*gib-1, 11), (13*gib, 13),
+                           (17*gib-1, 13), (17*gib, 17), (18*gib+512, 17), (30*gib, 17)]:
+            self.assertEqual(launcher.default_job_budget(room, True), tier*gib)
+            self.assertEqual(launcher.default_job_budget(room, False), min(room, 22*gib))
 
     def test_source_snapshot_observes_new_changed_and_removed_build_inputs(self):
         target = launcher.REPO / 'target'

@@ -12,7 +12,7 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import sha, validate_corpus
-    from freeze_form_development_panel import REPO, json_bytes, stage_panel
+    from freeze_form_development_panel import REPO, json_bytes, stage_panel, stage_contact_rehearsals
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
 
@@ -43,6 +43,23 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertNotIn("expected_fields", draft)
         self.assertNotIn("workflow", draft)
         return bound["case"]["workflow"]["terminal"]["kind"]
+
+    def test_native_contact_rehearsal_separates_grading_and_browser_inputs(self):
+        engine = self.root / "engine"
+        engine.mkdir()
+        for name in ("chrome-headless-shell.exe", "icudtl.dat"):
+            (engine / name).write_bytes(b"fixture")
+        stage_contact_rehearsals(self.root, self.corpus, engine)
+        name = "model-fixture.private.json"
+        self.assertFalse((self.root / "packet" / name).exists())
+        folder = self.root / "confirmed-email"
+        data = json.loads((folder / name).read_bytes())
+        self.assertEqual(set(data), {"config", "source", "manifest_sha256", "python"})
+        self.assertEqual(data["source"]["job_id"], folder.name)
+        self.assertEqual(data["config"]["content_files"]["replay.json"], data["manifest_sha256"])
+        self.assertEqual(data["config"]["engine_files"]["icudtl.dat"], sha(engine / "icudtl.dat"))
+        with self.assertRaises(FileExistsError):
+            stage_contact_rehearsals(self.root, self.corpus, engine)
 
     def test_whole_panel_preflight_counts_candidates_and_rejects_a_changed_case(self):
         command = [sys.executable, "-B", str(TOOLS / "qualify_preparation_ui.py"), "--preflight-panel",

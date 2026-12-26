@@ -1903,6 +1903,7 @@ fn review_blind_target_with_detail(
         initial,
         recheck_scope,
         required_detail,
+        None,
         || observe(&prompt),
         compare_target,
     )
@@ -1915,7 +1916,54 @@ fn finish_coverage_review_with(
     observe: impl FnOnce() -> Result<Result<Value, String>, String>,
     compare_target: impl Fn(&Value) -> Value,
 ) -> (RecordedVisionOutcome, Option<Value>) {
-    finish_detail_review_with(initial, recheck_scope, false, observe, compare_target)
+    finish_detail_review_with(initial, recheck_scope, false, None, observe, compare_target)
+}
+
+/// One full native path and one bare leaf may appear together when the
+/// neighboring control's heading is outside the viewport. This authorizes
+/// an independent read only. The overview alone never earns credit.
+#[cfg(any(windows, test))]
+fn same_value_neighbor(review: &Value, sections: &[String]) -> bool {
+    let Some([item]) = review["comparisons"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    let Some(path) = item["label"].as_str() else {
+        return false;
+    };
+    let Some(leaf) = path.strip_prefix(&format!("{} — ", sections.join(" — "))) else {
+        return false;
+    };
+    let Some([a, b]) = review["observations"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    !sections.is_empty()
+        && sections.iter().all(|s| !s.trim().is_empty())
+        && !leaf.trim().is_empty()
+        && item["expected"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+        && a["visible_value"] == item["expected"]
+        && b["visible_value"] == item["expected"]
+        && ((a["label"] == path && b["label"] == leaf)
+            || (a["label"] == leaf && b["label"] == path))
+}
+
+#[cfg(any(windows, test))]
+fn exact_neighbor_detail(
+    raw: &Value,
+    sections: &[String],
+    label: &str,
+    value: &str,
+) -> Result<Value, String> {
+    let observed = normalize_literal_readback(raw)?;
+    if raw["observations"].as_array().map(Vec::len) != Some(1)
+        || raw["observations"][0]["sections"] != json!(sections)
+        || observed["observations"][0]["label"] != label
+        || raw["observations"][0]["visible_value"] != value
+    {
+        return Err("The detail did not verify the exact section, label and value".into());
+    }
+    Ok(observed)
 }
 
 #[cfg(any(windows, test))]
@@ -1923,6 +1971,7 @@ fn finish_detail_review_with(
     initial: Value,
     recheck_scope: &'static str,
     required_detail: bool,
+    bound_text_sections: Option<&[String]>,
     observe: impl FnOnce() -> Result<Result<Value, String>, String>,
     compare_target: impl Fn(&Value) -> Value,
 ) -> (RecordedVisionOutcome, Option<Value>) {
@@ -1945,11 +1994,15 @@ fn finish_detail_review_with(
             })
         });
     // Positive native-associated context must itself be read, even if a small
-    // original crop looked correct. Never retry a contradiction or ambiguity.
+    // original crop looked correct. Never retry a contradiction.
     let verify_detail = required_detail
         && outcome == RecordedVisionOutcome::Matched
         && initial["observation_limit_reached"] == false;
-    if !missing && !verify_detail {
+    let resolve_neighbor = required_detail
+        && recheck_scope == "same_native_field_detail"
+        && outcome == RecordedVisionOutcome::Unobserved
+        && bound_text_sections.is_some_and(|sections| same_value_neighbor(&initial, sections));
+    if !missing && !verify_detail && !resolve_neighbor {
         return (outcome, Some(initial));
     }
 
@@ -1978,6 +2031,9 @@ fn finish_detail_review_with(
         });
     report["initial_review"] = initial;
     report["coverage_recheck"] = json!({"scope":recheck_scope,"attempts":2,"status":status,"overlap_conflict":conflict,"native_associated_detail_required":required_detail});
+    if resolve_neighbor {
+        report["coverage_recheck"]["same_value_neighbor"] = json!(true);
+    }
     let outcome = if let Some((outcome, reason)) = failure {
         report["failure_reason"] = json!(reason.chars().take(512).collect::<String>());
         outcome
@@ -2059,6 +2115,7 @@ pub(crate) fn review_recorded_target(
             let scoped_captions =
                 focus.is_some() && !captions.is_empty() && native_sections.is_some();
             let detail_image = target.detail_image().unwrap_or(target.image());
+            let mut strip_view = "native_detail";
             let separated = if let Some((focus, label)) = focus
                 .zip(target.detail_label_focus())
                 .filter(|_| scoped_captions)
@@ -2076,6 +2133,23 @@ pub(crate) fn review_recorded_target(
                     canvas,
                 ) {
                     Ok(Some(image)) => {
+                        strip_view = "separated_pixels";
+                        #[cfg(test)]
+                        let image = if target.kind() == "text"
+                            && matches!(&model.backend, RecordedBackend::Strata(_))
+                            && std::env::var("SJS_STRATA_DETAIL_ZOOM").as_deref() == Ok("1")
+                        {
+                            match crate::recorded_target_image::zoom_aligned_detail(&image) {
+                                Ok(Some(zoom)) => {
+                                    strip_view = "separated_pixels_2x";
+                                    zoom
+                                }
+                                Ok(None) => image,
+                                Err(reason) => return Ok(Err(reason)),
+                            }
+                        } else {
+                            image
+                        };
                         if let Err(reason) = retain_focused_image(&image, label) {
                             return Ok(Err(reason));
                         }
@@ -2153,27 +2227,27 @@ pub(crate) fn review_recorded_target(
                     })
                 } else if let Some(focus) = focus {
                     raw.and_then(|raw| {
-                            let scoped = if scoped_captions {
-                                normalize_scoped_control(raw.clone(), captions.len())
-                            } else {
-                                require_single_focused_control(raw.clone())
-                            };
-                            let sections_match = native_sections
-                                .filter(|_| scoped_captions)
-                                .and_then(|sections| scoped_sections_match(&raw, sections));
-                            focused_read = Some(json!({"bounds":focus,"caption_bounds":captions,
+                        let scoped = if scoped_captions {
+                            normalize_scoped_control(raw.clone(), captions.len())
+                        } else {
+                            require_single_focused_control(raw.clone())
+                        };
+                        let sections_match = native_sections
+                            .filter(|_| scoped_captions)
+                            .and_then(|sections| scoped_sections_match(&raw, sections));
+                        focused_read = Some(json!({"bounds":focus,"caption_bounds":captions,
                                 "observed":raw,
-                                "view":if separated.is_some() {"separated_pixels"} else {"native_detail"},
+                                "view":strip_view,
                                 "sections_match":sections_match,
                                 "scope_valid":scoped.is_ok()}));
-                            scoped.map(|observed| {
-                                if sections_match == Some(false) {
-                                    json!({"observations":[]})
-                                } else {
-                                    observed
-                                }
-                            })
+                        scoped.map(|observed| {
+                            if sections_match == Some(false) {
+                                json!({"observations":[]})
+                            } else {
+                                observed
+                            }
                         })
+                    })
                 } else {
                     raw
                 })
@@ -2448,6 +2522,19 @@ impl<'a> RecordedModel<'a> {
         }
     }
 
+    /// Read the current saved view for a proposed ordering of already mapped fields.
+    pub(crate) fn entry_order(
+        &mut self,
+        image: &str,
+        prompt: &str,
+        schema: &Value,
+    ) -> Result<Value, String> {
+        if !matches!(self.backend, RecordedBackend::Strata(_)) {
+            return Err("Entry ordering requires a Strata rehearsal".into());
+        }
+        self.image(image, prompt, VisionFormat::Interpretation(Some(schema)))?
+    }
+
     fn workflow_guard(&self) -> &RequestGuard {
         &self.guard
     }
@@ -2637,6 +2724,14 @@ pub(crate) fn review_recorded_field(
                 });
             let mut raw_readback = None;
             let mut separated_control = false;
+            let bound_sections = (literal_text
+                && focus.is_some()
+                && capture.associated_label_detail()
+                && !sections.is_empty()
+                && sections.len() == capture.control().sections().len()
+                && recorded_outcome(&review) == RecordedVisionOutcome::Unobserved)
+                .then_some(capture.control().sections())
+                .filter(|s| same_value_neighbor(&review, s));
             let (outcome, mut report) = finish_detail_review_with(
                 review,
                 if capture.detail_image().is_some() {
@@ -2645,6 +2740,7 @@ pub(crate) fn review_recorded_field(
                     "same_immutable_image"
                 },
                 capture.associated_label_detail(),
+                bound_sections,
                 || {
                     let mut scoped_image = None;
                     let mut read_focus = focus;
@@ -2686,7 +2782,16 @@ pub(crate) fn review_recorded_field(
                             read_focus,
                         )?
                         .and_then(|raw| {
-                            let normalized = normalize_literal_readback(&raw);
+                            let normalized = if let Some(headings) = bound_sections {
+                                exact_neighbor_detail(
+                                    &raw,
+                                    headings,
+                                    label,
+                                    capture.observed_value(),
+                                )
+                            } else {
+                                normalize_literal_readback(&raw)
+                            };
                             raw_readback = Some(raw);
                             normalized
                         }))
@@ -3868,6 +3973,83 @@ mod tests {
             assert_eq!(calls, 1);
             assert!(report.unwrap().get("coverage_recheck").is_none());
         }
+    }
+
+    #[test]
+    fn clipped_neighbor_requires_independent_scoped_literal_readback() {
+        let label = "Second — Address";
+        let sections = ["Second".to_string()];
+        let compare = |raw: &Value| {
+            compare_recorded_labels(
+                raw,
+                &[(label.into(), "Example".into())],
+                false,
+                ValueComparison::Exact,
+                None,
+            )
+        };
+        let bare = json!({"label":"Address","visible_value":"Example"});
+        let full = json!({"label":label,"visible_value":"Example"});
+        let detail = json!({"observations":[{"sections":sections,"label":"Address","visible_value":"Example"}]});
+        for rows in [json!([bare, full]), json!([full, bare])] {
+            let initial = compare(&json!({"observations":rows}));
+            assert_eq!(
+                recorded_outcome(&initial),
+                RecordedVisionOutcome::Unobserved
+            );
+            for (scope, required, bound) in [
+                ("same_immutable_image", true, Some(&sections[..])),
+                ("same_native_field_detail", false, Some(&sections[..])),
+                ("same_native_field_detail", true, None),
+            ] {
+                let (outcome, _) = finish_detail_review_with(
+                    initial.clone(),
+                    scope,
+                    required,
+                    bound,
+                    || panic!("unbound"),
+                    compare,
+                );
+                assert_eq!(outcome, RecordedVisionOutcome::Unobserved);
+            }
+            let (outcome, report) = finish_detail_review_with(
+                initial.clone(),
+                "same_native_field_detail",
+                true,
+                Some(&sections),
+                || Ok(exact_neighbor_detail(&detail, &sections, label, "Example")),
+                compare,
+            );
+            assert_eq!(outcome, RecordedVisionOutcome::Matched);
+            let report = report.unwrap();
+            assert_eq!(report["initial_review"], initial);
+            assert_eq!(report["coverage_recheck"]["same_value_neighbor"], true);
+        }
+        for rows in [
+            json!([bare, bare]),
+            json!([full, full]),
+            json!([full, bare, bare]),
+            json!([full,{"label":"Address","visible_value":"Other"}]),
+            json!([full,{"label":"First — Address","visible_value":"Example"}]),
+        ] {
+            assert!(!same_value_neighbor(
+                &compare(&json!({"observations":rows})),
+                &sections
+            ));
+        }
+        for (key, wrong) in [
+            ("sections", json!([])),
+            ("sections", json!(["First"])),
+            ("label", json!("Other")),
+            ("visible_value", json!("Other")),
+        ] {
+            let mut raw = detail.clone();
+            raw["observations"][0][key] = wrong;
+            assert!(exact_neighbor_detail(&raw, &sections, label, "Example").is_err());
+        }
+        let duplicate =
+            json!({"observations":[detail["observations"][0],detail["observations"][0]]});
+        assert!(exact_neighbor_detail(&duplicate, &sections, label, "Example").is_err());
     }
 
     #[test]
@@ -5260,6 +5442,7 @@ mod tests {
                 compare(&initial),
                 "same_native_field_detail",
                 true,
+                None,
                 || {
                     Ok(Ok(json!({"observations":[
                         {"label":"Cover letter — Upload PDF","visible_value":filename}
@@ -5282,6 +5465,7 @@ mod tests {
                 compare(&scoped_wrong),
                 "same_native_field_detail",
                 true,
+                None,
                 || panic!("A wrong scoped filename must stop the rehearsal"),
                 compare,
             );

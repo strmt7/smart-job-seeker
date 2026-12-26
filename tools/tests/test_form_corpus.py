@@ -601,13 +601,18 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def use_strata(self):
         frames = [dict(sequence=1, task='contact_intent', reasoning_tokens=8,
                        usage=dict(prompt_tokens=100, completion_tokens=12, wall_time_ms=50))]
-        for view in self.views:
+        targets = [dict(view=f['view'], label=f['label'], kind=f['kind'], image=f['image'], sha256=f['sha256'],
+                        phase='before_entry', status='visually_matched', transcription=dict(comparisons=[
+                            dict(label=f['label'], expected=f['kind'], status='matches_transcription')]))
+                   for f in self.fields]
+        self.preview['rehearsal']['visual_gate'] = dict(required=True, available=True, targets=targets)
+        for view in [*targets, *self.views]:
             data = (self.root / view['image']).read_bytes()
             frames.append(dict(sequence=len(frames) + 1, image_tokens=64, reasoning_tokens=10,
                                usage=dict(prompt_tokens=150, completion_tokens=20, wall_time_ms=100),
                                png_sha256=view['sha256'], rendered_sha256='f' * 64,
                                image_base64_sha256=hashlib.sha256(base64.b64encode(data)).hexdigest()))
-        n = len(self.views)
+        n = len(frames) - 1
         assets = corpus.strata_assets()
         admission = dict(corpus.STRATA_PROFILE, **assets, profile_sha256=corpus.strata_rehearsal_digest(assets),
                          frames=frames, verified_completions=n + 1, image_tokens=64 * n,
@@ -661,6 +666,35 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             grade(42)
 
+    def test_model_order_requires_one_matching_view_and_preserves_every_entry(self):
+        keys = [dict(label=label, sections=['Location']) for label in ('City', 'Country')]
+        view = dict(schema_sha256='1' * 64, fields=[
+            dict(label='Location — ' + key['label'], label_truncated=False,
+                 control=dict(sections=key['sections'])) for key in keys])
+        plan = dict(view=1, schema_sha256='1' * 64, offered=keys, order=[2, 1], image_base64_sha256='2' * 64)
+        facts = dict(view=1, schema_sha256='1' * 64, entry_plan=plan)
+        rows = [dict(view=1, summary_key=key, status='visually_matched') for key in reversed(keys)]
+        run = dict(fact_plans=[facts], fields=rows, halted=True)
+
+        def grade():
+            return corpus.check_entry_orders(run, [view], lambda current: '2' * 64 if current == view else '')
+
+        self.assertEqual(grade(), 1)
+        for key, bad in [('order', [1, 2]), ('order', [2, True]), ('order', [2, 2]),
+                         ('offered', [keys[0], keys[0]]), ('schema_sha256', '3' * 64),
+                         ('image_base64_sha256', '4' * 64), ('review_reason', 'deferred')]:
+            with patch.dict(plan, {key: bad}), self.assertRaises(ValueError):
+                grade()
+        with patch.dict(view['fields'][0], label='Missing'), self.assertRaises(ValueError):
+            grade()
+        with patch.dict(run, fact_plans=[facts, facts]), self.assertRaises(ValueError):
+            grade()
+        with patch.dict(run, fields=rows[:1]):
+            with self.assertRaises(ValueError):
+                grade()
+            with patch.dict(rows[0], caused_reinspection=True):
+                self.assertEqual(grade(), 1)
+
     def test_strata_journey_is_development_only(self):
         admission = self.use_strata()
         grade = self.score()
@@ -690,6 +724,87 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.fields[0]['focused_image'] = self.views[0]
         with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
             self.score()
+
+    def test_scoped_neighbor_requires_two_consistent_reads_and_native_identity(self):
+        field = dict(label='Second — Address', native_value='Example', summary_key=dict(label='Address', sections=['Second']))
+        bare = dict(label='Address', visible_value='Example')
+        full = dict(bare, label=field['label'])
+        row = dict(label=field['label'], expected='Example', status='unobserved')
+        check = dict(scope='same_native_field_detail', native_associated_detail_required=True,
+                     value_mode='literal_readback', same_value_neighbor=True)
+        read = dict(initial_review=dict(observations=[bare, full], comparisons=[row], observation_limit_reached=False),
+                    observations=[full], comparisons=[dict(row, status='matches_transcription')],
+                    literal_observations=dict(observations=[dict(bare, sections=['Second'])]))
+        for _ in range(2):
+            corpus.check_neighbor_readback(field, read, check)
+            read['initial_review']['observations'].reverse()
+        for key in check:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                corpus.check_neighbor_readback(field, read, {k: v for k, v in check.items() if k != key})
+        for rows in [[bare, bare], [full, full], [full, bare, bare], [full, dict(bare, visible_value='Wrong')]]:
+            with self.assertRaises(ValueError):
+                corpus.check_neighbor_readback(field, dict(read, initial_review=dict(read['initial_review'], observations=rows)), check)
+        for key, value in [('sections', ['First']), ('visible_value', 'Wrong'), ('label', 'Other')]:
+            with self.assertRaises(ValueError):
+                wrong = copy.deepcopy(read)
+                wrong['literal_observations']['observations'][0][key] = value
+                corpus.check_neighbor_readback(field, wrong, check)
+
+    def test_pre_entry_requires_a_separate_read_bound_to_each_scoped_target(self):
+        self.use_strata()
+        gate = self.preview['rehearsal']['visual_gate']
+        first, second = gate['targets']
+        for targets in [[second], [first, first], [first, dict(second, phase='before_section')],
+                        [dict(first, view=True), second], [dict(first, status='stopped'), second],
+                        [dict(first, kind='select'), second], [dict(first, transcription={}), second]]:
+            with patch.dict(gate, targets=targets), self.assertRaises(ValueError):
+                self.score()
+        proof = first['transcription']
+        with patch.dict(proof, initial_review={}, coverage_recheck=dict(scope='same_immutable_image',
+                        attempts=2, overlap_conflict=False, status='complete')):
+            with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+                self.score()
+        with patch.dict(gate, available=False), self.assertRaises(ValueError):
+            self.score()
+
+    def test_pre_entry_preserves_native_number_type_and_unique_file_group(self):
+        self.use_strata()
+        targets = self.preview['rehearsal']['visual_gate']['targets']
+        record = targets[1]
+        proof = record['transcription']
+        comparison = proof['comparisons'][0]
+        label = 'Documents — CV'
+        record['label'] = self.fields[1]['label'] = label
+        comparison.update(label=label, status='unobserved')
+        group = dict(label='Documents', comparisons=[dict(label='Documents', expected='file',
+                                                          status='matches_transcription')])
+        proof['native_file_group_review'] = group
+        for kind in ('number', 'month'):
+            with patch.dict(self.fields[0], kind=kind):
+                reads = []
+                corpus.check_entry_targets(self.preview['rehearsal'], reads.append, self.root)
+                self.assertEqual(reads, targets)
+        with patch.dict(group, label='Other'), self.assertRaises(ValueError):
+            corpus.check_entry_targets(self.preview['rehearsal'], lambda _: None, self.root)
+
+    def test_zoom_credit_requires_a_bounded_aligned_focused_read_even_on_abstention(self):
+        self.use_strata()
+        first = self.preview['rehearsal']['visual_gate']['targets'][0]
+        first.update(status='visual_unobserved', detail_image=first['image'], detail_sha256=first['sha256'],
+                     focused_image=dict(image='0999.png'))
+        first['transcription'].update(focused_control_read=dict(view='separated_pixels_2x'), initial_review={},
+            coverage_recheck=dict(scope='same_native_target_detail', attempts=2, overlap_conflict=False, status='complete'))
+        run = dict(fields=[], visual_gate=dict(required=True, available=True, targets=[first]))
+        for width, height, eligible in [(1728, 576, True), (1728, 640, False), (1729, 576, False), (0, 0, False)]:
+            header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + width.to_bytes(4) + height.to_bytes(4)
+            with patch.object(corpus, 'retained_image', return_value=header):
+                reads = []
+                if eligible:
+                    self.assertEqual(corpus.check_entry_targets(run, reads.append, self.root), 1)
+                    self.assertEqual(reads, [first, first['focused_image']])
+                else:
+                    with self.assertRaises(ValueError):
+                        corpus.check_entry_targets(run, reads.append, self.root)
 
     def test_strata_second_read_requires_distinct_generation_and_retained_detail(self):
         admission = self.use_strata()

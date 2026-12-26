@@ -707,6 +707,172 @@ def strata_frames(admission):
     return images
 
 
+def check_entry_orders(rehearsal, views, consume):
+    """Bind each executed permutation to one view read and the actual entry prefix."""
+    seen = set()
+    plans = rehearsal.get('fact_plans', [])
+    if not isinstance(plans, list):
+        raise ValueError('Invalid fact plans')
+    for report in plans:
+        if not isinstance(report, dict):
+            raise ValueError('Invalid fact plan')
+        if 'entry_plan' not in report:
+            continue
+        plan = report['entry_plan']
+        number = report.get('view')
+        if (type(number) is not int or not 1 <= number <= len(views) or number in seen
+                or not isinstance(plan, dict) or not exact_count(plan.get('view'), number)):
+            raise ValueError('Unbound entry plan')
+        view = views[number - 1]
+        schema = view.get('schema_sha256')
+        if (not isinstance(schema, str) or not SHA.fullmatch(schema)
+                or plan.get('schema_sha256') != schema or report.get('schema_sha256') != schema
+                or plan.get('image_base64_sha256') != consume(view)):
+            raise ValueError('Entry plan does not match the saved view')
+        offered, order = plan.get('offered'), plan.get('order')
+        if (not isinstance(offered, list) or not 2 <= len(offered) <= len(view.get('fields', []))
+                or len({summary_key(key) for key in offered}) != len(offered)
+                or not isinstance(order, list) or any(type(i) is not int for i in order)
+                or sorted(order) != list(range(1, len(offered) + 1)) or 'review_reason' in plan):
+            raise ValueError('Invalid or deferred entry order')
+        for key in offered:
+            matches = [row for row in view['fields'] if isinstance(row, dict)
+                       and row.get('label_truncated') is False and isinstance(row.get('control'), dict)
+                       and row['control'].get('sections') == key['sections']
+                       and isinstance(row.get('label'), str)
+                       and (row['label'] == key['label'] or row['label'].endswith(' — ' + key['label']))]
+            if len(matches) != 1:
+                raise ValueError('Entry order names an ambiguous or missing field')
+        entered = [row for row in rehearsal['fields'] if row.get('view') == number]
+        if (not entered or [row.get('summary_key') for row in entered] != [offered[i-1] for i in order[:len(entered)]]
+                or (len(entered) < len(order) and entered[-1].get('caused_reinspection') is not True
+                    and entered[-1].get('status') == 'visually_matched')):
+            raise ValueError('Observed entries differ from the planned order')
+        seen.add(number)
+    return len(seen)
+
+
+def check_neighbor_readback(field, transcription, check):
+    """Reconstruct the only ambiguous overview that admits an independent literal read."""
+    initial = transcription['initial_review']
+    rows = initial.get('observations')
+    label = field.get('label')
+    comparisons = initial.get('comparisons')
+    if ('same_value_neighbor' not in check and not (
+            isinstance(comparisons, list) and any(isinstance(c, dict) and c.get('status') == 'unobserved'
+                                                   for c in comparisons)
+            and isinstance(rows, list) and any(isinstance(r, dict) and r.get('label') == label for r in rows))):
+        return
+    key = field.get('summary_key')
+    value = field.get('native_value')
+    sections = key.get('sections') if isinstance(key, dict) else None
+    if (not isinstance(sections, list) or not sections or not all(isinstance(s, str) and s.strip() for s in sections)
+            or not isinstance(key.get('label'), str) or not key['label'].strip()
+            or label != ' — '.join([*sections, key['label']]) or not isinstance(value, str) or not value.strip()):
+        raise ValueError('Missing native neighbor identity')
+    full = dict(label=label, visible_value=value)
+    bare = dict(label=key['label'], visible_value=value)
+    if (check.get('same_value_neighbor') is not True or check.get('scope') != 'same_native_field_detail'
+            or check.get('native_associated_detail_required') is not True or check.get('value_mode') != 'literal_readback'
+            or initial.get('observation_limit_reached') is not False
+            or comparisons != [dict(label=label, expected=value, status='unobserved')]
+            or rows not in ([full, bare], [bare, full])
+            or transcription.get('literal_observations') != dict(observations=[dict(bare, sections=sections)])
+            or transcription.get('observations') != [full]
+            or transcription.get('comparisons') != [dict(label=label, expected=value, status='matches_transcription')]):
+        raise ValueError('Invalid scoped neighbor readback')
+
+
+def check_entry_targets(rehearsal, consume, root):
+    """Charge each matched entry for its independent pre-entry visual evidence."""
+    gate = rehearsal.get('visual_gate')
+    if (not isinstance(gate, dict) or gate.get('required') is not True or gate.get('available') is not True
+            or not isinstance(gate.get('targets'), list)):
+        raise ValueError('Missing Strata pre-entry gate')
+    verified = {}
+    enlarged = 0
+    for target in gate['targets']:
+        if not isinstance(target, dict):
+            raise ValueError('Invalid Strata target')
+        phase = target.get('phase')
+        proof = target.get('transcription')
+        focused = proof.get('focused_control_read') if isinstance(proof, dict) else None
+        zoom = isinstance(focused, dict) and focused.get('view') == 'separated_pixels_2x'
+        if zoom:
+            image = target.get('focused_image')
+            data = retained_image(image, root) if isinstance(image, dict) else None
+            if (phase != 'before_entry' or target.get('kind') != 'text' or not data
+                    or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR' or len(data) < 24):
+                raise ValueError('Missing enlarged Strata text detail')
+            width, height = int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
+            if not width or not height or width % 64 or height % 64 or width * height > 1024 * 32**2:
+                raise ValueError('Invalid enlarged Strata pixel grid')
+            enlarged += 1
+        if target.get('status') != 'visually_matched':
+            if zoom:
+                consume(target)
+                consume_recheck(target, proof, consume, root, 'target')
+            continue
+        if phase != 'before_entry':
+            if isinstance(proof, dict) and proof.get('scope') == 'native_section_control':
+                consume(dict(image=target.get('detail_image'), sha256=target.get('detail_sha256')))
+            else:
+                consume(target)
+                if isinstance(proof, dict):
+                    consume_recheck(target, proof, consume, root, 'target')
+            continue
+        view, label, kind = target.get('view'), target.get('label'), target.get('kind')
+        if (type(view) is not int or view < 1 or not isinstance(label, str) or not label.strip()
+                or not isinstance(proof, dict) or (view, label) in verified
+                or kind not in ('text', 'file', 'radio', 'select')):
+            raise ValueError('Invalid or ambiguous Strata pre-entry target')
+        comparison = dict(label=label, expected=kind, status='matches_transcription')
+        if 'native_file_group_review' in proof:
+            group = proof['native_file_group_review']
+            if (kind != 'file' or not isinstance(group, dict) or not isinstance(group.get('label'), str)
+                    or not group['label'].strip() or not label.startswith(group['label'] + ' — ')
+                    or proof.get('comparisons') != [dict(comparison, status='unobserved')]
+                    or group.get('comparisons') != [dict(comparison, label=group['label'])]):
+                raise ValueError('Invalid Strata file target group')
+        elif proof.get('comparisons') != [comparison]:
+            raise ValueError('Unverified Strata pre-entry target')
+        consume(target)
+        consume_recheck(target, proof, consume, root, 'target')
+        verified[view, label] = kind
+    for field in rehearsal['fields']:
+        if field.get('status') == 'visually_matched':
+            kind = field.get('kind')
+            expected = 'text' if kind in ('number', 'month') else kind
+            if (type(field.get('view')) is not int or not isinstance(field.get('label'), str)
+                    or not expected or verified.pop((field['view'], field['label']), None) != expected):
+                raise ValueError('Missing Strata pre-entry target')
+    return enlarged
+
+
+def consume_recheck(row, proof, consume, root, phase):
+    """A second visual observation must spend a separate generation."""
+    if 'coverage_recheck' not in proof:
+        if 'focused_image' in row or 'initial_review' in proof:
+            raise ValueError('Missing Strata generation recheck evidence')
+        return
+    check = proof['coverage_recheck']
+    if (not isinstance(check, dict) or not exact_count(check.get('attempts'), 2)
+            or check.get('status') != 'complete' or check.get('overlap_conflict') is not False
+            or not isinstance(proof.get('initial_review'), dict)):
+        raise ValueError(f'Incomplete Strata {phase} recheck')
+    if phase == 'field':
+        check_neighbor_readback(row, proof, check)
+    if check.get('scope') == f'same_native_{phase}_detail':
+        detail = dict(image=row.get('detail_image'), sha256=row.get('detail_sha256'))
+        if 'focused_image' in row and not image_bound(detail, root):
+            raise ValueError('Missing source of focused Strata screenshot')
+        consume(row.get('focused_image', detail))
+    elif check.get('scope') == 'same_immutable_image' and 'focused_image' not in row:
+        consume(row)
+    else:
+        raise ValueError(f'Invalid Strata {phase} recheck scope')
+
+
 def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
     """Bind credited field and final reads to retained images, including repeated identical captures."""
     assets = strata_assets()
@@ -728,7 +894,10 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
         if not images.get(pair):
             raise ValueError('Missing Strata generation for retained screenshot')
         images[pair] -= 1
+        return pair[1]
 
+    ordered_views = check_entry_orders(rehearsal, views, consume)
+    enlarged = check_entry_targets(rehearsal, consume, root)
     for field in rehearsal['fields']:
         if field.get('status') != 'visually_matched':
             continue
@@ -743,23 +912,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
             transcription = field.get('transcription', {})
             if not isinstance(transcription, dict):
                 raise ValueError('Invalid Strata field transcription')
-            if 'coverage_recheck' in transcription:
-                check = transcription['coverage_recheck']
-                if (not isinstance(check, dict) or not exact_count(check.get('attempts'), 2)
-                        or check.get('status') != 'complete' or check.get('overlap_conflict') is not False
-                        or not isinstance(transcription.get('initial_review'), dict)):
-                    raise ValueError('Incomplete Strata field recheck')
-                if check.get('scope') == 'same_native_field_detail':
-                    detail = dict(image=field.get('detail_image'), sha256=field.get('detail_sha256'))
-                    if 'focused_image' in field and not image_bound(detail, root):
-                        raise ValueError('Missing source of focused Strata screenshot')
-                    consume(field.get('focused_image', detail))
-                elif check.get('scope') == 'same_immutable_image' and 'focused_image' not in field:
-                    consume(field)
-                else:
-                    raise ValueError('Invalid Strata field recheck scope')
-            elif 'focused_image' in field or 'initial_review' in transcription:
-                raise ValueError('Missing Strata generation recheck evidence')
+            consume_recheck(field, transcription, consume, root, 'field')
     for view in views:
         if view.get('final_review') is True:
             consume(view)
@@ -778,6 +931,8 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 projector_digest=expected['vision_sha256'], runtime_profile_digest=profile,
                 reasoning_effort='xhigh', verified_completions=admission['verified_completions'],
                 recovered_reads=len(admission.get('recoveries', [])),
+                model_ordered_views=ordered_views,
+                enlarged_text_details=enlarged,
                 discarded_tokens=sum(item['tokens'] for item in admission.get('recoveries', [])),
                 development_only=True)
 

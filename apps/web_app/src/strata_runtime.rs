@@ -499,10 +499,11 @@ pub(crate) fn vision<T>(
 /// Leave the worker's eight GiB reserve and one GiB for startup variance.
 /// The worker checks physical and commit headroom again before loading weights.
 /// An idle session can still close without needing inference capacity.
-fn rehearsal_budget_gib(available: u64) -> u64 {
-    if available >= 25 * GIB {
+fn rehearsal_budget_gib(available: u64, job_cap: u64) -> u64 {
+    let room = available.saturating_sub(8 * GIB).min(job_cap);
+    if room >= 17 * GIB {
         16
-    } else if available >= 21 * GIB {
+    } else if room >= 13 * GIB {
         12
     } else {
         10
@@ -510,8 +511,24 @@ fn rehearsal_budget_gib(available: u64) -> u64 {
 }
 
 fn worker_budget_gib(task: &str) -> Result<u64, String> {
+    // The qualification job includes the browser and the build wrapper.
+    // Keep their allowance separate from the nested inference job and
+    // sample actual host headroom at worker launch, just as the app does.
     #[cfg(test)]
-    if matches!(task, "mapping" | "vision" | "history" | "rehearsal") {
+    let job_cap = if task == "rehearsal" {
+        std::env::var_os("WAYPOINT_REHEARSAL_JOB_BYTES")
+            .map(|cap| {
+                cap.to_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .filter(|&bytes| bytes >= 11 * GIB)
+                    .ok_or("Insufficient rehearsal Job capacity")
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    #[cfg(test)]
+    if job_cap.is_none() && matches!(task, "mapping" | "vision" | "history" | "rehearsal") {
         match std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() {
             Ok("10") => return Ok(10),
             Ok("12") => return Ok(12),
@@ -522,9 +539,13 @@ fn worker_budget_gib(task: &str) -> Result<u64, String> {
     if task != "rehearsal" {
         return Ok(16);
     }
+    #[cfg(test)]
+    let job_cap = job_cap.unwrap_or(u64::MAX);
+    #[cfg(not(test))]
+    let job_cap = u64::MAX;
     let mut system = sysinfo::System::new().map_err(|_| "Cannot sample rehearsal memory")?;
     system.refresh_memory();
-    Ok(rehearsal_budget_gib(system.available_memory()))
+    Ok(rehearsal_budget_gib(system.available_memory(), job_cap))
 }
 
 fn run_session<T>(
@@ -848,8 +869,12 @@ mod tests {
             (25 * GIB, 16),
             (u64::MAX, 16),
         ] {
-            assert_eq!(rehearsal_budget_gib(free), expected);
+            assert_eq!(rehearsal_budget_gib(free, u64::MAX), expected);
         }
+        for (cap, expected) in [(11, 10), (12, 10), (13, 12), (16, 12), (17, 16)] {
+            assert_eq!(rehearsal_budget_gib(36 * GIB, cap * GIB), expected);
+        }
+        assert_eq!(rehearsal_budget_gib(20 * GIB, 17 * GIB), 10);
         assert_eq!(worker_budget_gib("search").unwrap(), 16);
         assert_eq!(worker_budget_gib("fit").unwrap(), 16);
     }

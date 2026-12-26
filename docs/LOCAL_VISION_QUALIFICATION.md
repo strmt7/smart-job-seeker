@@ -166,6 +166,58 @@ in the native receipt. Compare recovered reads and discarded tokens
 separately. A completed retry is never a first-read success. Never grade an
 unfinished answer as an observation.
 
+## Model-selected order in a saved form
+
+The experimental planner receives the captured view and a numbered list
+of independently eligible questions. It can order them or request review.
+It cannot change the answers, control identities, permissions or delivery
+state. The browser resolves an open dropdown first. A changed form ends
+the current plan. A new view starts a new decision.
+
+Use the configured Strata shell and the existing verified browser bundle.
+Stage one development panel and reuse it for both conditions.
+
+```powershell
+$root = py -3.13 -B tools/freeze_form_development_panel.py --browser-bundle $browser
+$case = 'confirmed-email'
+$common = @('--strata', '--fixture', "$root/$case/model-fixture.private.json",
+    '--corpus', "$root/corpus.private.json", '--case-id', $case,
+    '--candidate-snapshot', "$root/$case/candidate.private.json")
+py -3.13 -B tools/qualify_private_rehearsal.py @common
+py -3.13 -B tools/qualify_private_rehearsal.py @common --model-entry-order
+```
+
+Only contact-only cases with a nonempty profile get the additional
+`model-fixture.private.json`. The usual preparation fixture is unchanged.
+Select cases with at least two eligible fields on one view. The runner
+rejects an ordering experiment that exercised no ordering decision. Review
+`fact_plans[].entry_plan` alongside the native observations, including
+conditional reinspections. Report whether the proposed order actually
+differed from the original field order. An identical sequence can verify
+the protocol but cannot demonstrate an improvement.
+
+Use the default job sizing for ordinary trials. An explicit
+`--job-memory-gib` caps the entire tree. The browser and wrapper need
+at least 1 GiB beyond the nested worker budget. The launcher clears stale
+form budget overrides. Inspect `job_budget_bytes` and `worker_budget_gib`
+separately. Whole-host available memory can change for unrelated reasons.
+Automatic Strata trials select a total Job limit of 11, 13 or 17 GiB after
+the host reserve. The supervisor checks again before launching. The worker
+may select a smaller tier when memory availability changes.
+
+## Text detail scale comparison
+
+Run the same frozen Strata case twice, changing only `--strata-detail-zoom`.
+Keep the seed, corpus, manifest, candidate and runtime identical. The test
+switch doubles each sample of the entire separated pre-entry text detail
+when the aligned result fits 1,024 image tokens. The original overview,
+source detail and bound regions remain available. Look for
+`focused_control_read.view = separated_pixels_2x` in the private result.
+The launcher rejects an unused switch. Compare the actual field, section
+and terminal outcome, including any earlier stop. This experiment and
+model-selected ordering are independent. See the [paired results and next
+cases](g1/FORM_REHEARSAL_2026-12-26.md).
+
 ## Saved handoffs across frames
 
 Run `py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --saved-handoff`
