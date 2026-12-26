@@ -222,7 +222,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 - After large work, compare free space with the starting value. Use
   `python tools/audit_target_storage.py --run NAME` for one output directory
   under `target`. Omit `--run NAME` for the whole tree. Use `--all-sizes` for
-  migration accounting. Report the active physical path, any remaining rollback
+  migration accounting. If a previous checkout remains beside a junction, use
+  `--rollback ABSOLUTE_PATH --all-sizes` to measure it separately. Never
+  add a junction's destination to the original drive's usage. Report the
+  active physical path, any remaining rollback
   tree and the measured change in free space separately. Distinguish
   logical file sizes from physical allocation, including compression and hard
   links. Explain significant retained space and fix recurring growth at its source.

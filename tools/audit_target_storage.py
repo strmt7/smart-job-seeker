@@ -1,4 +1,4 @@
-"""Read-only inventory of build and qualification outputs. Never follows links."""
+"""Read-only inventory of build outputs or a previous checkout. Skip linked entries."""
 
 import argparse
 import ctypes
@@ -10,15 +10,47 @@ import stat
 
 
 def allocation_reader():
-    """Return allocated bytes for an ordinary file, including NTFS compression."""
+    """Measure data allocation, excluding directory entries, metadata and named streams."""
     if os.name != "nt":
         return lambda path, info: info.st_blocks * 512
+    from ctypes import wintypes as win
+
+    class StandardInfo(ctypes.Structure):
+        _fields_ = [("allocation", ctypes.c_int64), ("length", ctypes.c_int64),
+                    ("links", win.DWORD), ("deleting", win.BOOLEAN), ("directory", win.BOOLEAN)]
+
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_file = kernel.CreateFileW
+    open_file.argtypes = [win.LPCWSTR, win.DWORD, win.DWORD, win.LPVOID, win.DWORD, win.DWORD, win.HANDLE]
+    open_file.restype = win.HANDLE
+    standard = kernel.GetFileInformationByHandleEx
+    standard.argtypes = [win.HANDLE, ctypes.c_int, ctypes.POINTER(StandardInfo), win.DWORD]
+    standard.restype = win.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = [win.HANDLE]
+    close.restype = win.BOOL
     query = kernel.GetCompressedFileSizeW
     query.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)]
     query.restype = ctypes.c_uint32
 
     def allocated(path, info):
+        # GetCompressedFileSizeW returns length for ordinary files, missing
+        # cluster rounding and NTFS files resident in their MFT record.
+        if not info.st_file_attributes & (stat.FILE_ATTRIBUTE_COMPRESSED | stat.FILE_ATTRIBUTE_SPARSE_FILE):
+            # Metadata only, share read/write/delete, OPEN_EXISTING, OPEN_REPARSE_POINT.
+            handle = open_file(path, 0, 7, None, 3, 0x00200000, None)
+            if handle == win.HANDLE(-1).value:
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                data = StandardInfo()
+                if not standard(handle, 1, ctypes.byref(data), ctypes.sizeof(data)):  # FileStandardInfo
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if (data.directory or data.deleting or data.length != info.st_size
+                        or data.links != info.st_nlink or data.allocation < 0):
+                    raise OSError("Unstable file during allocation check")
+                return data.allocation
+            finally:
+                close(handle)
         high = ctypes.c_uint32()
         ctypes.set_last_error(0)
         low = query(path, ctypes.byref(high))
@@ -118,16 +150,31 @@ def inventory(root, minimum=1024**2):
     return counts
 
 
+def rollback_directory(path, checkout):
+    """Bind the old directory to a sibling junction pointing at this physical checkout."""
+    path = Path(path)
+    if not path.is_absolute() or path.name != checkout.name + ".nvme-transfer":
+        raise ValueError("Expected an absolute path to this checkout's .nvme-transfer folder")
+    alias = path.with_name(checkout.name)
+    if not linked(alias.lstat()) or not alias.samefile(checkout) or linked(path.lstat()):
+        raise ValueError("Rollback must be an ordinary folder beside the linked active checkout")
+    return path
+
+
 def main(argv=None):
-    """Audit the project target tree or one immediate output directory."""
+    """Audit target, one run, or an explicitly identified pre-migration checkout."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", help="Inspect only this directory name under target")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--run", help="Inspect only this directory name under target")
+    scope.add_argument("--rollback", help="Absolute path of the original .nvme-transfer folder")
     parser.add_argument("--all-sizes", action="store_true",
                         help="Measure allocation and hard links even below 1 MiB (slower)")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1] / "target"
     try:
-        if args.run is not None:
+        if args.rollback is not None:
+            root = rollback_directory(args.rollback, root.parent)
+        elif args.run is not None:
             if (not args.run or args.run.rstrip(". ") != args.run
                     or any(c in args.run for c in "/\\:") or Path(args.run).name != args.run):
                 parser.error("--run requires a single directory name")
@@ -135,6 +182,8 @@ def main(argv=None):
                 parser.error("Expected an ordinary target directory")
             root /= args.run
         report = inventory(root, minimum=0) if args.all_sizes else inventory(root)
+        report["scope"] = "rollback" if args.rollback else "run" if args.run else "target"
+        report["allocation_method"] = "windows-standard-and-compressed" if os.name == "nt" else "blocks"
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

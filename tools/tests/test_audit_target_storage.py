@@ -11,6 +11,41 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.p
 
 
 class StorageTests(unittest.TestCase):
+    def test_rollback_requires_the_matching_active_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            checkout = root / "bulk" / "repo"
+            checkout.mkdir(parents=True)
+            backup = root / "repo.nvme-transfer"
+            backup.mkdir()
+            for wrong in (backup, root / "other", Path("repo.nvme-transfer")):
+                with self.assertRaises((ValueError, OSError)):
+                    storage.rollback_directory(wrong, checkout)
+            alias = root / "repo"
+            alias.mkdir()
+            with self.assertRaises(ValueError):
+                storage.rollback_directory(backup, checkout)
+            with patch.object(storage, "linked", side_effect=[True]), self.assertRaises(ValueError):
+                storage.rollback_directory(backup, checkout)
+            with patch.object(storage, "linked", side_effect=[True, False]), patch.object(
+                Path, "samefile", return_value=True
+            ):
+                self.assertEqual(storage.rollback_directory(backup, checkout), backup)
+            with patch.object(storage, "linked", side_effect=[True, True]), patch.object(
+                Path, "samefile", return_value=True
+            ), self.assertRaises(ValueError):
+                storage.rollback_directory(backup, checkout)
+
+    @unittest.skipUnless(os.name == "nt", "Windows allocation semantics")
+    def test_windows_counts_cluster_allocation_for_ordinary_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sample = Path(folder) / "ordinary"
+            sample.write_bytes(os.urandom(65537))
+            info = sample.stat()
+            size = storage.allocation_reader()(str(sample), info)
+            self.assertGreaterEqual(size, info.st_size)
+            self.assertEqual(storage.inventory(folder, 0)["large_allocated_bytes"], size)
+
     def test_usage_never_starts_an_inventory(self):
         with patch.object(storage, "inventory") as scan, patch("sys.stdout"), patch("sys.stderr"):
             for args, code in [(["--help"], 0), (["--unknown"], 2), (["--run"], 2)] + [
