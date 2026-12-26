@@ -30,6 +30,10 @@ No model request authorizes an external action.
 
 ## Runtime decision
 
+See the [installed Strata measurements](STRATA_INSTALLED_2026-12-26.md)
+for the separate Desktop and Control runs on HIP 0.1.94. Those results
+do not establish workspace compatibility.
+
 The verified Windows HIP Lite 0.1.83 profile keeps the selected Unbound
 Compact weights, mapped PLE, INT8 KV cache, 65,536 tokens, `xhigh` and
 the CPU vision projector. Exact inventory checks precede engine startup.

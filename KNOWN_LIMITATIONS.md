@@ -1,5 +1,11 @@
 # Known limitations register (T050)
 
+The [installed Strata comparison](docs/g1/STRATA_INSTALLED_2026-12-26.md)
+found two errors in eight synthetic checks with the saved Qwen profile.
+It misspelled an employer and inferred a denial from missing evidence.
+Muse passed the eight checks with DFlash. Neither result establishes
+accuracy across complete applications.
+
 The [Strata workspace profile](docs/RUNTIME_SETUP.md#strata-workspace-profile)
 is an explicit development selection. The new mixed document and answer
 routes need independent GPU qualification before a default change. The

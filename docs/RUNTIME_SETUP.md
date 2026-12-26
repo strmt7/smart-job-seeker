@@ -98,6 +98,15 @@ needs the verified HIP engine, tokenizer environment, pack and vision
 file described below. Strata Desktop is optional. The application starts
 its own private worker and does not connect to a desktop model server.
 
+Desktop lists available models, installed models and running instances
+separately. A catalog entry can appear before any weights are present.
+Check **Manage models** for installation status. A command-line benchmark
+or private workspace session does not populate Desktop's running list.
+Leave the model unloaded in Desktop during those runs to avoid a second
+allocation. The [installed model comparison](g1/STRATA_INSTALLED_2026-12-26.md)
+identifies the versions and settings tested. The 0.1.94 main executable
+cannot replace the older Lite binary in the commands below.
+
 Use the four paths in a fresh shell. The engine is the directory containing
 `engine-component.json`. The vision directory contains the projector itself.
 You can use the pack directory for both if the projector is already there.
