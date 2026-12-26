@@ -26,7 +26,7 @@ use crate::frame_identity::FrameCensusLease;
 #[cfg(windows)]
 use crate::frame_identity::{InlineRecordedAddress, InlineRecordedScope};
 #[cfg(windows)]
-pub(super) use composite_navigation::CompositeNavigation;
+use composite_navigation::CompositeNavigation;
 use std::{
     borrow::Cow,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -220,24 +220,46 @@ pub(super) struct MixedFrame {
 }
 
 #[cfg(windows)]
-pub(super) struct MixedNavigation<'a> {
-    parent: RecordedParent<'a>,
-    child: &'a LiveForm,
+pub(super) struct RecordedNavigation<'a> {
+    pub(super) button: u64,
+    document: &'a RecordedDocument,
+    inline: Option<&'a InlineRecordedScope>,
+    parent: Option<RecordedParent<'a>>,
+    composite: Option<CompositeNavigation<'a>>,
+    form: &'a LiveForm,
     entries: &'a [&'a RecordedFieldCapture],
     controls: &'a PageControls,
 }
 
 #[cfg(windows)]
-impl MixedNavigation<'_> {
-    pub(super) fn recheck(&self, driver: &mut CdpDriver) -> Result<(), DriverError> {
-        driver.verify_parent_for_navigation(self.parent)?;
-        if driver.inspect_current()? != *self.child
-            || driver.recorded_section_controls(None)? != *self.controls
-        {
+impl RecordedNavigation<'_> {
+    /// Hover can change an answer without changing the button or form schema.
+    /// Recheck the reviewed scope and native answers before pressing the button.
+    pub(super) fn recheck(
+        &self,
+        driver: &mut CdpDriver,
+        selector: &str,
+    ) -> Result<(), DriverError> {
+        if driver.recorded_document()? != *self.document {
             return Err(review());
         }
-        for capture in self.entries {
-            driver.verify_recorded_field(capture)?;
+        if let Some(composite) = &self.composite {
+            composite.recheck(driver)?;
+        } else {
+            if let Some(parent) = self.parent {
+                driver.verify_parent_for_navigation(parent)?;
+            }
+            if driver.inspect_current()? != *self.form
+                || driver.recorded_section_controls(self.inline)? != *self.controls
+            {
+                return Err(review());
+            }
+            for capture in self.entries {
+                driver.verify_recorded_field(capture)?;
+            }
+        }
+        if driver.recorded_field_backend(selector)? != self.button {
+            return Err(review());
         }
         Ok(())
     }
@@ -1312,6 +1334,10 @@ impl CdpDriver {
         if !budget_available {
             return Ok(Stopped(LimitReached));
         }
+        let button = match backend {
+            Some(id) => id,
+            None => self.recorded_field_backend(&target.selector)?,
+        };
         let composite_guard = if let Some(scope) = composite.as_ref().or(embedded_fields.as_ref()) {
             let Some(guard) = CompositeNavigation::bind(
                 &self.document()?,
@@ -1319,7 +1345,7 @@ impl CdpDriver {
                 &controls,
                 before,
                 verified_fields,
-                backend.ok_or_else(review)?,
+                button,
                 embedded_fields.is_some(),
             ) else {
                 return Ok(Stopped(NavigationNeedsReview));
@@ -1387,12 +1413,16 @@ impl CdpDriver {
         if let Some(reason) = replay_stop(self)? {
             return Ok(Stopped(reason));
         }
-        let mixed = parent.map(|parent| MixedNavigation {
+        let navigation = RecordedNavigation {
+            button,
+            document: &document,
+            inline: inline.as_ref(),
             parent,
-            child: before,
+            composite: composite_guard,
+            form: before,
             entries: verified_fields,
             controls: &controls,
-        });
+        };
         let node = self.node_id(&target.selector)?.ok_or_else(review)?;
         if self
             .click_node_guarded(
@@ -1401,8 +1431,7 @@ impl CdpDriver {
                 ClickGuard::RecordedSection {
                     label: &target.label,
                     non_read_before: network_before,
-                    composite: composite_guard.as_ref(),
-                    mixed: mixed.as_ref(),
+                    navigation: &navigation,
                 },
             )
             .is_err()

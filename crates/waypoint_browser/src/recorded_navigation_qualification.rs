@@ -3660,6 +3660,7 @@ enum Case {
     Review,
     UnexpectedEditableStep,
     ReplaceOnHover,
+    ChangeAnswerOnHover,
     BlockScriptWrite,
 }
 
@@ -3672,6 +3673,7 @@ fn planned_navigation_binds_intent_and_native_control_before_acting() {
         ("review", Case::Review),
         ("unexpected", Case::UnexpectedEditableStep),
         ("replacement", Case::ReplaceOnHover),
+        ("changed-answer", Case::ChangeAnswerOnHover),
         ("write", Case::BlockScriptWrite),
     ] {
         let url = format!("https://fixture.invalid/navigation-{name}");
@@ -3692,6 +3694,7 @@ fn planned_navigation_binds_intent_and_native_control_before_acting() {
             Case::Review => "preview.onclick=()=>{window.reviewEvents++; const value=document.querySelector('#first').value; document.body.innerHTML='<h1>Review your application</h1><dl><dt>First name</dt><dd id=summary></dd></dl>'; document.querySelector('#summary').textContent=value;};",
             Case::UnexpectedEditableStep => "preview.onclick=()=>{window.reviewEvents++; document.querySelector('form').innerHTML='<label for=extra>Portfolio URL</label><input id=extra required>';};",
             Case::ReplaceOnHover => "preview.addEventListener('pointerenter',()=>{window.replacements++; const replacement=preview.cloneNode(true); replacement.onclick=()=>window.reviewEvents++; preview.replaceWith(replacement);},{once:true});",
+            Case::ChangeAnswerOnHover => "preview.onpointerenter=()=>{document.querySelector('#first').value='Morgan';}; preview.onpointerdown=preview.onclick=()=>window.reviewEvents++;",
             Case::BlockScriptWrite => "preview.onclick=()=>{window.reviewEvents++; fetch('/only-fictional',{method:'POST',body:'fictional-preview-marker'}).catch(()=>{});};",
         });
         html.push_str("</script>");
@@ -3803,6 +3806,16 @@ fn planned_navigation_binds_intent_and_native_control_before_acting() {
                     "stale_button_refused"
                 }
                 (
+                    Case::ChangeAnswerOnHover,
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::UnsupportedControl),
+                ) => {
+                    assert_eq!(events, json!([0, 0]));
+                    assert_eq!(driver.text_value_snapshot("#first")?.value, "Morgan");
+                    assert_eq!(driver.inspect_current()?, before);
+                    assert!(driver.verify_recorded_field(&entry).is_err());
+                    "stale_answer_refused"
+                }
+                (
                     Case::BlockScriptWrite,
                     RecordedSectionOutcome::Stopped(RecordedSectionStop::ReplayGap),
                 ) => {
@@ -3837,7 +3850,7 @@ fn planned_navigation_binds_intent_and_native_control_before_acting() {
         &serde_json::to_vec_pretty(&receipts).unwrap(),
     )
     .unwrap();
-    assert_eq!(receipts.len(), 4, "{receipts:?}");
+    assert_eq!(receipts.len(), 5, "{receipts:?}");
     assert!(
         receipts
             .iter()
