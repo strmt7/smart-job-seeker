@@ -69,7 +69,10 @@ Revision 7 corpus SHA-256
 `0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399`.
 The original source archive manifest SHA-256 is
 `414a196cfcbf7c8dd454f41421009aa89903bb8513f627fecd333f800b9822df`.
-Candidate snapshot SHA-256
+Original frozen candidate SHA-256
+`a4121580dfc37787efda05bd28a84aeb25b4bacc5cc17deca4596b6dcf60c10f`.
+The direct rehearsal bound those contacts to the fictional job before
+inference. The resulting staged snapshot SHA-256 is
 `3d2e39d3acf0f7b17895a65974b80cd35435b0105e902f0a5af24a4753c78e4f`.
 The default controller ran first, reversing the earlier comparison.
 Both used the same build inputs and source fixture, Qwen4-35B-A3B-Unbound-Compact
@@ -100,9 +103,44 @@ remain failures. Focused checks passed 99 Python tests, 17 Rust tests
 with six opt-in tests skipped, workspace formatting and strict web-app
 Clippy. The full workspace and held-out qualification remain open.
 
+## Native choice identity follow-up
+
+[HTML option labels and values](https://github.com/mdn/content/blob/main/files/en-us/web/html/reference/elements/option/index.md)
+can differ. The [selected index](https://github.com/mdn/content/blob/main/files/en-us/web/api/htmlselectelement/selectedindex/index.md)
+identifies an option's current position. [Playwright issue 27146](https://github.com/microsoft/playwright/issues/27146)
+discusses testing the label separately from the value. A
+[Vue report](https://github.com/vuejs/core/issues/5339) concerns selection
+in server-rendered markup. These distinctions matter when a page redraws
+while the model is reading it.
+
+The browser now reads the intended native label, position and value before
+visual review. The same browser call that would change the control checks
+this tuple against the current choice and requires a blank current answer.
+After entry the retained selection must agree with the original tuple.
+This proves consistency across the review interval. It cannot determine
+whether a site assigned a misleading code before observation.
+
+The isolated Greek test changed the code, changed the label, duplicated
+the label, duplicated the value, removed the target, disabled it, moved it
+or selected another answer. All eight stale operations caused zero input
+or change events. A fresh choice generated one of each and a later code
+change invalidated it. Remount and dependent-city progression also passed.
+All three tests used an AppContainer without network capabilities. They
+exercise the browser independently of Qwen. The normal browser library
+suite passed 178 tests with 87 opt-in cases excluded.
+
+The revised browser then completed the same direct Qwen development case
+with model ordering enabled. Independent replay grading verified all three
+answers, both planned entries and the declared final review. The planner
+kept the original order. There were 19 verified generations, zero recorded
+replay actions during entry and 20.01 GiB minimum available host RAM.
+The model session closed. Native result SHA-256
+`037bc4b5d5fdc606aac9c7d3c660b349e8dbb9ea3db652cf7dcc2939fc1f8db1`.
+This one repeat does not establish a general completion rate.
+
 ## Next implementation order
 
-1. **Separate choice identity from display text.** Freeze cases with equal
+1. **Extend native coverage to complete journeys.** Freeze cases with equal
    captions and different underlying codes, reordered options and a vanished
    choice. Include an automatically selected replacement. Start with
    `recorded_required_choice_progress` and the current native readback.

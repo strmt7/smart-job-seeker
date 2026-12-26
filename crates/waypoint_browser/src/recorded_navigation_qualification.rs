@@ -274,6 +274,93 @@ fn archived_choices_wait_when_previous_options_remain_selectable() {
 }
 
 #[test]
+#[ignore = "explicit isolated engine with changing fictional option codes"]
+fn reviewed_select_rejects_stale_codes_before_dispatch_and_after_readback() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/choice-codes";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <form><label for="region">Περιφέρεια</label>
+        <select id="region" required><option disabled selected value="">Επιλογή</option>
+        <option value="A">Αττική</option><option value="B">Κρήτη</option></select></form>
+        <script>
+        const menu = document.getElementById('region');
+        const original = menu.innerHTML;
+        let writes = 0;
+        menu.addEventListener('input', () => writes++);
+        menu.addEventListener('change', () => writes++);
+        </script>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("choice-codes"),
+        url,
+        html,
+        None,
+        None,
+    );
+    let form = driver.open(url).unwrap();
+    let evaluate = |driver: &mut CdpDriver, expression: &str| {
+        let result = driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression":expression, "returnByValue":true}),
+            )
+            .unwrap();
+        assert!(result.get("exceptionDetails").is_none(), "{result}");
+        result["result"]["value"].clone()
+    };
+    let selector = "#region";
+    let label = "Κρήτη";
+    let reviewed = driver
+        .select_option(selector, label, SingleChoice::Preview)
+        .unwrap()
+        .unwrap();
+    assert_eq!((reviewed.index, reviewed.value.as_str()), (2, "B"));
+    for (mutation, retained) in [
+        ("menu.options[2].value = 'C'", ""),
+        ("menu.options[2].text = 'Άλλη'", ""),
+        ("menu.options[1].text = 'Κρήτη'", ""),
+        ("menu.options[1].value = 'B'", ""),
+        ("menu.options[2].remove()", ""),
+        ("menu.options[2].disabled = true", ""),
+        ("menu.insertBefore(menu.options[2], menu.options[1])", ""),
+        ("menu.value = 'A'", "A"),
+    ] {
+        evaluate(
+            &mut driver,
+            &format!("menu.innerHTML = original; {mutation}; true"),
+        );
+        assert!(
+            driver
+                .select_option(selector, label, SingleChoice::Apply(Some(&reviewed)))
+                .is_err(),
+            "accepted stale choice after {mutation}"
+        );
+        assert_eq!(
+            evaluate(&mut driver, "[writes,menu.value]"),
+            json!([0, retained])
+        );
+    }
+    evaluate(&mut driver, "menu.innerHTML = original");
+    let entered = driver
+        .rehearse_recorded_field_progressive(&form, selector, label, &[], |_| Ok(()))
+        .unwrap();
+    assert_eq!(entered.selected_option(), Some(&reviewed));
+    driver.verify_recorded_field(&entered).unwrap();
+    assert_eq!(
+        evaluate(&mut driver, "[writes,menu.value]"),
+        json!([2, "B"])
+    );
+    evaluate(&mut driver, "menu.options[2].value = 'C'");
+    assert!(driver.verify_recorded_field(&entered).is_err());
+    let replay = driver.rehearsal_replay_report().unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
 #[ignore = "explicit isolated headless engine with a fictional remounted catalog"]
 fn archived_choices_replan_after_an_empty_required_dropdown_is_remounted() {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();

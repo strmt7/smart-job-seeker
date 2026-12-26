@@ -56,7 +56,7 @@ def main():
     path=folder/'configuration.private.json';path.write_text(json.dumps(config),encoding='utf-8')
     sources=['Cargo.lock','crates/waypoint_applications/src/driver.rs','crates/waypoint_browser/src/captured_frame.rs','crates/waypoint_net/Cargo.toml','crates/waypoint_net/src/lib.rs','crates/waypoint_net/src/http.rs','crates/waypoint_browser/Cargo.toml','crates/waypoint_browser/src/rehearsal_capture.rs','crates/waypoint_browser/src/lib.rs','crates/waypoint_browser/src/rehearsal.rs','crates/waypoint_browser/src/rehearsal_worker.py','crates/waypoint_browser/src/rehearsal_replay.py','crates/waypoint_browser/tests/capture_replay_live.rs','tools/owned_process.py','tools/qualify_rehearsal.py','tools/qualify_history_ui.py','tools/qualify_capture_replay.py']
     if args.coordinator:sources.extend(['crates/waypoint_browser/src/capture_privacy.rs','crates/waypoint_browser/src/capture_session.rs','crates/waypoint_browser/src/capture_discovery.rs','crates/waypoint_browser/src/capture_session_qualification.rs','crates/waypoint_policy/src/lib.rs','crates/waypoint_policy/data/source_permissions.json'])
-    sources.extend(['crates/waypoint_browser/src/recorded_dialog.rs','crates/waypoint_browser/src/recorded_dialog.js'])
+    sources.extend(['crates/waypoint_browser/src/recorded_dialog.rs','crates/waypoint_browser/src/recorded_dialog.js','crates/waypoint_browser/src/single_choice.js'])
     hashes=lambda:{name:sha(REPO/name) for name in sources}
     report={'complete':False,'scope':'fictional response bytes to offline snapshot and contained browser; no public source or employer-form capture','source_sha256':hashes(),'configuration_sha256':sha(path)}
     report['coordinator']=args.coordinator

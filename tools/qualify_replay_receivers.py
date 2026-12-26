@@ -269,6 +269,7 @@ def main():
     sources = [Path(__file__).resolve(), *(REPO / name for name in (
         'Cargo.lock', 'tools/owned_process.py', 'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py',
         'crates/waypoint_browser/src/lib.rs', 'crates/waypoint_browser/src/cdp.rs',
+        'crates/waypoint_browser/src/single_choice.js',
         'crates/waypoint_browser/src/captured_frame.rs',
         'crates/waypoint_browser/src/replay_lifecycle_qualification.rs',
         'crates/waypoint_browser/src/rehearsal.rs', 'crates/waypoint_browser/src/rehearsal_worker.py',

@@ -370,6 +370,7 @@ def qualify_long_form(engine: Path, python: Path, files: dict[str, str]) -> int:
                        CARGO_BUILD_JOBS='2', CARGO_INCREMENTAL='0', CARGO_TERM_COLOR='never')
     sources = [Path(__file__), build, REPO / 'apps/web_app/src/form_preview.rs',
                REPO / 'apps/web_app/tests/form-long-review.html', REPO / 'crates/waypoint_browser/src/lib.rs',
+               REPO / 'crates/waypoint_browser/src/single_choice.js',
                REPO / 'crates/waypoint_browser/src/rehearsal_worker.py',
                REPO / 'apps/web_app/src/suggestions.rs', REPO / 'crates/waypoint_browser/src/form_label_context.rs']
     hashes = {p.relative_to(REPO).as_posix(): digest(p) for p in sources}
@@ -445,7 +446,7 @@ def main() -> int:
     if not network_controls:
         environment['WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY'] = '1'
     sources = [REPO / 'crates/waypoint_browser' / item for item in [
-        'Cargo.toml', 'src/cdp.rs', 'src/lib.rs', 'src/rehearsal.rs', 'src/rehearsal_worker.py', 'src/rehearsal_replay.py',
+        'Cargo.toml', 'src/cdp.rs', 'src/lib.rs', 'src/single_choice.js', 'src/rehearsal.rs', 'src/rehearsal_worker.py', 'src/rehearsal_replay.py',
         'tests/rehearsal_live.rs', 'tests/test_rehearsal_windows.py', 'tests/support/rehearsal_network.rs',
         'tests/support/loopback.rs']]
     sources.append(REPO / 'crates/waypoint_browser/tests/support/rehearsal_relay.rs')

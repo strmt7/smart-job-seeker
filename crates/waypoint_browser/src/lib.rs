@@ -49,6 +49,13 @@ mod recorded_navigation_qualification;
 #[cfg(all(test, windows))]
 mod recorded_number_qualification;
 mod review_identity;
+use waypoint_applications::driver::SelectSnapshot;
+
+enum SingleChoice<'a> {
+    Preview,
+    Apply(Option<&'a SelectSnapshot>),
+    Verify,
+}
 pub use captured_frame::{
     CapturedFrame, CapturedFrames, RecordedControlIdentity, RecordedFieldCapture,
     RecordedFieldKind, RecordedFieldObservation, RecordedFieldWitness, RecordedInputPanes,
@@ -5381,12 +5388,12 @@ impl CdpDriver {
         &mut self,
         selector: &str,
         label: &str,
-        apply: bool,
-    ) -> Result<(), DriverError> {
+        action: SingleChoice<'_>,
+    ) -> Result<Option<SelectSnapshot>, DriverError> {
         let node = self
             .node_id(selector)?
             .ok_or_else(|| DriverError("Select field not found".into()))?;
-        if apply && !self.control_visibility_and_path(node)?.0 {
+        if matches!(action, SingleChoice::Apply(_)) && !self.control_visibility_and_path(node)?.0 {
             return Err(DriverError(
                 "Field is no longer visibly rendered; review it manually".into(),
             ));
@@ -5400,24 +5407,50 @@ impl CdpDriver {
             .and_then(|v| v.get("objectId"))
             .and_then(Value::as_str)
             .ok_or_else(|| DriverError("Cannot inspect select field".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object_id,"functionDeclaration":"function(label, apply) { const visible = node => { if (!node.getClientRects().length) return false; for (let item = node, depth = 0; item; item = item.parentElement) { if (++depth > 64) return false; const style = getComputedStyle(item); if (style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0) return false; } return true; }; if (!apply && !visible(this)) return false; if (this instanceof HTMLInputElement && this.hasAttribute('list')) { const input = this, root = input.getRootNode(), list = input.list, listId = input.getAttribute('list'); const safe = () => input.isConnected && !input.matches(':disabled') && !input.readOnly && !input.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && ['text','search','email','tel','url'].includes(input.type) && !input.hasAttribute('role') && !input.hasAttribute('aria-autocomplete') && !input.multiple && list instanceof HTMLDataListElement && list.isConnected && !list.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && input.list === list && root.querySelectorAll('#' + CSS.escape(listId)).length === 1; if (!safe()) return false; const options = Array.from(list.options); if (!options.length || options.length > 100 || options.some(o => o.disabled || o.closest('optgroup[disabled], [aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') || (!o.hasAttribute('value') && (o.childNodes.length !== 1 || o.firstChild.nodeType !== Node.TEXT_NODE || o.firstChild.data !== o.value)) || !o.value || o.value.length > 200 || o.value.trim() !== o.value)) return false; const values = options.map(o => o.value); if (new Set(values.map(v => v.toLowerCase())).size !== values.length) return false; const matches = options.filter(o => o.value.toLowerCase() === label.toLowerCase()); if (matches.length !== 1) return false; const chosen = matches[0]; if (apply) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, chosen.value); input.dispatchEvent(new Event('input', {bubbles:true})); input.dispatchEvent(new Event('change', {bubbles:true})); } return safe() && input.validity.valid && input.value === chosen.value && Array.from(list.options).length === options.length && Array.from(list.options).every((o,i) => o === options[i] && !o.disabled && !o.closest('optgroup[disabled], [aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && o.value === values[i]); } if (this.tagName !== 'SELECT' || this.multiple || this.matches(':disabled') || (!this.isConnected || this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]'))) return false; const options = Array.from(this.options); const matches = options.filter(o => o.label.trim().replace(/\\s+/g, ' ').toLowerCase() === label.trim().replace(/\\s+/g, ' ').toLowerCase() && !o.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && !o.disabled && !(o.parentElement && o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled)); if (matches.length !== 1 || options.filter(o => o.value === matches[0].value).length !== 1) return false; const values = options.map(o => o.value), optionLabels = options.map(o => o.label); if (apply) { this.value = matches[0].value; this.dispatchEvent(new Event('input', {bubbles:true})); this.dispatchEvent(new Event('change', {bubbles:true})); } return (this.isConnected && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]')) && !this.matches(':disabled') && this.selectedOptions.length === 1 && this.selectedOptions[0] === matches[0] && this.options.length === options.length && Array.from(this.options).every((o,i) => o === options[i] && o.value === values[i] && o.label === optionLabels[i]) && !matches[0].closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && !matches[0].disabled && !(matches[0].parentElement && matches[0].parentElement.tagName === 'OPTGROUP' && matches[0].parentElement.disabled) && this.validity.valid; }","arguments":[{"value":label},{"value":apply}],"returnByValue":true}));
+        let (mode, reviewed) = match action {
+            SingleChoice::Preview => ("preview", None),
+            SingleChoice::Apply(expected) => ("apply", expected),
+            SingleChoice::Verify => ("verify", None),
+        };
+        let result = self.cdp.call(
+            "Runtime.callFunctionOn",
+            json!({
+                "objectId":object_id, "functionDeclaration":include_str!("single_choice.js"),
+                "arguments":[{"value":label},{"value":mode},{"value":reviewed}],"returnByValue":true
+            }),
+        );
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object_id}));
         let result = result.map_err(derr)?;
         released.map_err(derr)?;
-        if result.get("exceptionDetails").is_some()
-            || result
-                .get("result")
-                .and_then(|v| v.get("value"))
-                .and_then(Value::as_bool)
-                != Some(true)
-        {
-            return Err(DriverError(
-                "Select option is unavailable, ambiguous, or was not retained".into(),
-            ));
+        let invalid = || {
+            DriverError(
+                "Select option is unavailable, ambiguous, changed or was not retained".into(),
+            )
+        };
+        if result.get("exceptionDetails").is_some() {
+            return Err(invalid());
         }
-        Ok(())
+        let observed = result.pointer("/result/value").ok_or_else(invalid)?;
+        if matches!(action, SingleChoice::Preview) {
+            let snapshot: SelectSnapshot =
+                serde_json::from_value(observed.clone()).map_err(|_| invalid())?;
+            if snapshot.index >= 1000
+                || snapshot
+                    .label
+                    .chars()
+                    .chain(snapshot.value.chars())
+                    .any(char::is_control)
+            {
+                return Err(invalid());
+            }
+            return Ok(Some(snapshot));
+        }
+        if observed.as_bool() != Some(true) {
+            return Err(invalid());
+        }
+        Ok(None)
     }
 
     fn select_options(
@@ -6618,9 +6651,9 @@ impl BrowserDriver for CdpDriver {
             BrowserCommand::SelectOptions { selector, labels } => {
                 self.select_options(selector, labels, false)
             }
-            BrowserCommand::SelectOption { selector, label } => {
-                self.select_option(selector, label, false)
-            }
+            BrowserCommand::SelectOption { selector, label } => self
+                .select_option(selector, label, SingleChoice::Verify)
+                .map(|_| ()),
             BrowserCommand::SelectRadio { selector, label } => {
                 self.select_radio(selector, label, false)
             }
@@ -6664,7 +6697,7 @@ impl BrowserDriver for CdpDriver {
             }
             BrowserCommand::Fill { selector, value } => self.fill(selector, value),
             BrowserCommand::SelectOption { selector, label } => {
-                self.select_option(selector, label, true)?;
+                self.select_option(selector, label, SingleChoice::Apply(None))?;
                 self.verify_choice(command)
             }
             BrowserCommand::SelectOptions { selector, labels } => {

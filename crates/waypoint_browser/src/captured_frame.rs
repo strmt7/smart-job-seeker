@@ -2210,12 +2210,22 @@ impl CdpDriver {
         let mixed = self.mixed_frame.is_some();
         #[cfg(not(windows))]
         let mixed = false;
-        let backend = (progressive || mixed || combobox.is_some())
+        let backend = (progressive || mixed || matches!(kind, RecordedFieldKind::Select))
             .then(|| self.recorded_field_backend(selector))
             .transpose()?;
         let network_before = self.observed_non_read_requests()?;
         #[cfg(windows)]
         let transport_before = self.verify_recorded_transport_activity(None)?;
+        // The form schema holds labels. Bind the actual code and position
+        // before visual review, even if a change leaves those labels intact.
+        let reviewed_option = if matches!(kind, RecordedFieldKind::Select) && combobox.is_none() {
+            Some(
+                self.select_option(selector, value, crate::SingleChoice::Preview)?
+                    .ok_or_else(review)?,
+            )
+        } else {
+            None
+        };
         let image = if matches!(kind, RecordedFieldKind::Radio) {
             self.screenshot_recorded_radio(selector, value, false, true)?
         } else {
@@ -2379,7 +2389,16 @@ impl CdpDriver {
                         selection = Some(RecordedSelection::Combobox(proof));
                     } else {
                         self.ensure_choice_replaceable(&command)?;
-                        self.execute(&command)?;
+                        if let Some(expected) = &reviewed_option {
+                            self.select_option(
+                                selector,
+                                value,
+                                crate::SingleChoice::Apply(Some(expected)),
+                            )?;
+                            self.verify_choice(&command)?;
+                        } else {
+                            self.execute(&command)?;
+                        }
                     }
                     #[cfg(windows)]
                     if let Some(choice_document) = choice_document.as_ref() {
@@ -2404,9 +2423,11 @@ impl CdpDriver {
         #[cfg(windows)]
         self.verify_recorded_transport_activity(Some(transport_before))?;
         if selection.is_none() && matches!(kind, RecordedFieldKind::Select) {
-            selection = Some(RecordedSelection::Snapshot(
-                self.recorded_selection_snapshot(selector)?,
-            ));
+            let snapshot = match reviewed_option {
+                Some(expected) => expected,
+                None => self.recorded_selection_snapshot(selector)?,
+            };
+            selection = Some(RecordedSelection::Snapshot(snapshot));
         }
         self.verify_recorded_command(&command, selection.as_ref())?;
         let text_before = kind
