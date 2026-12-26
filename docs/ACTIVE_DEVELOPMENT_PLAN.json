@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md. Keep the prior 64K results and failed ordered-employment start in docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md separate. Two revision 7 cases were regraded on 51f7a7aa. Continue with frame ownership, late changes and repeated groups on an idle host. Reuse matching receipts only for unchanged inputs. Preserve every start and independently regrade native and visual evidence. Collect the 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_RECORDED_REVIEW_2026-12-26.md. Keep the two matched compiled pairs on bc824e9b and 1edc8f0d separate from the direct 51f7a7aa results and the failed earlier ordered-employment start. Check repeated employment, dependent fields and redraws with the current browser on an available host. Preserve all starts and regrade native and visual evidence against the exact worker bytes. Collect 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3111,7 +3111,7 @@
     "context_tokens": 524288,
     "reasoning_effort": "xhigh",
     "setup": "docs/RUNTIME_SETUP.md#strata-workspace-profile",
-    "reports": ["docs/g1/STRATA_QUEUE_2026-12-26.md", "docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md"],
+    "reports": ["docs/g1/STRATA_QUEUE_2026-12-26.md", "docs/g1/MUSE_WORKSPACE_RECONCILIATION_2026-12-26.md", "docs/g1/MUSE_RECORDED_REVIEW_2026-12-26.md"],
     "whole_workflow_qualification": false,
     "development_replay": {
       "date": "2026-12-26",
@@ -3144,6 +3144,26 @@
         "generations": 0,
         "wall_seconds": 10.0
       }
+    },
+    "compiled_development_pairs": {
+      "date": "2026-12-26",
+      "report": "docs/g1/MUSE_RECORDED_REVIEW_2026-12-26.md",
+      "corpus_revision": 7,
+      "scope": "Headless fictional workspace. Same two cases per build, graded independently. No external delivery.",
+      "baseline": "bc824e9b5080d4c98fffa5754ecb5483e2ef8d9d",
+      "revised": "1edc8f0dea7ae5d40223cf31a08ad5b4e48a9182",
+      "per_build": {
+        "planned": 20,
+        "scored": 2,
+        "missing_receipts": 18,
+        "verified_final_reviews": 1,
+        "verified_manual_stops": 1,
+        "false_ready": 0
+      },
+      "cases": [
+        "closed-vacancy",
+        "framed-contact"
+      ]
     },
     "next": ["Continue R02 on Muse. Recheck rendered workflows, held-out journeys and cancellation before making workflow claims."]
   },
