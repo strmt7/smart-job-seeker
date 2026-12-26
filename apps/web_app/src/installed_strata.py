@@ -5,6 +5,7 @@ belongs to the workspace. Both rely on Strata's native request admission.
 """
 import base64
 import contextlib
+from functools import partial
 import hashlib
 import http.client
 import json
@@ -153,7 +154,7 @@ def draft_settings(cfg):
     return dict(qwen4_mtp_mode='auto', drafting='auto')
 
 
-def prepare(api, request, stack, images):
+def prepare(api, request, stack, images, psutil):
     """Bind the installed paths and build an offline invocation without inheriting user commands."""
     path = local_file(request['installed'])
     profile = stack.enter_context(reader(path))
@@ -164,9 +165,11 @@ def prepare(api, request, stack, images):
     control = root(cfg['cwd'])
     if not os.path.samefile(sys.executable, under(control, 'python/python.exe')):
         raise ValueError('Strata Control interpreter changed')
+    port = cfg.get('port')
+    shared = preflight(api, psutil, request, port, images)
     if request['registration'] == MUSE:
         result = prepare_muse(api, stack, cfg, path.parent, control, images)
-        return result, cfg.get('port')
+        return result, port, shared
     if (cfg.get('model_name') != MODEL or cfg.get('arch') != 'qwen4exp_q4_lite'
             or cfg.get('exe') != 'component:strata-q4-lite'):
         raise ValueError('Select the Strata Qwen4 Compact HIP profile with automatic MTP and Loop off')
@@ -215,7 +218,7 @@ def prepare(api, request, stack, images):
                                 gpu=False, max_tokens=api.MAX_IMAGE_TOKENS)
     result['args'] = args + ['--spec', '2', '--max-context', str(api.CONTEXT),
                              '--vram-reserve-mib', str(request['reserve_mib'])]
-    return result, cfg.get('port')
+    return result, port, shared
 
 
 def check_listener(owner, port):
@@ -225,7 +228,7 @@ def check_listener(owner, port):
         raise ValueError('The private Strata listener changed owner')
 
 
-def post(api, owner, port, key, route, payload):
+def post(api, owner, port, key, route, payload=None):
     """Use a fresh direct connection. Confirm the accepted socket before sending any data."""
     check_listener(owner, port)
     client = http.client.HTTPConnection(LOOPBACK, port, timeout=300)
@@ -331,7 +334,28 @@ def prompt_evidence(api, result, image, model=MODEL, patches=0):
     return len(ids), count, digest
 
 
-def answer(body, size, pixels, limit, model=MODEL):
+def muse_continuation(send, size, limit, reasoning, generated, reported):
+    """Reconcile the integrated vision engine's second prefill at Control's answer boundary."""
+    # Control reserves at least 512 tokens, at most half the output window.
+    # On a forced channel transition the engine counts the generated prefix
+    # in its last prefill. The rest of the application counts that prefix once.
+    reserve = min(max(512, limit // 4), limit // 2)
+    if send is None or limit < 1024 or reasoning != limit - reserve:
+        return False
+    # Verify the pinned dialect with the live tokenizer. This input is
+    # constant and never contains the model's private reasoning or user data.
+    markers = send('/tokenize', {'prompt': ' to=self<|message|><|eom|> to=user<|message|>',
+                                 'parse_special': True})
+    ids = markers.get('tokens')
+    if (markers.get('max_model_len') != MUSE_CONTEXT or markers.get('count') != 7
+            or ids != [328, 19669, 200023, 200007, 328, 76976, 200023]):
+        return False
+    # The first closing token is already part of Control's reasoning count.
+    prefix = reasoning + len(ids) - 1
+    return reported == size + prefix and prefix + 3 <= generated and size + generated <= MUSE_CONTEXT
+
+
+def answer(body, size, pixels, limit, model=MODEL, *, send=None):
     """Require one natural stop, nonempty reasoning and matching native token counters."""
     if body.get('model') != model or len(body.get('choices', [])) != 1:
         raise ValueError('Unexpected Strata response identity')
@@ -351,10 +375,13 @@ def answer(body, size, pixels, limit, model=MODEL):
     if (not isinstance(message.get('reasoning_content'), str) or not message['reasoning_content'].strip()
             or type(n) is not int or type(reasoning) is not int or not 1 <= reasoning <= n - 3 or n > limit):
         raise ValueError('Missing or inconsistent reasoning channel')
-    if usage['prompt_tokens'] != size:
-        raise ValueError('Strata prompt count differs from the native tokenizer')
-    if usage['total_tokens'] != size + n or detail['predicted_n'] != n:
+    reported = usage['prompt_tokens']
+    if (any(type(value) is not int for value in (reported, usage['total_tokens'], detail['predicted_n']))
+            or usage['total_tokens'] != reported + n or detail['predicted_n'] != n):
         raise ValueError('Strata decoded token counts disagree')
+    if reported != size and not (model == MUSE and pixels
+                                 and muse_continuation(send, size, limit, reasoning, n, reported)):
+        raise ValueError('Strata prompt count differs from the native tokenizer')
     if any(type(t) not in (int, float) or not math.isfinite(t) or t < 0
            for t in (detail['predicted_ms'], detail['prompt_ms'])) or not detail['predicted_ms']:
         raise ValueError('Invalid native prefill or decode duration')
@@ -362,6 +389,8 @@ def answer(body, size, pixels, limit, model=MODEL):
                   prefill_ms=detail['prompt_ms'])
     if pixels:
         timing['image_tokens'] = pixels
+    if reported != size:
+        timing['continued_prompt_tokens'] = reported
     return message['content'], timing
 
 
@@ -386,7 +415,7 @@ def turn(api, task, directory, send, prompt, name, marker, model=MODEL, render=N
     limit = api.generation_budget(size - pixels + int(bool(name)), bool(name),
                                   MUSE_CONTEXT if model == MUSE else api.CONTEXT)
     payload['max_tokens'] = limit
-    content, timing = answer(send('/v1/chat/completions', payload), size, pixels, limit, model)
+    content, timing = answer(send('/v1/chat/completions', payload), size, pixels, limit, model, send=send)
     return lambda: api.parse_final(content, task), timing, None, size, digest
 
 
@@ -460,6 +489,45 @@ def shared_owner(psutil, port, installed):
     return owner
 
 
+def check_capacity(api, send, model, images, budget):
+    """Inspect an attested listener without reserving a request or loading weights."""
+    if not queue_room(send('/v1/telemetry')['work']):
+        raise ValueError('Strata is busy with three tasks. Try again when a task finishes')
+    status = send('/v1/status')
+    context = MUSE_CONTEXT if model == MUSE else api.CONTEXT
+    if (status['model'] != model or status['cache_max_tokens'] != context
+            or type(status.get('loaded')) is not bool
+            or (images and status['vision']['available'] is not True)):
+        raise ValueError('Unexpected effective Strata profile or vision support')
+    sample = api.available()
+    if status['loaded']:
+        pressure = api.memory_stop(sample, sample, budget)
+        if pressure:
+            raise ValueError(pressure)
+    else:
+        api.check_headroom(sample, budget)
+    return status['loaded']
+
+
+def check_private_start(psutil):
+    """Never start a competing private engine."""
+    if any((p.info['name'] or '').lower() in ('strata.exe', 'strata-glimmer.exe', 'strata-q4-lite.exe')
+           for p in psutil.process_iter(['name'])):
+        raise ValueError('A Strata engine is active. Wait for it or use the shared profile.')
+
+
+def preflight(api, psutil, request, port, images):
+    """Avoid reading the model pack for a request that cannot start. Recheck after hashing."""
+    shared = shared_owner(psutil, port, request['installed'])
+    budget = request['ram_budget_gib']
+    if shared is None:
+        api.check_headroom(api.available(), budget)
+        check_private_start(psutil)
+    else:
+        check_capacity(api, partial(post, api, shared, port, None), request['registration'], images, budget)
+    return shared
+
+
 def run(api, request, first):
     """Use the installed controller, never attach to another user's server or load alongside it."""
     import psutil
@@ -469,28 +537,20 @@ def run(api, request, first):
     images = task in api.IMAGE_TASKS
     directory = Path(__file__).resolve().parent
     with contextlib.ExitStack() as stack:
-        profile, port = prepare(api, request, stack, images)
+        profile, port, shared = prepare(api, request, stack, images, psutil)
+        if shared != shared_owner(psutil, port, request['installed']):
+            raise ValueError('Strata listener changed during file verification. Check the active profile.')
         muse = profile['model_name'] == MUSE
         context = MUSE_CONTEXT if muse else api.CONTEXT
         render = muse_renderer(profile) if muse and images else None
-        shared = shared_owner(psutil, port, request['installed'])
         before = api.available()
 
         def workflow(owner, bound_port, key):
-            def send(route, data=None):
-                return post(api, owner, bound_port, key, route, data)
+            send = partial(post, api, owner, bound_port, key)
 
             def infer(prompt, name, marker):
-                status = send('/v1/status')
-                if (status['model'] != profile['model_name'] or status['cache_max_tokens'] != context
-                        or (images and status['vision']['available'] is not True)):
-                    raise ValueError('Unexpected effective Strata profile or vision support')
-                if not queue_room(send('/v1/telemetry')['work']):
-                    raise ValueError('Strata is busy with three tasks. Try again when a task finishes')
-                if status['loaded']:
+                if check_capacity(api, send, profile['model_name'], images, budget):
                     verify_engine_process(owner, profile)
-                else:
-                    api.check_headroom(api.available(), budget)
                 result = turn(api, task, directory, send, prompt, name, marker, profile['model_name'], render)
                 verify_engine_process(owner, profile)
                 return result
@@ -519,9 +579,7 @@ def run(api, request, first):
                     '--engine', 'strata', '--config', str(config), '--offline', '--owner-fd', '0',
                     '--host', LOOPBACK, '--port', '0', '--ready-file', str(ready),
                     '--no-fit-max-tokens', '--max-queue', '2', '--shutdown-timeout', '8']
-            if any((p.info['name'] or '').lower() in ('strata.exe', 'strata-glimmer.exe', 'strata-q4-lite.exe')
-                   for p in psutil.process_iter(['name'])):
-                raise ValueError('A Strata engine is already running. Unload the active model before checking.')
+            check_private_start(psutil)
             before = api.available()
             api.check_headroom(before, budget)
             with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,

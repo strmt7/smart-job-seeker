@@ -24,6 +24,33 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class InstalledControlTests(unittest.TestCase):
+    def test_muse_image_continuation_matches_only_the_verified_channel_boundary(self):
+        markers = dict(tokens=[328, 19669, 200023, 200007, 328, 76976, 200023], count=7, max_model_len=524288)
+
+        def verify(limit, reasoning, count, generated, pixels=988, model=control.MUSE):
+            def send(route, data):
+                self.assertEqual(route, '/tokenize')
+                self.assertEqual(data, dict(prompt=' to=self<|message|><|eom|> to=user<|message|>', parse_special=True))
+                return markers
+
+            body = dict(model=model, choices=[dict(finish_reason='stop',
+                        message=dict(role='assistant', reasoning_content='fictional', content='{}'))],
+                        usage=dict(prompt_tokens=count, completion_tokens=generated, total_tokens=count + generated,
+                                   completion_tokens_details=dict(reasoning_tokens=reasoning)),
+                        timings=dict(predicted_n=generated, predicted_ms=2300, prompt_ms=120))
+            return control.answer(body, 1635, pixels, limit, model, send=send)[1]
+
+        for args in [(1024, 512, 2153, 549), (1536, 1024, 2665, 1082), (8192, 6144, 7785, 6181)]:
+            self.assertEqual(verify(*args)['continued_prompt_tokens'], args[2])
+        self.assertNotIn('continued_prompt_tokens', verify(8192, 538, 1635, 590))
+        for args in [(1024, 512, 2152, 549), (1024, 513, 2154, 549), (1024, 512, 2153, 520),
+                     (1024, 512, 2153, 549, 0), (1024, 512, 2153, 549, 988, control.MODEL)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                verify(*args)
+        for change in (dict(tokens=[10]*7), dict(count=6), dict(max_model_len=65536)):
+            with patch.dict(markers, change), self.assertRaises(ValueError):
+                verify(1024, 512, 2153, 549)
+
     def test_installed_mtp_modes_respect_explicit_selection(self):
         auto = dict(qwen4_mtp_mode='auto', drafting='auto')
         on = dict(qwen4_mtp_mode='on', drafting='mtp', mtp=True)
@@ -81,6 +108,67 @@ class InstalledControlTests(unittest.TestCase):
         for sample in [(30*gib-1, 30*gib), (30*gib, 30*gib-1)]:
             with self.assertRaises(ValueError):
                 strata.check_headroom((*sample, 80*gib), 22)
+
+    def test_capacity_is_checked_before_reading_any_engine_or_model_files(self):
+        config = json.dumps(dict(model_name=control.MUSE, backend='hip', cwd='control', port=9001)).encode()
+        request = dict(task='vision', installed='profile.json', registration=control.MUSE, ram_budget_gib=22,
+                       config_sha256=hashlib.sha256(config).hexdigest())
+        full = dict(work=dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=3))
+        with (patch.dict(sys.modules, psutil=SimpleNamespace()),
+              patch.object(control, 'local_file', return_value=Path('profile.json')),
+              patch.object(control, 'root'), patch.object(control, 'under', return_value=sys.executable),
+              patch.object(control, 'reader', side_effect=lambda _: io.BytesIO(config)),
+              patch.object(control, 'prepare_muse') as assets,
+              patch.object(control, 'post', return_value=full) as post,
+              patch.object(control, 'shared_owner', side_effect=[object(), None]),
+              patch.object(strata, 'available', return_value=(15*strata.GIB, 40*strata.GIB, 64*strata.GIB))):
+            with self.assertRaisesRegex(ValueError, 'busy'):
+                control.run(strata, request, None)
+            with self.assertRaisesRegex(ValueError, 'Insufficient physical'):
+                control.run(strata, request, None)
+            self.assertEqual([call.args[-1] for call in post.call_args_list], ['/v1/telemetry'])
+            assets.assert_not_called()
+
+    def test_warm_capacity_needs_real_headroom_and_is_rechecked_before_generation(self):
+        work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
+        status = dict(model=control.MUSE, cache_max_tokens=524288, vision=dict(available=True), loaded=True)
+        send = {'/v1/status': status, '/v1/telemetry': dict(work=work)}.__getitem__
+
+        def check(free=12, commit=32):
+            with patch.object(strata, 'available', return_value=(free*strata.GIB, commit*strata.GIB, 64*strata.GIB)):
+                return control.check_capacity(strata, send, control.MUSE, True, 22)
+
+        self.assertTrue(check())
+        for change in (dict(loaded=1), dict(loaded=False), dict(model='other'), dict(vision=dict(available=False))):
+            with patch.dict(status, change), self.assertRaises(ValueError):
+                check()
+        with patch.dict(status, loaded=False):
+            self.assertFalse(check(free=32))
+        with self.assertRaisesRegex(ValueError, '90%'):
+            check(free=6)
+        with self.assertRaisesRegex(ValueError, 'system commit'):
+            check(commit=7)
+        with patch.dict(work, admission_reserved=3), self.assertRaisesRegex(ValueError, 'busy'):
+            check()
+
+    def test_lost_or_replaced_listener_never_turns_into_a_private_start(self):
+        prior = object()
+        with (patch.dict(sys.modules, psutil=SimpleNamespace()),
+              patch.object(control, 'prepare', return_value=({}, 9001, prior)),
+              patch.object(control, 'shared_owner', side_effect=[None, object()]),
+              patch.object(control.subprocess, 'Popen') as launch):
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError, 'listener changed'):
+                    control.run(strata, dict(task='fit', ram_budget_gib=22, installed='profile.json'), None)
+            launch.assert_not_called()
+
+    def test_running_engine_on_another_port_blocks_private_start(self):
+        processes = [SimpleNamespace(info=dict(name=name)) for name in (None, 'strata-desktop.exe')]
+        psutil = SimpleNamespace(process_iter=lambda _: processes)
+        control.check_private_start(psutil)
+        processes.append(SimpleNamespace(info=dict(name='STRATA-GLIMMER.EXE')))
+        with self.assertRaisesRegex(ValueError, 'engine is active'):
+            control.check_private_start(psutil)
 
 
 class StrataProtocolTests(unittest.TestCase):

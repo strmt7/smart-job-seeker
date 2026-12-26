@@ -55,8 +55,10 @@ selection also matched 12 opt-in tests that remained ignored. Workspace
 Clippy passed for all targets with warnings denied. The 202 UI test
 files passed. The Python suite ran 367 tests with two skips. The 83
 corpus tests passed again after adding negative checks for unobserved
-comparison settings. This is focused evidence, pending a fresh full
-integration run.
+comparison settings. [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/52000879588)
+and [coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/52000879617)
+subsequently passed for `6c0ad728`. These runs precede the worker changes
+described below.
 
 The revision 7 fictional closed-vacancy rehearsal passed the native
 runner and independent regrade. The result was one correct manual stop,
@@ -68,6 +70,76 @@ bytes. These observations include the test harness.
 
 - Frozen development corpus SHA-256 `0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399`
 - Direct receipt SHA-256 `0c0dce0c325b20c7415a204e8ddaf4d344fa0cfc40d94cb6153c866fe18a0ab3`
+
+## Capacity checks before model verification
+
+The installed worker previously read the entire engine, weights, drafter
+and optional projector before discovering that a queue was full or a
+cold load would not fit. It now checks capacity after binding the small
+registration and interpreter. On the active installation, a read-only
+probe of the shared Muse listener took 68 ms in one observation. This
+measures process, telemetry, status and memory checks only. The probe
+made no generation request and did not reserve a place in the queue.
+
+An admitted workflow still checks every file. Compare the listener
+before and after verification using [process identity](https://psutil.readthedocs.io/en/latest/#psutil.Process)
+and repeat the capacity check before each generation. If a previously
+shared listener disappears, stop the request. Tests cover a full queue,
+insufficient cold and warm memory, a competing engine, invalid status
+and a replaced listener. No separate queue or persistent worker is needed.
+
+On the new build the same closed vacancy passed again with zero
+generations. The outer Windows Job peaked at 4,722,663,424 bytes of
+commit including the rebuild. All 154 host samples succeeded and the
+lowest observed available physical RAM was 18,744,991,744 bytes.
+Direct receipt SHA-256 `0f38e68ffbfa2ed563a2ebc0eacb6b91b9cfad153378b262dfdf0fb6115d5460`.
+The result remains a manual stop without model credit.
+
+## Final review and native token accounting
+
+The first deferred-validity replay reached a read-only review page. It
+failed in the client on generation eight with a prompt-count mismatch.
+Ten fictional screenshots survived. The grader correctly gives this
+attempt zero credit. Receipt SHA-256
+`378cb84cce9562a6a5a9aa6a8421362a56c0fa66eee33d76001162030adc49e2`.
+The shared listener stayed available. Peak client Job commit was
+276,398,080 bytes, excluding the existing server. Minimum available
+physical RAM was 19,826,667,520 bytes.
+
+An [earlier vision report](https://github.com/Niko1221/Strata/issues/11109)
+described square image resizing. The [tagged image encoder](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/glimmer/glimmer_vision.cpp#L1482-L1558)
+uses a rectangular grid. The final 1,280 × 900 viewport contributed 988
+image positions. Replaying only that fictional frame and its schema
+against the live tokenizer gave 646 tokens before expansion and 1,635
+after expansion. Two diagnostic requests on the same loaded server
+isolated the discrepancy. Their reduced output budgets deliberately
+exercise the transition and are excluded from workflow scores.
+
+| Output budget | Reasoning tokens | Generated tokens | Native prompt count | Extra prefix |
+|---:|---:|---:|---:|---:|
+| 1,024 | 512 | 549 | 2,153 | 518 |
+| 1,536 | 1,024 | 1,082 | 2,665 | 1,030 |
+
+[Control reserves room for the answer](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/serve/server.py#L7866-L7887).
+When the budget is reached, it [continues from the generated prefix](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/serve/server.py#L8491-L8554).
+The [Muse channel markers](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/serve/muse_dialect.py#L70-L78)
+use seven tokens in this tokenizer. One is included in the reasoning
+counter. Both probes gave exactly the expanded prompt plus reasoning
+plus six. A [community report](https://github.com/Niko1221/Strata/issues/11349)
+describes a different failure with tools at this boundary. It does not
+establish that these forms used tools or that the final answer is valid.
+
+Validate the marker sequence with the active tokenizer when counts
+differ. Require an exact image budget transition, native totals, a
+valid answer and agreement between Rust and independent grading.
+Preserve the engine's second count as `continued_prompt_tokens` on
+the image frame. Charge original input and generated tokens once.
+Reject unexplained differences. The grader now uses the registered
+524,288-token context for the input bound. Keep the 8,192-token image
+generation budget and the 4,096-token minimum generation allowance.
+The updated implementation passed 152 focused Python tests and 11
+Windows Strata runtime tests with two opt-in tests ignored. Workspace
+Clippy and Rust formatting passed.
 
 ## Next acceptance checks in impact order
 

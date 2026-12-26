@@ -124,6 +124,15 @@ model only needs client headroom. The 22 GiB process Job cap and system
 commit checks serve different purposes. A sampled check cannot prevent
 instantaneous spikes or govern other programs.
 
+After validating the registration and interpreter, the client checks
+capacity before reading the large model files. On a shared listener it
+reads telemetry and status without reserving any space. A full queue,
+insufficient cold-load memory or a competing private engine ends the
+attempt early. The worker still verifies the complete file set, checks
+that listener ownership stayed the same and checks current capacity
+again before generation. Only Strata can admit a request. A successful
+early check cannot guarantee a place in the queue.
+
 Settings reads the active engine before showing file management. With
 Strata active, use **Check text and vision** to verify the configured
 model. The check uses fictional data. A shared server stays available

@@ -707,9 +707,15 @@ def strata_frames(admission):
             images[pair] = images.get(pair, 0) + 1
         spare = 1024 - image if image else 0
         if (any(type(n) is not int for n in (prompt, output, reasoning))
-                or not image < prompt <= 61440 - spare or not 1 <= reasoning <= output - 3
+                or not image < prompt <= MUSE_CONTEXT - 4096 - spare or not 1 <= reasoning <= output - 3
                 or output > (8192 if image else 4096) or prompt + output + spare > MUSE_CONTEXT):
             raise ValueError('Invalid Strata generation budget')
+        if 'continued_prompt_tokens' in frame:
+            limit = min(8192, MUSE_CONTEXT - prompt - spare)
+            if (not image or 'recovery' in frame or reasoning != limit - limit // 4
+                    or not exact_count(frame['continued_prompt_tokens'], prompt + reasoning + 6)
+                    or output < reasoning + 9):
+                raise ValueError('Invalid Muse image continuation')
         if 'recovery' in frame:
             if not image or admission.get('sampling') != {'temperature': 0}:
                 raise ValueError('Unexpected recovery outside greedy image review')

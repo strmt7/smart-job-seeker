@@ -705,6 +705,25 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             digest=admission['weights_sha256'], profile_sha256=admission['profile_sha256'])
         return admission
 
+    def test_muse_regrade_checks_continuation_and_actual_context_window(self):
+        admission = self.use_strata()
+        frame = admission['frames'][-1]
+        prompt = corpus.MUSE_CONTEXT - 4096 - (1024 - frame['image_tokens'])
+        frame.update(reasoning_tokens=3072, continued_prompt_tokens=prompt + 3078)
+        frame['usage'].update(prompt_tokens=prompt, completion_tokens=3130)
+        admission['prompt_tokens'] += prompt - 150
+        admission['decode_timing']['tokens'] += 3130 - 20
+        admission['decode_timing']['reasoning_tokens'] += 3072 - 10
+        self.assertTrue(corpus.strata_frames(admission))
+        for value in (True, prompt, prompt + 3077, prompt + 3079):
+            with patch.dict(frame, continued_prompt_tokens=value), self.assertRaises(ValueError):
+                corpus.strata_frames(admission)
+        frame['usage']['prompt_tokens'] += 1
+        admission['prompt_tokens'] += 1
+        frame['continued_prompt_tokens'] += 1
+        with self.assertRaisesRegex(ValueError, 'generation budget'):
+            corpus.strata_frames(admission)
+
     def test_strata_grading_binds_host_pressure_and_listener_ownership_in_bytes(self):
         admission = self.use_strata()
         reserve = admission['ram_reserve_bytes']

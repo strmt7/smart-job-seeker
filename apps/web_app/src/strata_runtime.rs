@@ -209,6 +209,9 @@ impl Session<'_> {
             "image_base64_sha256":waypoint_domain::sha256_hex(image.as_bytes()),
             "rendered_sha256":reply["rendered_sha256"],
             "image_tokens":image_tokens,"reasoning_tokens":reply["timing"]["reasoning_tokens"],"usage":usage});
+        if let Some(count) = reply["timing"].get("continued_prompt_tokens") {
+            frame["continued_prompt_tokens"] = count.clone();
+        }
         if let Some(recovery) = reply.get("recovery") {
             if !self.allow_image_recovery || !valid_recovery(recovery, &frame) {
                 return Err("Invalid Strata image recovery".into());
@@ -392,6 +395,19 @@ fn verify_generation(
         || prompt + spare_image_slots + completion > u64::from(CONTEXT_TOKENS)
     {
         return Err("Incomplete or out-of-order Strata generation".into());
+    }
+    if let Some(native) = reply["timing"].get("continued_prompt_tokens") {
+        // A Muse image continuation includes the answer boundary and the
+        // reasoning prefix in its second prefill. Do not charge them twice.
+        let window = limit.min(u64::from(CONTEXT_TOKENS) - prompt - spare_image_slots);
+        if !vision
+            || reply.get("recovery").is_some()
+            || reasoning != window - window / 4
+            || native.as_u64() != Some(prompt + reasoning + 6)
+            || completion < reasoning + 9
+        {
+            return Err("Invalid Muse image continuation".into());
+        }
     }
     Ok(UsageReport {
         prompt_tokens: prompt,
@@ -1359,6 +1375,33 @@ mod tests {
         recovery["tokens"] = json!(4096);
         recovery["repeated_tail"] = json!(3000);
         assert!(valid_recovery(&recovery, &expanded));
+    }
+
+    #[test]
+    fn muse_native_continuation_is_bound_to_the_image_and_answer_budget() {
+        let mut reply = json!({"sequence":1,"response":{},"invalid_answer":false,
+            "reasoning_present":true,"prompt_tokens":1635,
+            "timing":{"tokens":6181,"image_tokens":988,"reasoning_tokens":6144,"continued_prompt_tokens":7785}});
+        let check = |frame: &Value| verify_generation(frame, 1, Duration::ZERO, true);
+        assert_eq!(check(&reply).unwrap().prompt_tokens, 1635);
+        for (key, wrong) in [
+            ("reasoning_tokens", 6143),
+            ("tokens", 6150),
+            ("continued_prompt_tokens", 7784),
+        ] {
+            let mut changed = reply.clone();
+            changed["timing"][key] = json!(wrong);
+            assert!(check(&changed).is_err());
+        }
+        reply["timing"] =
+            json!({"tokens":3100,"reasoning_tokens":3072,"continued_prompt_tokens":4713});
+        assert!(verify_generation(&reply, 1, Duration::ZERO, false).is_err());
+        reply["timing"]["image_tokens"] = json!(1024);
+        reply["prompt_tokens"] = json!(CONTEXT_TOKENS - 4096);
+        reply["timing"]["continued_prompt_tokens"] = json!(CONTEXT_TOKENS - 4096 + 3078);
+        assert!(check(&reply).is_ok());
+        reply["prompt_tokens"] = json!(CONTEXT_TOKENS - 4095);
+        assert!(check(&reply).is_err());
     }
 
     #[test]
