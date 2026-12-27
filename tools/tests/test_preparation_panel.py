@@ -582,10 +582,10 @@ class PreparationPanelTests(unittest.TestCase):
     def test_build_ceiling_tracks_half_free_ram_and_the_physical_reserve(self):
         gib = 2**30
         budget = preparation.preparation_build_budget
-        for free, reserve, expected in [(32, 6, 8), (14, 6, 7), (15, 6, 7.5), (10, 6, 4), (8, 1, 4)]:
+        for free, reserve, expected in [(32, 6, 8), (14, 6, 7), (15, 6, 7.5), (11, 6, 5), (10, 1, 5)]:
             with self.subTest(free=free):
                 self.assertEqual(budget(free * gib, reserve * gib, 8 * gib), expected * gib)
-        for free, reserve in ((10, 6), (8, 1)):
+        for free, reserve in ((11, 6), (10, 1)):
             with self.assertRaises(preparation.AdmissionRefused) as refused:
                 budget(free * gib - 1, reserve * gib, 8 * gib)
             self.assertEqual(refused.exception.details, dict(available_bytes=free * gib - 1,
@@ -600,7 +600,7 @@ class PreparationPanelTests(unittest.TestCase):
             work = self.root / f'build-ram-{drop_at_launch}'
             work.mkdir()
             args = argparse.Namespace(fixture=None, interrupt=False)
-            available = 12 * gib if drop_at_launch else 10 * gib - 1
+            available = 12 * gib if drop_at_launch else 11 * gib - 1
             refusal = preparation.AdmissionRefused(11 * gib, 12 * gib)
             with (self.subTest(drop_at_launch=drop_at_launch),
                   patch.object(preparation, "preparation_source_state", return_value=({}, {})),
@@ -615,7 +615,7 @@ class PreparationPanelTests(unittest.TestCase):
                 self.assertEqual(call.args[4], (7 - i) * gib)
                 self.assertEqual(call.kwargs['host_reserve_bytes'], 6 * gib)
             receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
-            expected = refusal.details if drop_at_launch else dict(available_bytes=available, required_bytes=10 * gib)
+            expected = refusal.details if drop_at_launch else dict(available_bytes=available, required_bytes=11 * gib)
             self.assertEqual(receipt['admission_refusal'], dict(stage='build', **expected))
             self.assertFalse(receipt['complete'])
             self.assertEqual([s['name'] for s in receipt['steps']], ['seed'])

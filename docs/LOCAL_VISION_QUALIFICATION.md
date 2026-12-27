@@ -229,7 +229,12 @@ with the [isolated browser setup](#replay-a-stopped-review-in-the-compiled-works
 The test loads the current saved-form renderer and styles into an isolated
 document without a server or model. Check the initial view, the missing
 field or warning, absence of false verification and switching back to the
-parent page. The receipt binds eight screenshots at 390 and 1440 pixels.
+parent page. The receipt binds 18 screenshots across 390 and 1440 pixels.
+For a required field, verify that the scoped label appears once, unrelated
+warnings remain visible and the control to return to the stopped view works.
+Only a complete inventory with unique, unshortened labels can identify
+the required fields in the notice. Incomplete evidence retains the broader
+review prompt. Opening a stored attempt never enters an answer.
 
 These are synthetic view records. Exercise entry and navigation separately
 with a frozen rehearsal. A same-origin frame can appear in the parent

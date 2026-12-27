@@ -1252,11 +1252,11 @@ def verify_strata_workspace(root, receipt):
 def preparation_build_budget(available: int, reserve: int, ceiling: int) -> int:
     """Size a seed or build Job in bytes from a fresh physical RAM sample.
 
-    Keep the host reserve and the usual half-free allocation rule. The 4 GiB
-    floor leaves room above the observed single-job link peaks. A refusal
+    Keep the host reserve and the usual half-free allocation rule. The 5 GiB
+    floor leaves room above the observed 4.08 GiB test build. A refusal
     starts no child. The supervisor checks free RAM again before launch.
     """
-    minimum_mib = 4096
+    minimum_mib = 5 * 1024
     minimum = minimum_mib * MIB
     if any(type(n) is not int for n in (available, reserve, ceiling)) or (
             available < 0 or reserve <= 0 or ceiling < minimum):
