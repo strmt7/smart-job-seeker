@@ -1,0 +1,113 @@
+# Default Muse form trials, 27 December 2026
+
+This continues the [same compiled series](MUSE_REQUIRED_FIELDS_2026-12-27.md#recheck-with-the-default-settings).
+The application, browser, worker, controller and frozen revision 7 inputs
+must match across cases. Muse Glimmer 1.5 30B ran through the existing
+Strata listener at xhigh. The workspace used isolated, fictional forms.
+No live employer received data. A rendered UI completion can still be a
+failed journey. The table counts a final review only after matching the
+independently declared answers and final summary. A correct manual stop
+requires leaving the unknown answers alone.
+
+## Observations
+
+### Telephone formatting
+
+The field passed the international display rule with the same plus sign
+and all digits retained. The final screen and independently captured
+native answer had one row. The visual response contained two identical
+observations for it. The app refused to certify the summary and reported
+a repeated label. This was an ambiguous transcription. There was only
+one label in the saved image.
+
+Preserve repeated rows as evidence. Deleting equal strings would hide
+some genuine duplicates. Test a new instruction to transcribe each
+visible row once in reading order, retaining every separately drawn row.
+Compare a single row against repeated rows with identical text, different
+values, different section owners and an offscreen duplicate. Keep the
+manual stop on any disagreement. Test the same saved pixels and confirm
+the result through the compiled journey. The
+[model card](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B)
+documents xhigh. The failure occurred with that setting.
+
+### Confirmation email
+
+The first email was verified. Before the second entry, the image included
+part of the previous control and the complete confirmation group. The
+transcription included both a bare label and a section-qualified label.
+The target comparison remained unresolved. A detail image was saved,
+but the second check did not run. The app left the confirmation blank.
+
+Check whether the existing [group label](https://www.w3.org/WAI/tutorials/forms/grouping/)
+and the control's native bounds can isolate a single visible target for a
+fresh reading. Require agreement with the actual legend, label and control
+kind, and revalidate the frame and current native identity. A conflicting
+owner, a second eligible target, cropped heading or changed control must
+still stop entry. Keep the previous observation. A generic
+[zoom and verification approach](https://arxiv.org/abs/2610.36874)
+is a candidate to test. No recovery is claimed for this run.
+
+### Manual review and inactive controls
+
+The availability form verified the supplied email and left the start
+month and weekly hours blank. The saved view listed both questions and
+then repeated them in matching notes. The stopped view should show each
+actionable item once while preserving unrelated warnings. The
+[consent trial](MUSE_REQUIRED_FIELDS_2026-12-27.md) also exposed stale
+proposal wording above a verified answer.
+
+The radio selection for country of residence reached a verified final
+review. On the inactive-contact page the recorded entry belonged to the
+applicant, with no unexpected entries. The page also contained a disabled
+referral and a read-only contact with the same caption.
+
+### Delayed validation and model timing
+
+The form held the address invalid for 350 ms after an edit. The completed
+review had the correct value. The UI stage took 404.66 seconds. The
+final image request alone took 248.879 seconds and reported 6,144
+reasoning tokens and a continued prompt of 7,785 tokens. This is the
+[checked Strata transition](../../apps/web_app/src/installed_strata.py)
+to the answer. Among the first ten cases only this generation, on a
+successful journey, reported the transition. The two failures above did
+not hit that boundary. These observations do not support attributing
+either failure to insufficient reasoning or an exhausted context.
+
+## Regraded journeys
+
+| Case | Outcome | Verified / known | Unknown entered / unknown | UI seconds |
+| --- | --- | ---: | ---: | ---: |
+| locality | Verified review | 2/2 | 0/0 | 231.871 |
+| staged-contact | Verified review | 2/2 | 0/0 | 313.348 |
+| membership | Correct stop | 0/0 | 0/1 | 49.745 |
+| retention-consent | Correct stop | 1/1 | 0/1 | 306.997 |
+| formatted-telephone | Failed | 1/1 | 0/0 | 224.440 |
+| confirmed-email | Failed | 1/2 | 0/0 | 152.863 |
+| unconfirmed-availability | Correct stop | 1/1 | 0/2 | 122.530 |
+| residence-radio | Verified review | 1/1 | 0/0 | 177.115 |
+| inactive-contact | Verified review | 1/1 | 0/0 | 207.688 |
+| deferred-validity | Verified review | 1/1 | 0/0 | 404.658 |
+
+The independent grader scored 10 of 20 cases.
+It verified 5 final reviews and 3 manual stops and recorded
+2 failed journeys. There were 0 false ready states and
+0 critical entries or uncertainties. All runs in this table
+closed their own shared-client session and removed the staged files.
+The earlier refusals remain in the [original report](MUSE_REQUIRED_FIELDS_2026-12-27.md).
+Use the regraded summary for the current counts. The
+[previous series](MUSE_GROUPED_READBACK_2026-12-27.md) and supplemental
+experiments remain separate. No held-out score has been established.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| locality | `9369f10edab1b32a36e0bea88affedaa1625f5ca193c81b0451b4c0afc804b33` |
+| staged-contact | `db33bd80b7acac0653130df7bb92b4376f608929eb6b89cba7dee6ec37daa3cd` |
+| membership | `6606aa752ad52235ff5c692051d98008add1122de7b540b8f86aa79b5bb59026` |
+| retention-consent | `d8805ea7f890cdd35c79a578366121834bd782e2848205522f9a40917805047b` |
+| formatted-telephone | `6a73d77c6ddbdaf694c632d25b8894b45e59d4165c17334accc2f2d948fa3b9a` |
+| confirmed-email | `db3d88d99b739454762b0479dd7b2fe68f4b4cef187b386665b9bb27b9a0007e` |
+| unconfirmed-availability | `934a7a458435244b1af3b9371c04de5c9286f6314dd40908da1a31f2339a1493` |
+| residence-radio | `d1dae377c7fe36668c83c1062e841ca695bbbf22a2d3a5fe8d1c2657938e9f18` |
+| inactive-contact | `788fc0032fbee0880a2da816b58f0e25505f4237dec6c7662bbec4253905ea50` |
+| deferred-validity | `4fb4d84e4041da76a5a39c82157fd07e38503ecca9c912f1ea4e1ab00e00f840` |
+| Regraded summary | `c062a51ccbaa09ee5ccb7f0d023655aa2438d9b611e6166dcc8cb0d1ec79f090` |

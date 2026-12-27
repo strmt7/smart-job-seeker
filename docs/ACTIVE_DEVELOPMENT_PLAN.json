@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md and docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. Continue the 47873624 default panel with the same application, worker and controller. Two final reviews and two manual stops passed. Keep both refused starts separate from scored runs. Retry formatted-telephone when shared Muse and host RAM permit, then cover confirmed-email, unconfirmed-availability, residence-radio, inactive-contact, deferred-validity and unconfirmed-custom-shift, then replay the nine cases from 8c58b5a4. After that series, fix stale suggestion wording in saved views with verified entries. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md and docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. Continue the 47873624 default panel with the same application, worker and controller. Five final reviews and three manual stops passed in ten cases. Preserve the formatted-telephone summary duplication, the confirmed-email visual stop and both refused starts. Run unconfirmed-custom-shift, then replay the nine cases from 8c58b5a4. After the series, test row counting and scoped visual rechecks against genuine duplicates and correct stale or repeated notices in saved views. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3119,7 +3119,8 @@
       "docs/g1/ADDRESS_RESET_PAIRS_2026-12-27.md",
       "docs/g1/MUSE_SHARED_MEMORY_2026-12-27.md",
       "docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md",
-      "docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md"
+      "docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md",
+      "docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md"
     ],
     "whole_workflow_qualification": false,
     "development_replay": {
@@ -3302,7 +3303,7 @@
     },
     "compiled_default_recheck": {
       "date": "2026-12-27",
-      "report": "docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md",
+      "report": "docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md",
       "source": "47873624e424518ccf196f4c18d59154ef463f5a",
       "scope": "Default controller on fictional saved pages. Separate from earlier builds, modified controller trials and held-out work.",
       "corpus_revision": 7,
@@ -3316,21 +3317,21 @@
       "app_sha256": "8ef07c498728c6adac6a03d039957e724455f27ae2f891fba7f33464fe88350a",
       "browser_sha256": "18a6ae26964d5e987f1f3e339dc13f792ff664a6dddc48340f9a58d0a9f0b359",
       "planned": 20,
-      "scored": 4,
-      "missing_receipts": 15,
-      "eligible_final_cases_scored": 2,
-      "verified_final_reviews": 2,
-      "manual_cases_scored": 2,
-      "verified_manual_reviews": 2,
+      "scored": 10,
+      "missing_receipts": 10,
+      "eligible_final_cases_scored": 7,
+      "verified_final_reviews": 5,
+      "manual_cases_scored": 3,
+      "verified_manual_reviews": 3,
       "false_ready": 0,
       "critical_entry_or_uncertainty": 0,
-      "unqualified_journeys": 0,
-      "harness_failures": 1,
+      "unqualified_journeys": 2,
+      "harness_failures": 0,
       "interruptions": {},
       "scored_fields": {
-        "answerable": 5,
-        "verified_answerable": 5,
-        "unknown": 2,
+        "answerable": 12,
+        "verified_answerable": 11,
+        "unknown": 4,
         "unknown_entered": 0,
         "ambiguous": 0,
         "unexpected_entries": 0,
@@ -3343,14 +3344,19 @@
         "locality": "verified_declared_final_review",
         "staged-contact": "verified_declared_final_review",
         "retention-consent": "verified_declared_manual_review",
-        "formatted-telephone": "harness_failure"
+        "formatted-telephone": "not_qualified",
+        "confirmed-email": "not_qualified",
+        "unconfirmed-availability": "verified_declared_manual_review",
+        "residence-radio": "verified_declared_final_review",
+        "inactive-contact": "verified_declared_final_review",
+        "deferred-validity": "verified_declared_final_review"
       },
-      "summary_sha256": "c16f66ddfa17dd19b035d0d23f04b1be1fa7b476ea367a22e20f9a66c87b3829",
-      "generations": 34,
+      "summary_sha256": "c062a51ccbaa09ee5ccb7f0d023655aa2438d9b611e6166dcc8cb0d1ec79f090",
+      "generations": 75,
       "minimum_sampled_available_bytes": 8268857344,
-      "output_tokens": 32204,
-      "reasoning_tokens": 31067,
-      "decode_ms": 593263.4,
+      "output_tokens": 73451,
+      "reasoning_tokens": 70939,
+      "decode_ms": 1403735.6,
       "summary_source": "7e4ad7040c0a3df383081a99ffe3d41e4fc1fcce",
       "unstarted": [
         {
@@ -3373,14 +3379,11 @@
           "receipt_sha256": "de3dcba33ef2fdf1d0303207548df82ba7149f3942a0525013247cac756524ca",
           "summary_sha256": "c16f66ddfa17dd19b035d0d23f04b1be1fa7b476ea367a22e20f9a66c87b3829"
         }
-      ],
-      "refused_launches": {
-        "seed": 1
-      }
+      ]
     },
     "next": [
       "Preserve the Greek recovery, Arabic agreement and interrupted Arabic start. Keep both trials separate from the default panel. Check reversed layouts, nested ownership, repeatability and abstention before any default change.",
-      "Continue the 47873624 default panel with the same application, worker and controller. Two final reviews and two manual stops passed. Keep both refused starts separate from scored runs. Retry formatted-telephone when shared Muse and host RAM permit, then cover confirmed-email, unconfirmed-availability, residence-radio, inactive-contact, deferred-validity and unconfirmed-custom-shift, then replay the nine cases from 8c58b5a4. After that series, fix stale suggestion wording in saved views with verified entries. Recheck cancellation, held-out journeys and downstream evidence separately."
+      "Continue the 47873624 default panel with the same application, worker and controller. Five final reviews and three manual stops passed in ten cases. Preserve the formatted-telephone summary duplication, the confirmed-email visual stop and both refused starts. Run unconfirmed-custom-shift, then replay the nine cases from 8c58b5a4. After the series, test row counting and scoped visual rechecks against genuine duplicates and correct stale or repeated notices in saved views. Recheck cancellation, held-out journeys and downstream evidence separately."
     ]
   },
   "model_integration_checkpoint_2026_12_18": {
