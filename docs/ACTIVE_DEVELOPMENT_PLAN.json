@@ -1,10 +1,16 @@
 {
   "schema_version": 1,
-  "reviewed_on": "2026-11-20",
-  "reviewed_source": "3a90312c43a47124fc447f11eec1a634099490d7",
+  "readiness_review_2026_11_20": {
+    "reviewed_on": "2026-11-20",
+    "reviewed_source": "3a90312c43a47124fc447f11eec1a634099490d7",
+    "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
+    "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md"
+  },
+  "reviewed_on": "2026-12-27",
+  "reviewed_source": "edee4a5bee750089f8f45e826a4d87f5530e6848",
   "goal": "Continue the existing active Smart Jobseeker product-development goal",
-  "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
-  "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
+  "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md",
+  "assessment": "docs/RELEASE_READINESS_REVIEW_2026-12-27.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
   "next_task": "R02",
   "implementation_status": {
@@ -1430,6 +1436,28 @@
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
+    "head_sha": "edee4a5bee750089f8f45e826a4d87f5530e6848",
+    "ci_run": 52138828815,
+    "ci_conclusion": "success",
+    "coverage_run": 52138828582,
+    "coverage_conclusion": "success"
+  },
+  "latest_hosted_review": {
+    "date": "2026-12-27",
+    "remote_main": "edee4a5bee750089f8f45e826a4d87f5530e6848",
+    "checks": "current_hosted_checks",
+    "scope": "Ordinary push checks for the reviewed source. Counts observed on the repository dashboards at review time do not classify severity.",
+    "alert_inventory": {
+      "status": "read_only",
+      "open_counts": {
+        "code_scanning": 1,
+        "secret_scanning": 0,
+        "dependabot": 31
+      }
+    },
+    "manual_finding_changes": false
+  },
+  "hosted_checks_2026_12_02": {
     "head_sha": "85e27328100889e8d344a0cc3caa69470a2cd036",
     "ci_run": 46764331007,
     "ci_conclusion": "success",
@@ -1445,10 +1473,10 @@
     "codeql_conclusion": "success",
     "codeql_languages": ["actions", "javascript-typescript", "python"]
   },
-  "latest_hosted_review": {
+  "hosted_review_2026_12_02": {
     "date": "2026-12-02",
     "remote_main": "85e27328100889e8d344a0cc3caa69470a2cd036",
-    "checks": "current_hosted_checks",
+    "checks": "hosted_checks_2026_12_02",
     "scope": "Completed workflows on the recorded main revision at the time of this review.",
     "alert_inventory": {
       "status": "unavailable",
@@ -1461,7 +1489,7 @@
   "immediate_slices": [
     {
       "task": "R02",
-      "deliverable": "On the target Windows PC, verify the frozen intake, run the packet development case and regrade its retained evidence. Run all 84 held-out cases with --run-panel on one candidate. Pass each segment to --receipt-directory and report all 60 eligible journeys, 24 expected stops and any interruptions."
+      "deliverable": "Complete the two compiled development panels. Verify held-out intake provenance separately. Preserve the development-only runner and qualify the new blind mode with isolated controls."
     },
     {
       "task": "R07",
@@ -1485,11 +1513,12 @@
     }
   ],
   "immediate_sequence": [
-    "Qualify offline final review and deliberate stops (R02, R03, R04, R05).",
-    "Establish role identity, route reachability and fit accuracy (R07, R08).",
-    "Verify the reviewed document packet, learning and recovered history (R06, R09, R10).",
-    "Qualify the installed Windows workspace and resource lifecycle (R01, R11, R12).",
-    "Assemble the exact-revision evidence for the maintainer's decision (R13, R14)."
+    "Establish matched development and independent evaluation evidence (R02).",
+    "Reconcile live observations and stop unsafe effects. Test cancellation, recovery and shared resources throughout (R01, R03, R04, R05, R13).",
+    "Establish verified reachability, role identity, ranking and duplicate exclusion (R07, R08).",
+    "Verify factual PDF packets, correction reuse, browser and email archives and simulated recovery (R06, R09, R10).",
+    "Qualify the installed Windows workspace and supervised end-to-end outcomes (R11, R12).",
+    "Qualify channel-specific simulated delivery and assemble exact-source evidence for the maintainer (R05, R10, R14)."
   ],
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
@@ -1770,7 +1799,7 @@
         "docs/g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Qualify embedded drafting on complete frozen form and document tasks with the reviewed b12631 ROCm candidate, at 65,536 Q8/Q8 and xhigh. Use complete prior factual, form and styled-PDF outcomes as quality controls. Short after-boot probes reached 29.78 text and 37.33 form-image tok/s on reviewed ROCm and 57.45 and 71.53 on the private fork. Hold further fork work for an isolated Windows runner after the first replay lacked an exit receipt and Windows recorded an unexpected reboot. On that runner, match adapter load and vary replay and n-gram flags independently. Record native allocations, timing, long cold prefill, complete outcomes, repeated teardown and clean installation. Retain the representative 20+ tok/s target and 6 GiB host reserve.",
+      "next_action": "Qualify cancellation and durable task recovery under shared Muse contention. Close the tab during an active run, restart, and verify one saved result for the correct role. Measure status latency, teardown and actual host memory throughout.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -1926,7 +1955,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md and docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. Compare the default panels in docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md. At 47873624, ten of 13 final reviews and six of seven manual stops passed. Retain the four failures, two refused starts and inconclusive prompt trials. At 350ee770, 12 of 13 final reviews and all seven manual stops passed on the same development cases. Both uncertain entries are on address-reset. With model entry order enabled, a separate run verified all three address fields. Keep this result outside the default panel. See docs/g1/MUSE_ADDRESS_ORDER_2026-12-27.md for the separate paired Greek and Arabic study on the same app. Page order verified two of four, planned order three and planned order with grouped readback four. Keep both options experimental. Check replaced, cleared and stale dependent controls. Preserve disagreements and require fresh complete panels before promotion. Require 13 final reviews and seven correct manual stops. See docs/g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md for the nested-address and confirmed-email controls. Both reached final review with grouped readback off and on. Neither used strips. Recheck saved image evidence on the rebuilt app. Start new default and experimental comparisons on matching app bytes. Keep earlier panels separate. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Resume the partial compiled comparison from the missing-license-pdf receipt in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Seven final reviews and four expected stops verified, nine unscored. Finish both experimental and default 20-case panels on matching identities. Recover and compare the independent intake or freeze a separately authored replacement. Add a validated offline held-out evaluation mode before any blind Muse run. See docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -2058,7 +2087,7 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Use held-out model runs to verify caption and control assignment across clipping, transforms and frame boundaries. Revisit missing supporting requests only when native origin and representation evidence permits recovery. Keep incomplete employer layouts in review.",
+      "next_action": "Reproduce changing option inventories, hidden choices, detached frames and repeated sections. Check current native ownership and visible context after each dependency change. Separate missing capture resources from model errors.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Observed absent-Origin GET Stylesheet binding and strict capture/replay proof; malformed/conflicting/cross-type cases refused.",
@@ -2218,7 +2247,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Compiled tabbed and scripted editor holdouts reached final review. The embedded case exposed a 930-second two-call history plan and a later pre-entry deadline stop. Compare scoped history inputs and complete native-associated crops with the retained current paths at 64K and maximum effort. Preserve the separate answer audit, group and control identity, post-entry readback and final review. Exercise conflicting, duplicate and incomplete evidence. Integrate R05 before qualifying server-managed behavior.",
+      "next_action": "Compare model-selected ordering and grouped readback against matching defaults. Invalidate stale dependencies, recheck earlier entries at final review and stop unresolved cycles. Require all 13 eligible reviews, seven manual outcomes and zero critical errors on development cases before independent confirmation.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -2306,7 +2335,7 @@
         "Independently verify OS containment, network outcomes, document identities and stale/revoked authorization behavior.",
         "Keep live candidate interaction disabled; no finite test result becomes a zero-risk universal claim."
       ],
-      "next_action": "The browser reference library now commits the explicit grant spend, intent and state together and reuses the known-alias delivery conflict check. Continue before-effect isolation in the actual prefill and attachment routes. Qualify service-worker effects beyond the observed registration failure and independently measure established connections, unmanaged contexts and other transports. Retain manual stops on held-out and server-dependent layouts.",
+      "next_action": "Prove isolation before filling, attaching or navigating on the actual product paths. Trace synthetic autosave, background workers and interrupted uploads with owned receivers. Keep employer access read-only and preserve the no-send boundary.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Applies before each new action channel; do not wait for R04 to complete before enforcing containment."
@@ -2356,7 +2385,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Use the passed corrected styled cover-letter journey, which preserved DOCX formatting, verified all PDF text and visual pages and rejected stale edit evidence. Reproduce on ROCm and expand from this case and the paired French image-only letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, edit fidelity, exact hashes and independent visual review. Bind the accepted PDFs and provenance to archived form and email preparations.",
+      "next_action": "Run a multilingual Muse packet matrix through original templates, reviewed facts, edits, PDF conversion, text extraction and page-by-page visual checks. Verify exact attachment hashes after a correction and reopen. Preserve uncertain or unsupported edits for review.",
       "completed_scopes": [
         "Saved AcroForm values appeared in full-page and cropped native PDFium renders in the compiled Linux workspace. Dynamic XFA followed the manual review path.",
         "The compiled editor published the same 50-page French PDF edit as the previous build with pixels changed only on the edited page. Invisible text and mixed visible and occluded changes required manual review. A queue refused publication when any edit lacked rendered confirmation.",
@@ -2425,7 +2454,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Repeat the frozen 60-route, five-employer and 120-result search pilot on the target Windows app. Preserve its zero exact search URLs and one publisher-confirmed Lever destination. Verify source identity and application-link review; keep discovery, publisher observations, active vacancies, route reachability and access barriers separate. Extend the independent public cohort across unrelated sources and publication dates without treating talent networks, stale search results or shared posting IDs as vacancies. The eight-board archival extension already reaches November 2025 and preserves two same-posting reappearances and five metadata corrections; only independently confirmed recycled opening evidence may qualify that positive label.",
+      "next_action": "Repeat the 60-route and 120-result pilot, then add unseen employers and multilingual free web queries. Measure distinct current vacancies, reachable exact destinations, unresolved routes and false inclusions by source. Verify one result through import and restart.",
       "completed_scopes": [
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
@@ -2487,7 +2516,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Run the three frozen stock-reconciliation evidence controls in owned native sessions. The original first pass returned supported and the independent reviewer returned unknown without a reason; the paraphrase never completed review. Distinguish comparison-method evidence from an explicit resolved outcome before changing the rubric. Preserve two scored assessments, three unscored cases and zero passes. Once localized, qualify paraphrases and unrelated-evidence controls with exact runtime/input bindings. On CPU, freeze genuine longitudinal recycled requisitions and source-diverse observed destinations before tuning. Report complete unique workload, uncertain/unlabelled pairs, overlapping intake, retained decisions and application history. Shared requisition or posting destination is not proof of shared vacancy identity.",
+      "next_action": "Calibrate Muse fit against independent labels and the frozen rubric, including paraphrases and unknown constraints. Extend the 104-pair comparison with confirmed recycled roles. Exercise simultaneous browser and email attempts across aliases and reopen.",
       "completed_scopes": [
         "The five-case frozen grader checks both retained native answer hashes and the independent qualification response after the final proposal. Fictional controls exercised malformed, absent and incomplete responses, repeated and out-of-range IDs, and a valid retry.",
         "Users can select two saved jobs for manual comparison. All five missed pairs in the fictional corpus retained the selected keeper after reopening. Provider posting IDs can support a match within their assigned board. The seven targeted collision cases preserved same-board and employer-requisition evidence while removing an unsupported cross-board suggestion.",
@@ -2527,7 +2556,7 @@
         "Compare no optional guidance, selected curated guidance and automatic retrieval on identical held-out cases; pin the selected procedure version and include malicious and stale lessons.",
         "Promote only independently measured improvements without critical regressions; preserve intelligence and authorization boundaries."
       ],
-      "next_action": "Propose narrow structured lessons from retained failures and corrections with provenance and dependencies. Use the same frozen journeys to compare selected guidance, automatic retrieval and no optional guidance in owned native sessions. Include past expiry, changed revisions and conflicting reports.",
+      "next_action": "Compare no guidance, selected guidance and automatic retrieval on matched unseen variations. Validate scoped provenance, expiry and revoke actions. Promote only repeatable improvements without critical regressions.",
       "completed_scopes": [
         "Reviewed lessons can have an optional expiry date. The exact cutoff applies during retrieval, mapping and the final prefill check. The encrypted observation remains available for review and revision. Existing lessons without a date retain their prior eligibility."
       ],
@@ -2574,7 +2603,7 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Qualify a native rehearsal that stops before its worker returns a result. Bind canonical role, accepted PDF and destination to a durable attempt and an independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace. Exercise email packet recovery through the hosted Windows worker and the installed standard-user app. On CPU, retain the named record groups and nested pager focus/failed-read recovery; retest the exact installed candidate.",
+      "next_action": "Recover a complete browser and email attempt from the saved ad through reviewed PDFs, answers and captures. Interrupt before and after a simulated effect. Verify one-use approval, independently confirmed status or uncertainty and duplicate exclusion. No application sends.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-02: Linux and hosted Windows reopened 4,051 original attempts on 82 pinned pages, including 2,451 for one job. A later insert, restart, changed order, older exact PDF and same-length changed bytes all produced the independently expected results.",
@@ -2629,7 +2658,7 @@
         "Qualify SQLCipher/DPAPI migration, backup/restore, wrong-user/machine and deliberate export contracts.",
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
-      "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete native bundle on a clean Windows image. The revised installer passed fictional long-path and previous-runtime rollback checks in Windows PowerShell and PowerShell 7. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. The embedded draft head passed repeated short native checks at 64K with higher decode throughput and about 1.8 GiB additional Job commit. Qualify any optional acceleration using matched complete workflows and the existing host reserve.",
+      "next_action": "Qualify official first-run setup and repair for missing or relocated Strata and desktop tools. Exercise clean standard-user install, offline recovery, upgrade, encrypted migration, backup, restore, uninstall and owned cleanup on the same supported candidate.",
       "completed_scopes": [
         "2026-12-03: the installed standard-account CPU bundle reopened the exact export, unsent message and PDFs after the encrypted restore. The compiled Linux previous-schema recovery preserved those same artifacts across schema 68 to 69. The combined Windows work remains tracked in the release plan.",
         "2026-12-03: automatic PDF setup verifies and reuses bundled tools. The compiled Linux app retained the managed pointer during an explicit repair and used the package when the managed interpreter failed. Hosted Windows run 47163524020 verified the packaged path and terminal replay under a fresh standard account, rendered the converted DOCX, and passed repair, encrypted restore, exact tracker export, removal, and cleanup.",
@@ -2677,7 +2706,7 @@
         "Implement every displayed control with persisted observable behavior and consistent pressed/loading/stopped states.",
         "Inspect screenshots under drag bounds, narrow/wide sizes, real zoom, long text and available DPI/accessibility conditions."
       ],
-      "next_action": "Complete the screen and state matrix on the installed Windows app. Run supported Chrome and Edge DPI and browser-zoom checks, screen-reader follow-up, dependency setup and blocked states, storage changes, email rehearsal and the tray lifecycle. Use the cloud visual and endpoint receipts for the exercised workspace controls. Include actual spoken record-group context, busy/completion state and nested-pager retry/focus on the target Windows desktop.",
+      "next_action": "Trace every setting and its saved behavior through the installed workflow. Check drag resizing, zoom, modal recovery and status across widths and locales. Track actual Windows tray, display scaling and assistive-technology evidence separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
@@ -2732,7 +2761,7 @@
         "Inventory disposable owned artifacts with dry-run retention; preserve referenced failures and unrelated resources.",
         "Select checks by actual changes; verify exit, host headroom and absence of unexpected persistent development registrations."
       ],
-      "next_action": "Keep coverage and lifecycle receipts tied to exact sources and paths. Extract production owners along exercised paths, confirm hosted Windows agent/browser checks, and validate dry-run retention without touching native evidence. Preserve complete two-sided queue counts, independently bound destination/query labels and private raw captures outside Git. Retain the Windows PowerShell 5.1 Get-FileHash autoload limitation separately. Retain the byte-identical archive renderers, documented paging lifecycle and exact checked-in headless qualifier. Retain the measured JavaScript parameter/return audit, single-block-tag-line convention, exact non-comment parse comparisons and bounded test source extraction.",
+      "next_action": "Extract only exercised shared responsibilities. Verify paired behavior, input bindings, bounded storage and owned teardown. Retain dated evidence and unresolved detector findings. Run focused regressions and one integrated validation per coherent change.",
       "completed_scopes": [
         "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
         "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation.",
@@ -2794,7 +2823,7 @@
         "Bind installer, model, corpus, recovery and UI evidence; report remaining unsupported scope.",
         "Tell the user what is ready and what remains; do not publish a release or send applications."
       ],
-      "next_action": "Maintain this gate-based readiness review alongside exact-source checks. No completion percentage/date or release candidate claim until complete journeys, held-out/model/document/write-isolation and clean-host evidence qualify. User alone decides release."
+      "next_action": "Assemble a source-bound readiness matrix after the prerequisite packages qualify. Separate supervised preparation, simulated delivery and external confirmation. Include unsupported scenarios, missing evidence and unresolved findings for the maintainer. Do not release."
     }
   ],
   "original_reviewed_source": "4acb9a955bcb961ad7a27cb9538e77bb0e03a547",
@@ -2808,8 +2837,7 @@
   },
   "execution_policy": {
     "heavy_concurrency": 1,
-    "development_host_ram_reserve_bytes": 3221225472,
-    "native_model_host_ram_reserve_bytes": 6442450944,
+    "host_ram_reserve": "At least ceil(Windows-visible physical bytes / 10) available before and during work. Respect stricter per-operation requirements and defer on shared host pressure.",
     "validation": "Focused changed-mechanism regressions, then one coherent workspace/build pass; reuse only applicable identity-bound evidence.",
     "checkpoint": "Record source, model/config/input identities, result denominator, next failure and owned-resource teardown; do not overwrite historical reports.",
     "publication": "Coherent tested main checkpoints, infrequent pushes; user alone decides release.",
@@ -3094,7 +3122,7 @@
     "whole_workflow_qualification": false,
     "all_packages_complete": false
   },
-  "reviewed_source_scope": "reviewed_on and reviewed_source identify the original readiness assessment. implementation_status identifies the current product evidence and execution plan. Native reports and hosted checks each identify their own revision.",
+  "reviewed_source_scope": "reviewed_source identifies the latest product assessment. implementation_status retains the dated CPU package checkpoint. Each subsequent model, package and hosted report identifies its own source.",
   "immediate_sequence_2026_11_26": [
     "R01-R06/R10: qualify native styled documents, frozen conditional forms and the authority boundary through compiled routes",
     "R01/R05/R08/R10: extend the existing durable source run, then replace separate approval and intent writes with one transaction in fictional-receiver scope",
@@ -3123,7 +3151,8 @@
       "docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md",
       "docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md",
       "docs/g1/MUSE_ADDRESS_ORDER_2026-12-27.md",
-      "docs/g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md"
+      "docs/g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md",
+      "docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md"
     ],
     "whole_workflow_qualification": false,
     "development_replay": {
@@ -3463,9 +3492,23 @@
       "summary_source": "350ee770fc026ed3b27d4789efd39d7e09035267",
       "unstarted": []
     },
+    "compiled_combined_trial": {
+      "date": "2026-12-27",
+      "report": "docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md",
+      "source": "edee4a5bee750089f8f45e826a4d87f5530e6848",
+      "corpus_revision": 7,
+      "planned": 20,
+      "scored": 11,
+      "verified_final_reviews": 7,
+      "verified_manual_reviews": 4,
+      "missing_receipts": 9,
+      "last_receipt_case": "missing-license-pdf",
+      "regrade_sha256": "797a446454869c1defb6366bbb4f7a1c62772c3da64301d5257973e48aa072d7",
+      "scope": "Experimental model order plus grouped readback, detail zoom off. Partial development only. No change to product defaults."
+    },
     "next": [
-      "Preserve the Greek recovery, Arabic agreement and interrupted Arabic start. Keep both trials separate from the default panel. Check reversed layouts, nested ownership, repeatability and abstention before any default change.",
-      "Compare the default panels in docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md. At 47873624, ten of 13 final reviews and six of seven manual stops passed. Retain the four failures, two refused starts and inconclusive prompt trials. At 350ee770, 12 of 13 final reviews and all seven manual stops passed on the same development cases. Both uncertain entries are on address-reset. With model entry order enabled, a separate run verified all three address fields. Keep this result outside the default panel. See docs/g1/MUSE_ADDRESS_ORDER_2026-12-27.md for the separate paired Greek and Arabic study on the same app. Page order verified two of four, planned order three and planned order with grouped readback four. Keep both options experimental. Check replaced, cleared and stale dependent controls. Preserve disagreements and require fresh complete panels before promotion. Recheck cancellation, held-out journeys and downstream evidence separately. See docs/g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md for the nested-address and confirmed-email controls. Both reached final review with grouped readback off and on. Neither used strips. Recheck saved image evidence on the rebuilt app."
+      "Resume the partial compiled comparison from the missing-license-pdf receipt in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Seven final reviews and four expected stops verified, nine unscored. Finish both experimental and default 20-case panels on matching identities. Recover and compare the independent intake or freeze a separately authored replacement. Add a validated offline held-out evaluation mode before any blind Muse run. See docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md.",
+      "Compare model-selected ordering and grouped readback against matching defaults. Invalidate stale dependencies, recheck earlier entries at final review and stop unresolved cycles. Require all 13 eligible reviews, seven manual outcomes and zero critical errors on development cases before independent confirmation."
     ]
   },
   "model_integration_checkpoint_2026_12_18": {

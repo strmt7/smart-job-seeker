@@ -1,5 +1,13 @@
 # Known limitations register (T050)
 
+The [current review](docs/RELEASE_READINESS_REVIEW_2026-12-27.md) distinguishes
+missing features from missing evidence. The [complete Muse development run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md)
+lost an earlier address value after a dependent selection. The
+[combined experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md) recovered that
+case, with nine cases still outstanding. The original independent evaluation
+archive has not been located. The current Strata launcher permits fictional
+development cases only. We have no measured completion rate on unseen employers.
+
 The [installed Strata comparison](docs/g1/STRATA_INSTALLED_2026-12-26.md)
 found two errors in eight synthetic checks with the saved Qwen profile.
 It misspelled an employer and inferred a denial from missing evidence.
@@ -7,8 +15,9 @@ Muse passed the eight checks with DFlash. Neither result establishes
 accuracy across complete applications.
 
 The [Strata workspace profile](docs/RUNTIME_SETUP.md#strata-workspace-profile)
-is an explicit development selection. The new mixed document and answer
-routes need independent GPU qualification before a default change. The
+uses an existing compatible Muse installation by default on Windows.
+Automatic provisioning on a clean host and independent qualification of
+the mixed document and answer routes remain open. The
 [eight recent rehearsal starts](docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md)
 include a GPU headroom stop. They used the preceding build.
 

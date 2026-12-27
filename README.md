@@ -294,16 +294,19 @@ is documented separately. [Current limitations](KNOWN_LIMITATIONS.md)
 
 ## Release status and development
 
+Smart Jobseeker is in development. The last complete
+[Muse practice run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md) reached final
+review on 12 of 13 eligible forms and correctly paused on seven more.
+The [next experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md) is incomplete.
+Independent evaluation, verified discovery, complete document packets, installed
+setup and delivery qualification remain open. No application was sent.
+
 The 6 December 2026 CPU qualification passed ordinary hosted Windows CI,
 coverage and a fresh standard-user installation on source `8f7f8071`.
-This verifies the recorded package and fictional workflows, not a release.
-Actual target-desktop interaction, independent longitudinal vacancy evidence
-and the separate native-model and cybersecurity gates remain open.
+Those results cover the recorded package and fictional workflows.
 [Exact CPU qualification](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#final-exact-source-standard-user-cpu-qualification)
 
-The release plan and active queue record remaining acceptance criteria.
-Historical measurements describe the source and workload named in their receipts.
-[Release and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) · [Historical qualification](docs/g6/RELEASE_READINESS.md)
+[Readiness review](docs/RELEASE_READINESS_REVIEW_2026-12-27.md) · [Implementation plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md) · [Active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) · [Historical qualification](docs/g6/RELEASE_READINESS.md)
 
 ## Workspace layout
 
