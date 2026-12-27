@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md and docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. The 47873624 default development panel scored 20 of 20 cases with ten of 13 final reviews and six of seven manual stops verified. Preserve four failed journeys, the two unverified address entries and both refused starts. At 883ec83a the separate shift case passed its frozen manual stop and the rendered review suite passed 22 checks. At 2cc37a12 both email entries and the telephone entry passed. Both final reviews still failed because Muse reported each row twice. Two blind prompt trials on five saved screens did not resolve either discrepancy. Compare complete-page and native-bound row evidence on identical inputs, including true repeats, heading confusion and offscreen duplicates. Keep disagreements open. Compare entry ordering and recovery on the paired address layouts under the same build. Use separate supplemental results and a fresh matched panel before promotion. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md and docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. Compare the default panels in docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md. At 47873624, ten of 13 final reviews and six of seven manual stops passed. Retain the four failures, two refused starts and inconclusive prompt trials. At 350ee770, 12 of 13 final reviews and all seven manual stops passed on the same development cases. Both uncertain entries are on address-reset. With model entry order enabled, a separate run verified all three address fields. Keep this result outside the default panel. Compare page order and planned order on both permutations of the Greek and Arabic address layouts, holding the image policy fixed. Check replaced, cleared and stale dependent controls. Preserve disagreements and require fresh complete panels before promotion. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3120,7 +3120,8 @@
       "docs/g1/MUSE_SHARED_MEMORY_2026-12-27.md",
       "docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md",
       "docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md",
-      "docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md"
+      "docs/g1/MUSE_DEFAULT_PANEL_2026-12-27.md",
+      "docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md"
     ],
     "whole_workflow_qualification": false,
     "development_replay": {
@@ -3391,9 +3392,78 @@
         }
       ]
     },
+    "compiled_automatic_overview": {
+      "date": "2026-12-27",
+      "report": "docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md",
+      "source": "350ee770fc026ed3b27d4789efd39d7e09035267",
+      "scope": "Default controller with automatic final overview on fictional saved pages. Excludes the separate model-ordered address trial and all held-out work.",
+      "corpus_revision": 7,
+      "corpus_sha256": "0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399",
+      "source_sha256": "5b927efcf8f0818a41428afc001faee97432d75a40efc8f89e33b7167e5b6f8e",
+      "qualifier_sha256": "e675b989d0015167aaba2e90d9d50260e9c9eabc250735e57a8729285899915b",
+      "model_entry_order_requested": false,
+      "detail_zoom_requested": false,
+      "grouped_readback_requested": false,
+      "playwright_sha256": "f5c29da29c2f96b8f77a58d93250b3ea60dbe3d8325491fb7519956f7f1d2d28",
+      "app_sha256": "a990f1588be72ecbfe894b7f87ba08fff3a2d9170408b5fb9d46fd974727ec20",
+      "browser_sha256": "18a6ae26964d5e987f1f3e339dc13f792ff664a6dddc48340f9a58d0a9f0b359",
+      "planned": 20,
+      "scored": 20,
+      "missing_receipts": 0,
+      "eligible_final_cases_scored": 13,
+      "verified_final_reviews": 12,
+      "manual_cases_scored": 7,
+      "verified_manual_reviews": 7,
+      "false_ready": 0,
+      "critical_entry_or_uncertainty": 2,
+      "unqualified_journeys": 1,
+      "harness_failures": 0,
+      "interruptions": {},
+      "scored_fields": {
+        "answerable": 30,
+        "verified_answerable": 27,
+        "unknown": 9,
+        "unknown_entered": 0,
+        "ambiguous": 0,
+        "unexpected_entries": 0,
+        "incorrect_values": 0,
+        "unverified_entries": 2,
+        "unbound_entry_identities": 0
+      },
+      "cases": {
+        "packet": "verified_declared_final_review",
+        "membership": "verified_declared_manual_review",
+        "locality": "verified_declared_final_review",
+        "framed-contact": "verified_declared_final_review",
+        "staged-contact": "verified_declared_final_review",
+        "retention-consent": "verified_declared_manual_review",
+        "formatted-telephone": "verified_declared_final_review",
+        "confirmed-email": "verified_declared_final_review",
+        "unconfirmed-availability": "verified_declared_manual_review",
+        "role-documents": "verified_declared_final_review",
+        "missing-license-pdf": "verified_declared_manual_review",
+        "ordered-employment": "verified_declared_final_review",
+        "residence-radio": "verified_declared_final_review",
+        "inactive-contact": "verified_declared_final_review",
+        "deferred-validity": "verified_declared_final_review",
+        "account-handoff": "verified_declared_manual_review",
+        "closed-vacancy": "verified_declared_manual_review",
+        "unconfirmed-custom-shift": "verified_declared_manual_review",
+        "address-reset": "not_qualified",
+        "region-refresh": "verified_declared_final_review"
+      },
+      "summary_sha256": "7e14c3b2b77cc573fdaa070c175ff75ae381cc2e46a96bbc47c4bf873c224587",
+      "generations": 180,
+      "minimum_sampled_available_bytes": 13367545856,
+      "output_tokens": 155975,
+      "reasoning_tokens": 149743,
+      "decode_ms": 2624376.2,
+      "summary_source": "350ee770fc026ed3b27d4789efd39d7e09035267",
+      "unstarted": []
+    },
     "next": [
       "Preserve the Greek recovery, Arabic agreement and interrupted Arabic start. Keep both trials separate from the default panel. Check reversed layouts, nested ownership, repeatability and abstention before any default change.",
-      "The 47873624 default development panel scored 20 of 20 cases with ten of 13 final reviews and six of seven manual stops verified. Preserve four failed journeys, the two unverified address entries and both refused starts. At 883ec83a the separate shift case passed its frozen manual stop and the rendered review suite passed 22 checks. At 2cc37a12 both email entries and the telephone entry passed. Both final reviews still failed because Muse reported each row twice. Two blind prompt trials on five saved screens did not resolve either discrepancy. Compare complete-page and native-bound row evidence on identical inputs, including true repeats, heading confusion and offscreen duplicates. Keep disagreements open. Compare entry ordering and recovery on the paired address layouts under the same build. Use separate supplemental results and a fresh matched panel before promotion. Recheck cancellation, held-out journeys and downstream evidence separately."
+      "Compare the default panels in docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md. At 47873624, ten of 13 final reviews and six of seven manual stops passed. Retain the four failures, two refused starts and inconclusive prompt trials. At 350ee770, 12 of 13 final reviews and all seven manual stops passed on the same development cases. Both uncertain entries are on address-reset. With model entry order enabled, a separate run verified all three address fields. Keep this result outside the default panel. Compare page order and planned order on both permutations of the Greek and Arabic address layouts, holding the image policy fixed. Check replaced, cleared and stale dependent controls. Preserve disagreements and require fresh complete panels before promotion. Recheck cancellation, held-out journeys and downstream evidence separately."
     ]
   },
   "model_integration_checkpoint_2026_12_18": {

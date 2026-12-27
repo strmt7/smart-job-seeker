@@ -364,3 +364,9 @@ experiments remain separate. No held-out score has been established.
 | role-documents | `0c8a1536f927fb38fe23881e5a7fa3e88ea41e2a06ff440a8d4ff6b6e451c640` |
 | address-reset | `55b1ad40c3158af62302c890099e8b308cea1941a912aa28ee814d3df08840f1` |
 | Regraded summary | `6bda5caba36696ff2e6a0ab2eccbd255c30afdd4b41bb740f927e3cb5da7e42f` |
+
+## Follow-up
+
+The [complete review comparison](MUSE_COMPLETE_REVIEW_2026-12-27.md)
+retains this panel as the baseline. It covers the image trials and
+the subsequent 20 cases on one new build.
