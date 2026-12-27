@@ -294,10 +294,10 @@ is documented separately. [Current limitations](KNOWN_LIMITATIONS.md)
 
 ## Release status and development
 
-Smart Jobseeker is in development. The last complete
-[Muse practice run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md) reached final
-review on 12 of 13 eligible forms and correctly paused on seven more.
-The [next experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md) is incomplete.
+Smart Jobseeker is in development. In a [matched Muse practice run](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison)
+the default settings reached final review on 12 of 13 eligible forms.
+An experimental change recovered the last form. Both settings correctly
+paused on seven more. These cases were used during development.
 Independent evaluation, verified discovery, complete document packets, installed
 setup and delivery qualification remain open. No application was sent.
 

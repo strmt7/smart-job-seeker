@@ -81,3 +81,34 @@ inventory of revision 7 resolved all declared documents of the 20
 development cases. Fourteen cases had additional bodies. There were
 20 distinct openings and 16 distinct additional bodies. This inventory
 did not include any held-out inputs.
+
+## Supplemental development panels on 27 December
+
+The [combined preflight](../FORM_EVALUATION.md#check-every-development-panel-before-independent-evaluation)
+was exercised against five private development panels on Windows. The
+inventory contained 62 case records across overlapping revisions. All
+declared documents resolved. These are development exposures, not 62
+independent applications. The digests below identify the bytes observed
+during the check. Preserve independent freeze records as the authority.
+
+| Development panel | Cases | SHA-256 |
+| --- | ---: | --- |
+| Revision 5 | 18 | `f0a0b9513eb2b2a38fcfec10c6213387866fc3412d4c1911137d986ee116d3bf` |
+| Revision 6 | 19 | `a0220512ff64ef393ec3e92b38e713b1f0474da4bcdcbc4120dc475ef20b39c6` |
+| Revision 7 | 20 | `0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399` |
+| Address pairs | 4 | `5589df1e6ebc24ffae7751c7fbf4f1fc92aabba729050eadd6e46432829e3732` |
+| Nested captions | 1 | `93b6bca365a141991b1a9c289233fc1880794d643de124301314b34cb78c36c3` |
+
+A disposable control reused the nested opening body under a different
+origin, case ID and family. Comparing against revision 7 alone reported
+no overlap. Including the other four corpora found exactly one affected
+case through the opening bytes and stopped before candidate staging.
+No other category matched. SHA-256 of the sorted compact JSON report was
+`2609d0ef09b70df801b47d465fe9f40a2fde9133c24cc7d188f00ff21b86315b`.
+The temporary control directory was removed.
+
+Twenty tests passed in `tools.tests.test_compare_form_intakes`. They
+include a synthetic 60-eligible and 24-manual input check, missing
+coverage, tampered candidate bytes, duplicate pairs, supplementary
+overlaps and CLI privacy. No model or browser ran for these checks.
+The historical held-out input transfer is still unverified.

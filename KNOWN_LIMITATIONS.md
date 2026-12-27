@@ -3,8 +3,9 @@
 The [current review](docs/RELEASE_READINESS_REVIEW_2026-12-27.md) distinguishes
 missing features from missing evidence. The [complete Muse development run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md)
 lost an earlier address value after a dependent selection. The
-[combined experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md) recovered that
-case, with nine cases still outstanding. The original independent evaluation
+[combined experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison)
+recovered that case and preserved the other 19 outcomes. Only one case
+used grouped readback. The original independent evaluation
 archive has not been located. The current Strata launcher permits fictional
 development cases only. We have no measured completion rate on unseen employers.
 

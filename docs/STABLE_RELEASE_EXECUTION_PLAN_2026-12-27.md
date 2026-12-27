@@ -52,15 +52,16 @@ after the first three checkpoints below and after the blind run.
 
 ## Next three checkpoints
 
-### 1. Finish one matched comparison | R02, R04
+### 1. Assess the matched comparison | R02, R04
 
 * Keep the [combined trial](g1/MUSE_COMBINED_PANEL_2026-12-27.md) separate from
   [previous default results](g1/MUSE_COMPLETE_REVIEW_2026-12-27.md).
   Resume only after the last validated receipt with the same revision 7 corpus,
   application, browser, qualification sources, profile, rendering policy and switches.
   If an identity differs, start a separate comparison. Never overwrite the earlier results.
-* Complete the 20-case combined panel and a full default panel with matching inputs
-  and executable. Retain refusals, partial runs, intervention, timing and adverse results.
+* The [20-case comparison](g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison)
+  now has both arms on matching inputs and executable. Preserve the default address
+  failure. Retain refusals, partial runs, intervention, timing and adverse results.
   Verify the native field identity and observed value, screenshot linkage, attachment
   hash, final overview and reopened workspace independently. Compare every case,
   including the one with zero model calls. If the combined option regresses, use
@@ -80,7 +81,8 @@ after the first three checkpoints below and after the blind run.
    a separate private, versioned set with a custodian independent of development.
    Freeze eligibility, family ancestry, source permissions, languages, native truth,
    page transitions and terminal outcomes before the controller sees it.
-2. Run [input preflight](FORM_EVALUATION.md) and [compare both inventories](../tools/compare_form_intakes.py).
+2. Run [input preflight](FORM_EVALUATION.md#check-every-development-panel-before-independent-evaluation)
+   and [compare all development panels](../tools/compare_form_intakes.py).
    Reject overlapping ancestry, aliases of the same captured resource, missing bytes,
    altered profiles or unresolved eligibility. Check visually related templates separately.
    Keep the answer key inaccessible to model calls, screenshots supplied as inputs,

@@ -1,14 +1,16 @@
 # Muse combined form trial | 27 December 2026
 
-**Partial result, 11 of 20 scored.** This is a compiled Windows development
-experiment at `edee4a5bee750089f8f45e826a4d87f5530e6848`. It follows
+**Complete development result.** All 13 eligible forms reached final review.
+Seven cases correctly paused for manual input or an unavailable route.
+The compiled Windows experiment started at
+`edee4a5bee750089f8f45e826a4d87f5530e6848`. It follows
 [the saved review changes](MUSE_REVIEW_EVIDENCE_2026-12-27.md). Each case
 used fictional data in an isolated headless workspace. No employer
 interaction or application delivery took place.
 
-## Comparison
+## First checkpoint
 
-Revision 7 ran in canonical order in two consecutive segments of three
+The first 11 cases of revision 7 ran in two consecutive segments of three
 and eight cases. Both used the same executable, browser, qualifier and
 corpus. The compiled launcher used `--strata`, `--model-entry-order` and
 `--strata-grouped-readback` with field detail zoom off. The shared Muse
@@ -29,8 +31,8 @@ all three exactly once.
 
 The 11 receipts contained zero unexpected entries, wrong or unverified
 values, critical uncertainties, false-ready outcomes or harness failures.
-Nine planned cases have no receipt yet. Six require final review and
-three require a deliberate stop. The panel is incomplete.
+At this checkpoint nine cases remained unscored. Six required final
+review and three required a deliberate stop.
 
 | Outcome | Cases |
 | --- | --- |
@@ -43,7 +45,7 @@ lost the city after selecting a country. The executable and experiment
 settings both differ. Only a matched comparison can establish the effect
 of the changed controls. No default was promoted.
 
-## Resource observations
+## First checkpoint resources
 
 The 11 UI stages took 3,053.772 seconds in total. Ten cases made 91
 generations with 76,293 output tokens, including 73,250 reasoning tokens.
@@ -74,9 +76,82 @@ errors. Private evidence stays outside Git.
 The [compiled launcher](../../tools/qualify_preparation_ui.py) accepted the
 `missing-license-pdf` receipt in a read-only continuation check. Its nine
 remaining case IDs matched the independent regrade. The frozen inputs
-verified again. Resume with that receipt as `--after-receipt`, starting
-at `ordered-employment`.
-Regrade all segments together into a new output and compare with a
-separate matched default panel. Keep partial results and any failure
-in the denominator. The [held-out intake](FORM_INTAKE_COMPARISON_2026-12-26.md)
+verified again. The third segment used that receipt as `--after-receipt`,
+starting at `ordered-employment`. The [held-out intake](FORM_INTAKE_COMPARISON_2026-12-26.md)
 is independent of this work.
+
+## Complete combined run
+
+The last nine cases ran at `1159cc6b` after documentation changes.
+The executable, compiled sources, package manifest, qualifier, browser,
+runtime profile, controller settings and corpus stayed the same across
+all three segments. Regrading the three directories together yielded
+the following observations. The partial reports above are subsets of
+this run. Each case contributed once.
+
+| Measure | Observed |
+| --- | ---: |
+| Eligible final reviews | 13/13 |
+| Correct manual outcomes | 7/7 |
+| Verified answerable fields | 30/30 |
+| Unknown fields left untouched | 9/9 |
+| Original candidate snapshots verified | 20/20 |
+| Wrong, unbound, unverified or unexpected entries | 0 |
+| False ready, missing receipts or harness failures | 0 |
+
+Muse planned the order on seven views in six cases. Of 16 planned
+entries, 15 were attempted and verified. One lost its binding after
+a refresh and was discarded. Only `address-reset` changed the order
+of the attempted prefix. It was also the only case to use a matched
+grouped text read. Most of the panel therefore tests whether the
+options preserve existing behavior. It offers little evidence about
+their benefit across unrelated dependent controls.
+
+The 20 UI stages totaled 5,469.452 seconds. Across 19 cases with
+inference, 197 generations produced 164,371 output tokens, including
+157,638 reasoning tokens, over 2,792.1524 decode seconds. That is
+58.87 tokens per decode second. Peak UI job commit was 539,873,280
+bytes. Minimum sampled available physical RAM was 10,552,111,104
+bytes against a 6,830,538,752-byte reserve.
+
+All cases removed their tracked staging files. The three private output
+directories retained 20,867,608 allocated bytes with no model or DLL
+copies. The complete independent regrade has SHA-256
+`e1d0a15cc5b68c1f1843ff9929849076edeb24802b7d1518a8b6092ca3c73e7c`.
+
+## Matched default comparison
+
+The same build then ran all 20 cases in one fresh default segment. The
+launcher exited 1 because the address case did not qualify. Its receipt
+remained in the denominator. The independent regrade used all four segment
+directories and `--baseline-receipt-directory` for the default segment.
+All 20 pairs were scored. No identity evidence was missing. Only the
+requested and effective order and grouped readback settings differed.
+The experimental regrade matched the preceding report field for field.
+
+| Measure | Default | Model order and grouped readback |
+| --- | ---: | ---: |
+| Verified final reviews | 12/13 | 13/13 |
+| Correct manual outcomes | 7/7 | 7/7 |
+| Verified answerable fields | 27/30 | 30/30 |
+| Unknown answers entered | 0/9 | 0/9 |
+| Unverified entries | 2 | 0 |
+| Wrong values or false readiness | 0 | 0 |
+| Generations | 180 | 197 |
+| Output tokens | 155,657 | 164,371 |
+| Decode tokens per second | 58.06 | 58.87 |
+| Total UI seconds | 4,718.425 | 5,469.452 |
+
+Both settings verified the same 19 outcomes. On `address-reset`, the
+default verified zero of three answers and left two entries uncertain.
+The experiment verified all three. No outcome regressed. The one paired
+gain does not separate the two interventions. The arms ran sequentially
+under different shared load, so elapsed times do not isolate performance.
+The default retained 20,559,888 allocated evidence bytes after staging
+cleanup. There were no residual model or DLL copies in its output.
+
+Keep both switches experimental. Repeat on independently authored
+dependency changes, shifted labels and manual stops before promotion.
+The two panels share a development corpus. Neither measures unseen
+employer completion. Paired report SHA-256
+`3eeceec3d1e84e5058ad0b3f3fe490a9e9d9b2486bbd6173dc42f202a4743c0e`.

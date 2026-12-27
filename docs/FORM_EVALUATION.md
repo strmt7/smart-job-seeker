@@ -751,9 +751,9 @@ regenerated from the same source revision on a Windows runner.
 A privately transferred corpus can retain an absolute source path from its
 original machine. Supply `--source-directory` with the restored case directory
 under `target`. Its inventory, replay, candidate, PDF and truth hashes still bind
-the inputs. Verify each case on CPU before allocating a model. The same arguments
-work for the Windows run with `--package`, `--node`, `--playwright` and
-`--model-directory` in place of `--preflight-only`.
+the inputs. Verify each case on CPU before allocating a model. The Windows
+Muse launcher currently accepts only fictional development cases. Do not
+relabel independent inputs to run them.
 
 ```powershell
 $panel = Resolve-Path 'target/evaluation'
@@ -771,14 +771,52 @@ the counts by partition, the corpus hash and a digest over the ordered case,
 candidate and archive bindings. Use the second command to inspect one case.
 Both commands run before inference and keep expected answers out of model input.
 
+### Check every development panel before independent evaluation
+
+Include earlier revisions and separately authored controls that informed
+development. A check against the latest panel alone can miss reused material.
+Supply the original SHA-256 digests from the freeze records. Each supplementary
+corpus must sit beside its case directories. Pass one `--additional-development`
+pair per extra panel. Use a restored private intake with the case directories
+under `$intakeRoot`. That directory must contain the fixtures, candidate
+snapshots, saved sources and any required PDFs for the compiled preflight.
+
+```powershell
+py -3.13 -B tools/compare_form_intakes.py `
+  --development-corpus $currentCorpus --development-sha256 $currentDigest `
+  --additional-development $revision5Corpus $revision5Digest `
+  --additional-development $revision6Corpus $revision6Digest `
+  --additional-development $pairedCorpus $pairedDigest `
+  --additional-development $nestedCorpus $nestedDigest `
+  --intake-corpus $intakeCorpus --intake-sha256 $intakeDigest `
+  --intake-archives $intakeRoot --preflight-held-out
+if ($LASTEXITCODE) { throw 'Independent inputs have not passed preflight' }
+```
+
+Exit 1 identifies an overlap. Exit 2 indicates missing or invalid evidence,
+unresolved documents or insufficient planned coverage. An overlap stops
+the check before candidate staging. The original two-panel comparison
+retains schema 2. Either new option selects schema 3. Record the aggregate
+report, including every development digest, alongside the privately frozen
+inputs. Compare the list to the development inventory before accepting it.
+
+The optional preflight stages all compiled inputs, checks the held-out
+composition with the release grader and rejects repeated archive and
+candidate pairs. `verified_cases` counts both partitions of the intake.
+`planned` counts only held-out cases. Check repeated opening groups and
+similar layouts privately. Passing this check establishes input consistency
+within the supplied set. It cannot certify independent authorship, detect
+an omitted development set, authorize inference or count as a model score.
+[Measured overlap control and input digests](g1/FORM_INTAKE_COMPARISON_2026-12-26.md#supplemental-development-panels-on-27-december)
+
 ### Sequential native panel runs
 
-On the Windows qualification PC, use `--run-panel` with the restored schema 6
-panel, reviewed model, verified package, Node and Playwright. The launcher
-verifies all frozen inputs before running the selected partition in sorted
-case ID order. Each case gets a fresh workspace and an independent owned
-runtime. Keep space for one staged runtime, any cross-volume model pair
-and each case's retained evidence. Stop if worker teardown is uncertain.
+On the Windows qualification PC, use `--strata --run-panel` with the restored
+schema 6 development panel, `--partition development`, verified package, Node
+and Playwright. The launcher verifies all frozen inputs before running cases
+in sorted ID order. Each case gets a fresh workspace and a separate session
+on the shared Strata service. Keep space for one staged workspace and the
+retained evidence. Stop if worker teardown is uncertain.
 
 The runner binds the selected package manifest before the first case.
 Each case hashes the manifest bytes it uses to stage the listed files.

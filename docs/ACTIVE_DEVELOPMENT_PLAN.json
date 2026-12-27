@@ -1489,7 +1489,7 @@
   "immediate_slices": [
     {
       "task": "R02",
-      "deliverable": "Complete the two compiled development panels. Verify held-out intake provenance separately. Preserve the development-only runner and qualify the new blind mode with isolated controls."
+      "deliverable": "Retain the complete matched development panels. Verify all intake digests, staging and development overlap. Preserve the development-only runner and qualify the new blind mode with isolated controls."
     },
     {
       "task": "R07",
@@ -1955,7 +1955,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Resume the partial compiled comparison from the missing-license-pdf receipt in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Seven final reviews and four expected stops verified, nine unscored. Finish both experimental and default 20-case panels on matching identities. Recover and compare the independent intake or freeze a separately authored replacement. Add a validated offline held-out evaluation mode before any blind Muse run. See docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md.",
+      "next_action": "Keep the 20 matched pairs and the default address failure in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Test disappearing and disabled choices, refresh and manual outcomes. Restore or independently replace the blind intake, compare against all development corpora with --preflight-held-out, then qualify a separate offline Muse evaluation mode. The developer-only runner remains restricted.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3506,9 +3506,27 @@
       "regrade_sha256": "797a446454869c1defb6366bbb4f7a1c62772c3da64301d5257973e48aa072d7",
       "scope": "Experimental model order plus grouped readback, detail zoom off. Partial development only. No change to product defaults."
     },
+    "compiled_matched_comparison": {
+      "date": "2026-12-27",
+      "source": "edee4a5bee750089f8f45e826a4d87f5530e6848",
+      "continuation": "1159cc6bbddb4f5b44ba5efe2e875715f9e4710a",
+      "report": "docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md",
+      "corpus_revision": 7,
+      "paired_scored": 20,
+      "verified_final_reviews": {
+        "default": 12,
+        "combined": 13
+      },
+      "correct_manual_reviews_each": 7,
+      "unknown_entered_each": 0,
+      "default_unverified_entries": 2,
+      "combined_unverified_entries": 0,
+      "regrade_sha256": "3eeceec3d1e84e5058ad0b3f3fe490a9e9d9b2486bbd6173dc42f202a4743c0e",
+      "scope": "Same compiled sources and product binary. Only address-reset improved. Only one case used grouped readback. Development only, no promotion or delivery."
+    },
     "next": [
-      "Resume the partial compiled comparison from the missing-license-pdf receipt in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Seven final reviews and four expected stops verified, nine unscored. Finish both experimental and default 20-case panels on matching identities. Recover and compare the independent intake or freeze a separately authored replacement. Add a validated offline held-out evaluation mode before any blind Muse run. See docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md.",
-      "Compare model-selected ordering and grouped readback against matching defaults. Invalidate stale dependencies, recheck earlier entries at final review and stop unresolved cycles. Require all 13 eligible reviews, seven manual outcomes and zero critical errors on development cases before independent confirmation."
+      "Keep the 20 matched pairs and the default address failure in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Test disappearing and disabled choices, refresh and manual outcomes. Restore or independently replace the blind intake, compare against all development corpora with --preflight-held-out, then qualify a separate offline Muse evaluation mode. The developer-only runner remains restricted.",
+      "Keep the combined settings experimental. Confirm on independent inputs, including changed dependencies and regional variants. Retain the default evaluation unchanged."
     ]
   },
   "model_integration_checkpoint_2026_12_18": {

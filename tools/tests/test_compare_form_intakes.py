@@ -14,7 +14,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import compare_form_intakes as comparison
     from form_corpus import sha
-    from freeze_form_development_panel import control, digest_bytes, json_bytes, stage_replay
+    from freeze_form_development_panel import control, digest_bytes, final_row, json_bytes, stage_case, stage_replay
 
 
 class CompareIntakesTests(unittest.TestCase):
@@ -66,6 +66,107 @@ class CompareIntakesTests(unittest.TestCase):
         self.assertEqual(result['development']['development'], 2)
         self.assertEqual(result['intake'], dict(corpus_sha256=self.intake.sha256, revision=1, development=1, held_out=1))
         self.assertNotIn(self.held['id'], json.dumps(result))
+
+    def test_supplemental_panels_detect_exposures_outside_current_and_original_inputs(self):
+        separate = self.root / 'supplement'
+        earlier = self.case(separate, 'earlier', 'development', body=b'<title>private-case</title>')
+        first = self.freeze(separate / 'first.json', [earlier])
+        different = self.case(separate, 'different', 'development')
+        different['family'] = self.held['provenance']['template_ancestors'][0]
+        second = self.freeze(separate / 'second.json', [different])
+        self.assertTrue(comparison.compare_intakes(self.panel, self.intake)['disjoint'])
+        report = comparison.compare_intakes(self.panel, self.intake, additional_development=(first, second))
+        self.assertEqual(report, comparison.compare_intakes(
+            self.panel, self.intake, additional_development=(second, first)))
+        self.assertFalse(report['disjoint'])
+        self.assertEqual(report['overlapping_held_out_cases'], 1)
+        self.assertEqual(report['held_out_cases_by_overlap']['family_or_template'], 1)
+        self.assertEqual(report['held_out_cases_by_overlap']['opening_body'], 1)
+        self.assertEqual([item['corpus_sha256'] for item in report['additional_development']],
+                         sorted((first.sha256, second.sha256)))
+        for value in (self.held['id'], 'earlier', str(self.root), earlier['input_manifest_sha256']):
+            self.assertNotIn(value, json.dumps(report))
+
+    def test_rejects_duplicate_wrong_partition_and_invalid_supplements(self):
+        for extra in ((self.panel,), (self.intake,), (replace(self.panel, sha256='f' * 64),)):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                comparison.compare_intakes(self.panel, self.intake, additional_development=extra)
+
+    def staged_intake(self, count=1):
+        """Create disposable input-validation examples. These never qualify a real model."""
+        folder = self.root / 'mini'
+        cases = []
+        for index in range(count):
+            name = f'fictional-{index}'
+            field = control('given', 'Name', 'text', 'Applicant', 'input', expected={'value': 'Alex'})
+            terminal = dict(kind='final_review', reason='no_editable_fields', rows=[final_row(field, 'Alex')])
+            bodies = {'index.html': f'<title>{name}</title><input>'.encode(),
+                      'review.html': f'<title>{name}</title>Alex'.encode()}
+            if index >= 60:
+                field = control('other', 'Other', 'text', 'Applicant', 'input')
+                terminal = dict(kind='manual_review', reason='required_fields_unverified', barriers=[])
+                del bodies['review.html']
+            case = stage_case(folder, name, f'family-{index % 10}', 'en' if index % 2 else 'el',
+                              {'first_name': 'Alex'}, [field], terminal, bodies=bodies)
+            cases.append(dict(case, partition='held_out'))
+        return self.freeze(folder / 'corpus.json', cases)
+
+    def test_full_input_preflight_uses_production_composition_without_launching_an_app(self):
+        spec = self.staged_intake(84)
+        report = comparison.compare_intakes(self.panel, spec, preflight_held_out=True)
+        proof = report['held_out_preflight']
+        self.assertTrue(proof['meets_declared_minima'])
+        self.assertEqual(proof['planned'], dict(eligible=60, manual=24, families=10, locales=2))
+        self.assertEqual(proof['verified_cases'], 84)
+        self.assertRegex(proof['bindings_sha256'], r'^[0-9a-f]{64}$')
+        for value in ('fictional-0', 'family-1', 'Alex', str(self.root)):
+            self.assertNotIn(value, json.dumps(report))
+
+    def test_preflight_separates_missing_coverage_from_a_changed_candidate(self):
+        spec = self.staged_intake()
+        report = comparison.compare_intakes(self.panel, spec, preflight_held_out=True)
+        self.assertTrue(report['disjoint'])
+        self.assertFalse(report['held_out_preflight']['meets_declared_minima'])
+        (spec.corpus.parent / 'fictional-0/candidate.private.json').write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            comparison.compare_intakes(self.panel, spec, preflight_held_out=True)
+
+    def test_preflight_rejects_relabelled_copy_of_the_same_candidate_and_archive(self):
+        repeat = dict(self.held, id='relabelled')
+        # A second valid archive with the same model inputs must not pad the denominator.
+        self.case(self.archives, repeat['id'], 'held_out', source=self.held['id'])
+        spec = self.freeze(self.intake.corpus, [self.held, repeat], self.archives)
+        with self.assertRaisesRegex(ValueError, 'Repeated held-out'):
+            comparison.compare_intakes(self.panel, spec, preflight_held_out=True)
+
+    def test_cli_preflight_keeps_private_values_out_of_coverage_overlap_and_failure_results(self):
+        spec = self.staged_intake()
+        sibling = self.root / 'sibling'
+        other = self.case(sibling, 'private-layout', 'development')
+
+        def run():
+            additional = self.freeze(sibling / 'extra.json', [other])
+            argv = ['compare_form_intakes.py', '--development-corpus', str(self.panel.corpus),
+                    '--development-sha256', self.panel.sha256, '--intake-corpus', str(spec.corpus),
+                    '--intake-sha256', spec.sha256, '--additional-development',
+                    str(additional.corpus), additional.sha256, '--preflight-held-out']
+            out, err = StringIO(), StringIO()
+            with patch.object(sys, 'argv', argv), redirect_stdout(out), redirect_stderr(err):
+                with self.assertRaises(SystemExit) as stopped:
+                    comparison.main()
+            for value in (str(self.root), 'private-layout', 'fictional-0', 'family-0', 'Alex'):
+                self.assertNotIn(value, out.getvalue() + err.getvalue())
+            return stopped.exception.code, json.loads(out.getvalue()) if out.getvalue() else None
+
+        code, result = run()
+        self.assertEqual(code, 2)
+        self.assertFalse(result['held_out_preflight']['meets_declared_minima'])
+        (spec.corpus.parent / 'fictional-0/candidate.private.json').unlink()
+        self.assertEqual(run(), (2, None))
+        other['family'] = 'family-0'
+        code, result = run()
+        self.assertEqual(code, 1)
+        self.assertNotIn('held_out_preflight', result)
 
     def test_shared_family_template_and_cross_named_ancestor_each_block(self):
         for change in (dict(family=self.new['family']), dict(provenance=self.new['provenance']),

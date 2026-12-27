@@ -9,7 +9,7 @@ product requirement. No release or external application is authorized.
 
 [Execution plan](STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Earlier review](RELEASE_READINESS_REVIEW_2026-11-20.md)
 
-**Highest priority.** Finish the matched form experiment and unblock independent
+**Highest priority.** Follow up on the matched form experiment and unblock independent
 evaluation. Hold the model settings steady. The clearest failure so far involved
 an earlier answer being cleared by a later selection. More context or faster
 generation alone cannot establish that the browser retained the answer.
@@ -44,7 +44,7 @@ front of the schedule. Neither outcome is established.
 | Question | Strongest relevant evidence | What it leaves open |
 | --- | --- | --- |
 | Can Muse finish a form? | The [last complete default panel](g1/MUSE_COMPLETE_REVIEW_2026-12-27.md) at `350ee770` reached verified final review on **12/13 eligible forms**, gave the correct manual outcome on **7/7**, verified **27/30** answerable fields and entered **0/9** unknown answers. | All 20 were fictional development cases. One country selection cleared a city. Two entries became uncertain. Only 12 cases finished autonomously. |
-| Did the fix generalize? | [Greek and Arabic address comparisons](g1/MUSE_ADDRESS_ORDER_2026-12-27.md) verified 2/4 in page order, 3/4 in model order and 4/4 with model order and grouped readback. The [combined trial](g1/MUSE_COMBINED_PANEL_2026-12-27.md) at `edee4a5b` verified seven eligible reviews and four manual outcomes. Nine of 20 cases remain unscored. | Small, reused inputs. No merged numerator, default change or conclusion about unseen employers. |
+| Did the fix generalize? | [Greek and Arabic address comparisons](g1/MUSE_ADDRESS_ORDER_2026-12-27.md) verified 2/4 in page order, 3/4 in model order and 4/4 with model order and grouped readback. The [matched trial](g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison) recovered the one missed review and preserved 19 outcomes on the same build. | Only one case in that panel used grouped readback. No merged numerator, default change or conclusion about unseen employers. |
 | Can I reopen a review? | [Saved evidence](g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md) includes an independent check of 493 references across 28 records and 12 rendered scenarios at each of two widths. | A saved image and a complete reviewed application are different units of evidence. A valid review cannot certify delivery. |
 | Can it find positions I can apply for? | In a [five-employer pilot](g1/LEVER_REGIONAL_DISCOVERY_2026-12-01.md#wider-read-only-route-sample), all 60 known board routes responded. Twelve web searches returned 120 results with zero exact target URLs. One third-party copy linked to the confirmed destination. | Known board access and finding the same positions independently are different tasks. Current verified vacancies per query, missed jobs and stale destinations are still unknown. |
 | Will it rank and deduplicate them? | [Earlier CPU results](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) include a 120,000-job synthetic workspace and eight temporal cohorts covering 2,660 posting identities. 2,489 were reopened, with two reappearances and five metadata refreshes. | Throughput is measurable. Semantic fit calibration under Muse, true recycled vacancies and cross-provider false merges still need independent labels. |
