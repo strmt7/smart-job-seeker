@@ -189,7 +189,7 @@ def compare_intakes(development: Intake, intake: Intake, *,
     return report
 
 
-class _PrivateParser(argparse.ArgumentParser):
+class PrivateParser(argparse.ArgumentParser):
     """Keep normal help while suppressing argument values in diagnostics."""
 
     def error(self, message):
@@ -198,7 +198,7 @@ class _PrivateParser(argparse.ArgumentParser):
 
 def main() -> None:
     """Print counts only. Exit 1 for overlap and 2 for incomplete or invalid evidence."""
-    parser = _PrivateParser(description=__doc__, allow_abbrev=False)
+    parser = PrivateParser(description=__doc__, allow_abbrev=False)
     for role in ('development', 'intake'):
         parser.add_argument(f'--{role}-corpus', type=Path, required=True)
         parser.add_argument(f'--{role}-sha256', required=True, help='independently recorded frozen corpus digest')

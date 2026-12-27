@@ -12,7 +12,7 @@
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-12-27.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R02",
+  "next_task": "R03",
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
@@ -1830,6 +1830,12 @@
       "depends_on": [],
       "title": "Versioned representative and held-out evaluation",
       "paths": [
+        "tools/evaluate_muse_panel.py",
+        "tools/muse-development-panels.sha256",
+        "tools/compare_form_intakes.py",
+        "tools/muse_profile.py",
+        "tools/qualify_preparation_ui.py",
+        "tools/summarize_form_panel.py",
         "tools/qualify_rehearsal.py",
         "tools/qualify_capture_replay.py",
         "tools/qualify_history_ui.py",
@@ -1858,6 +1864,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/MUSE_EVALUATION_MODE_2026-12-27.md",
         "docs/g1/QWEN_RUNTIME_2026-12-18.md",
         "docs/g1/STRATA_REPEATED_CONTACTS_2026-12-15.md",
         "docs/g1/STRATA_CONDITIONAL_2026-12-15.md",
@@ -1955,9 +1962,10 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Prepare a separately verified offline Muse evaluation mode for the independent intake. Carry its purpose through launch, resume and independent grading. Reject mismatched profiles, developer overrides, mixed partitions and changed inputs. Retain the development-only runner. Use --preflight-held-out with all recorded development panels. Keep the 20 matched pairs and two rebuilt checks separate. No default promotion.",
+      "next_action": "Use docs/FORM_EVALUATION.md#independent-muse-evaluation on an independently frozen private held-out corpus when available. Verify the original transfer or obtain a new independently authored set. Keep development cases separate. Check the first native Windows segment, teardown, candidate and visual evidence before continuing. Preserve failures and regrade all segments in order. Never promote on development controls.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-27: The separate offline Muse launcher checks all recorded development panels, input provenance, default controls, continuity and independent regrading. 224 focused tests passed. A disposable 84-case control with no runs counted 84 missing and failed the gate. There are still zero independently scored application cases. See docs/g1/MUSE_EVALUATION_MODE_2026-12-27.md.",
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
         "2026-12-04: the paired CPU scorer retained an interrupted receipt publication as an allocated case and kept it unscored. The remaining 83 held-out cases stayed separate and the planned denominator stayed 84. Repeated collection evidence for the same case is refused. The command runner retains the operator interruption reason and owned teardown outcome for the scorer.",
         "2026-12-02: the compiled seeder accepted the actual panel case directories and seeded all 102 cases through the scheduler on Linux. Each candidate rebound to the original archive and profile. The grader requires original-candidate proof and verifies retained packet bytes at collection and regrading. There are zero native held-out scores on this intake.",
@@ -2247,7 +2255,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Compare model-selected ordering and grouped readback against matching defaults. Invalidate stale dependencies, recheck earlier entries at final review and stop unresolved cycles. Require all 13 eligible reviews, seven manual outcomes and zero critical errors on development cases before independent confirmation.",
+      "next_action": "The same-build comparison is complete. Repeat dependency changes, frame remounts, nested owners, reversed layouts and abstentions on new development controls. Preserve the 12/13 default and 13/13 combined results separately. Recheck earlier sections on final review and stop unresolved cycles. No promotion without independent confirmation.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -3526,7 +3534,8 @@
       "scope": "Same compiled sources and product binary. Only address-reset improved. Only one case used grouped readback. Development only, no promotion or delivery."
     },
     "next": [
-      "Prepare a separately verified offline Muse evaluation mode for the independent intake. Carry its purpose through launch, resume and independent grading. Reject mismatched profiles, developer overrides, mixed partitions and changed inputs. Retain the development-only runner. Use --preflight-held-out with all recorded development panels. Keep the 20 matched pairs and two rebuilt checks separate. No default promotion.",
+      "Continue R03 scripted choice and observation checks on isolated development inputs while R02 awaits an independent freeze.",
+      "Use docs/FORM_EVALUATION.md#independent-muse-evaluation on an independently frozen private held-out corpus when available. Verify the original transfer or obtain a new independently authored set. Keep development cases separate. Check the first native Windows segment, teardown, candidate and visual evidence before continuing. Preserve failures and regrade all segments in order. Never promote on development controls.",
       "Keep the combined settings experimental. Confirm on independent inputs, including changed dependencies and regional variants. Retain the default evaluation unchanged."
     ]
   },

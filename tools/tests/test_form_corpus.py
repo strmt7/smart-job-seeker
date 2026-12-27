@@ -1211,6 +1211,33 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             corpus.evaluate_case(self.bind(), self.preview['rehearsal'], admission, evidence_root=self.root)
 
+    def test_independent_muse_binds_actual_profile_original_candidate_and_purpose(self):
+        admission = self.use_strata()
+        candidate = self.write('rehearsal-candidate.json', '{"schema":3,"contacts":{},"history":"checked"}')
+        self.case['candidate_snapshot_sha256'] = corpus.sha(candidate)
+        path = self.write('corpus.json', json.dumps(dict(schema=6, corpus_id='study', revision=1, cases=[self.case])))
+        bound = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=candidate)
+        self.preview['rehearsal']['candidate_source'] = dict(profile_sha256=self.case['profile_sha256'],
+                                                            snapshot_sha256=corpus.sha(candidate))
+        profile = admission['profile_sha256']
+
+        def score(**kwargs):
+            return corpus.evaluate_saved_preview(bound, self.preview, evidence_root=self.root, **kwargs)
+
+        independent = dict(compiled_strata=True, held_out_profile=profile)
+        grade = score(**independent)
+        self.assertTrue(corpus.case_passed(grade))
+        self.assertIs(grade['development_only'], False)
+        self.assertIs(score(compiled_strata=True)['development_only'], True)
+        for change in (dict(compiled_strata=False), dict(strata_seed=42), dict(held_out_profile='0' * 64)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                score(**{**independent, **change})
+        for obj, change in ((admission, dict(profile_sha256='1' * 64)), (admission, dict(reasoning_effort='high')),
+                            (bound['partition_counts'], dict(development=1)), (bound['case'], dict(used_for_tuning=True)),
+                            (bound['case'], dict(source_kind='saved_public'))):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                score(**independent)
+
     def test_strata_compiled_grade_needs_explicit_development_identity(self):
         self.use_strata()
         binding = self.bind()
@@ -2500,7 +2527,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertFalse(result['passed'])
         self.assertTrue(result['case']['journey']['false_ready'])
 
-    def unused_compiled_stop(self):
+    def unused_compiled_stop(self, *, partition='development'):
         attempt = '2' * 32
         evidence = self.root / 'workspace/application-records' / f'fixture-{attempt}' / 'screenshots'
         evidence.mkdir(parents=True)
@@ -2512,7 +2539,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         (evidence / view['image']).write_bytes((self.root / view['image']).read_bytes())
         stop = dict(kind='manual_review', reason='no_editable_fields', document_url_sha256=self.current, barriers=[])
         self.case.update(expected_fields=[], workflow=dict(sections=[[]], terminal=stop),
-                         candidate_snapshot_sha256=corpus.sha(snapshot), partition='development')
+                         candidate_snapshot_sha256=corpus.sha(snapshot), partition=partition)
         rehearsal = self.preview['rehearsal']
         rehearsal.update(fields=[], sections=[dict(status='stopped', view=1, reason='no_editable_fields')],
                          candidate_source=dict(profile_sha256=self.case['profile_sha256'],
@@ -2601,7 +2628,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                     self.assertEqual(row['observed_workflow_completion'], 'verified_declared_manual_review')
                     self.assertTrue(any('served' in issue for issue in row['issues']))
 
-    def test_compiled_unused_stop_rechecks_the_reopened_source_and_retained_archive(self):
+    def compiled_stop_fixture(self, *, independent=False):
         url = 'https://fixture.invalid/closed'
         self.current = hashlib.sha256(url.encode()).hexdigest()
         source = self.root / 'workspace/application-records' / ('fixture-' + hashlib.sha256(b'idle').hexdigest()[:32])
@@ -2612,8 +2639,14 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.preview['replay']['isolation_recheck']['manifest_sha256'] = manifest
         self.preview['source_attempt'] = attempt
         self.preview['replay']['served'] = 1
-        path, binding, terminal, snapshot = self.unused_compiled_stop()
-        self.preview['rehearsal'].update(model_entry_order_enabled=True, detail_zoom_enabled=False)
+        path, binding, terminal, snapshot = self.unused_compiled_stop(
+            partition='held_out' if independent else 'development')
+        self.preview['rehearsal'].update(model_entry_order_enabled=not independent, detail_zoom_enabled=False)
+        study = None
+        if independent:
+            study = preparation.MuseStudy(corpus.sha(path), 'a' * 64, 'b' * 64,
+                                          corpus.strata_rehearsal_digest(corpus.strata_assets()))
+            self.preview['rehearsal']['grouped_readback_enabled'] = False
         summary = source / 'source-page-summary.json'
         inventory = source / 'source-page/inventory.json'
         inventory_sha = corpus.sha(inventory)
@@ -2645,7 +2678,45 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             isolation_sha256=corpus.sha(config), isolation_result_sha256=corpus.sha(isolation),
             model_entry_order_requested=True, detail_zoom_requested=False,
             steps=[dict(name=name, exit_code=0) for name in ('seed', 'build', 'ui')], preparation_archive_issue=None,
-            evaluation=panel.grade_frozen_case(self.root, binding, terminal, strata=True))
+            evaluation=panel.grade_frozen_case(self.root, binding, terminal, strata=True, study=study))
+        if independent:
+            receipt.update(receipt_version=preparation.STUDY_RECEIPT_VERSION, model_entry_order_requested=False,
+                           grouped_readback_requested=False, study=study.stamp(), segment_sha256='5' * 64)
+        return path, terminal, recovery, receipt, study
+
+    def test_independent_empty_stop_never_counts_as_inference_or_development(self):
+        path, terminal, recovery, receipt, study = self.compiled_stop_fixture(independent=True)
+        receipt['terminal_sha256'] = corpus.sha(self.write('terminal.private.json', json.dumps(terminal)))
+        receipt['ui_sha256'] = corpus.sha(self.write('recovery.private.json', json.dumps(recovery)))
+
+        def regrade(selected):
+            return panel.compiled_case_result(self.root / panel.RECEIPT_NAME, receipt, self.root,
+                                              json.loads(path.read_bytes()), self.case,
+                                              study=selected, segment_sha256='5' * 64)
+
+        result, model, runtime = regrade(study)
+        self.assertEqual(result['outcome'], 'verified_declared_manual_review')
+        self.assertIsNone(model)
+        self.assertIsNone(runtime)
+        grade = receipt['evaluation']['case']
+        self.assertIs(grade['development_only'], False)
+        self.assertTrue(grade['model_unused'])
+        self.assertEqual(grade['verified_completions'], 0)
+        with self.assertRaises(ValueError):
+            regrade(None)
+        with patch.dict(grade, development_only=True), self.assertRaises(ValueError):
+            regrade(study)
+        with patch.dict(receipt, browser_sha256='f' * 64), self.assertRaises(ValueError):
+            regrade(study)
+
+    def test_compiled_unused_stop_rechecks_the_reopened_source_and_retained_archive(self):
+        path, terminal, recovery, receipt, _ = self.compiled_stop_fixture()
+        original = receipt['original_case']
+        proof = recovery['saved_source']
+        source = self.manifest.parents[2]
+        summary = source / 'source-page-summary.json'
+        inventory = source / 'source-page/inventory.json'
+        saved = json.loads(summary.read_bytes())
 
         def summarize():
             receipt['terminal_sha256'] = corpus.sha(self.write('terminal.private.json', json.dumps(terminal)))

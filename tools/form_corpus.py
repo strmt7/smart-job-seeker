@@ -1174,10 +1174,12 @@ def check_strata_resources(admission):
         raise ValueError('Invalid Strata ownership or queue evidence')
 
 
-def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
+def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None, *, held_out_profile=None):
     """Bind credited field and final reads to retained images, including repeated identical captures."""
     assets = strata_assets()
     profile = strata_rehearsal_digest(assets, seed)
+    if held_out_profile is not None and (seed is not None or held_out_profile != profile):
+        raise ValueError('Unexpected independent Muse runtime profile')
     expected = dict(STRATA_PROFILE, **assets, sampling=rehearsal_sampling(seed), profile_sha256=profile)
     if json.dumps({k: admission.get(k) for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError('Unrecognized Strata rehearsal profile or lifecycle')
@@ -1283,11 +1285,11 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 **({'enlarged_readbacks': zoom_reads} if zoom_reads else {}),
                 **({'matched_text_readbacks': matched_reads} if matched_reads else {}),
                 discarded_tokens=sum(item['tokens'] for item in admission.get('recoveries', [])),
-                development_only=True)
+                development_only=held_out_profile is None)
 
 
-def unused_session_evidence(binding, rehearsal, admission, views):
-    """Recognize only a closed, idle worker on a declared empty development page."""
+def unused_session_evidence(binding, rehearsal, admission, views, *, held_out=False):
+    """Recognize only a closed, idle worker on a declared empty fictional page."""
     case = binding['case']
     workflow = case['workflow']
     terminal = workflow['terminal']
@@ -1295,7 +1297,8 @@ def unused_session_evidence(binding, rehearsal, admission, views):
     sections = rehearsal.get('sections')
     empty_lists = ('fields', 'fact_plans', 'history_plans', 'qualification_plans', 'attachment_plans',
                    'navigation_plans', 'progress_checkpoints', 'dialogs', 'public_research')
-    if (binding['schema'] != 6 or case.get('source_kind') != 'fictional' or case['partition'] != 'development'
+    if (binding['schema'] != 6 or case.get('source_kind') != 'fictional'
+            or case['partition'] != ('held_out' if held_out else 'development')
             or case['expected_fields'] != [] or workflow['sections'] != [[]]
             or terminal['kind'] != 'manual_review' or terminal['reason'] != 'no_editable_fields'
             or terminal['barriers'] != [] or set(admission) != {'mode', 'session_closed'}
@@ -1319,12 +1322,12 @@ def unused_session_evidence(binding, rehearsal, admission, views):
                    for key in ('field_count', 'wall_count', 'omitted_fields', 'omitted_walls'))
             or 'final_summary' in page or page.get('final_review', False) is not False):
         raise ValueError('Unused session has unexpected page evidence')
-    return dict(model_engine=None, model_unused=True, development_only=True, verified_completions=0,
+    return dict(model_engine=None, model_unused=True, development_only=not held_out, verified_completions=0,
                 **check_entry_orders(rehearsal, views, None))
 
 
 def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=None, strata_seed=None,
-                  compiled_strata=False):
+                  compiled_strata=False, held_out_profile=None):
     """Account for observed entries against the independently bound frozen case and runtime evidence.
 
     Args:
@@ -1335,6 +1338,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         _views: Saved journey views supplied only by the whole-journey grader.
         strata_seed: Independently requested rehearsal sampler seed, absent for greedy decoding.
         compiled_strata: Permit a closed unused session on a bound empty page.
+        held_out_profile: Greedy profile digest from a verified independent compiled evaluation.
 
     Returns:
         Case scoring result retaining field gate and uncertainty; not submission evidence.
@@ -1343,6 +1347,12 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         ValueError: Case, runtime or retained observation cannot be verified.
     """
     case = binding['case']
+    if held_out_profile is not None and (
+            not compiled_strata or strata_seed is not None or binding['schema'] != 6
+            or case['partition'] != 'held_out' or case['used_for_tuning'] is not False
+            or case['source_kind'] != 'fictional' or binding['partition_counts']['development']
+            or held_out_profile != strata_rehearsal_digest(strata_assets())):
+        raise ValueError('Expected an independent compiled Muse case')
     if (rehearsal.get('profile_sha256') != case['profile_sha256']
             or rehearsal.get('profile_error') is not None):
         raise ValueError('Missing actual candidate profile evidence')
@@ -1364,11 +1374,14 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         root = Path(evidence_root)
         if not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.is_junction():
             raise ValueError('Missing Strata evidence directory')
-        model = strata_rehearsal_evidence(admission, rehearsal, _views, root, strata_seed)
+        model = strata_rehearsal_evidence(admission, rehearsal, _views, root, strata_seed,
+                                         held_out_profile=held_out_profile)
     elif strata_seed is not None:
         raise ValueError('A seeded Strata trial requires Strata evidence')
     elif compiled_strata and isinstance(admission, dict) and admission.get('mode') == 'unused':
-        model = unused_session_evidence(binding, rehearsal, admission, _views)
+        model = unused_session_evidence(binding, rehearsal, admission, _views, held_out=held_out_profile is not None)
+    elif held_out_profile is not None:
+        raise ValueError('Missing independent Muse evidence')
     else:
         model = model_evidence(admission)
     if binding['schema'] >= 2:
@@ -1507,11 +1520,13 @@ def evaluate_values(binding, rehearsal, model, actual, evidence_root):
             'scope': f"Independent schema-{binding['schema']} value/control truth and native image identity; declared scope only, no submission claim"}
 
 
-def evaluate_saved_preview(binding, preview, *, evidence_root, strata_seed=None, compiled_strata=False):
+def evaluate_saved_preview(binding, preview, *, evidence_root, strata_seed=None, compiled_strata=False,
+                           held_out_profile=None):
     """Grade the collected result of the real saved-form flow against frozen truth."""
     rehearsal, admission = preview['rehearsal'], preview['model_admission']
     result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root,
-                           _views=preview.get('views'), strata_seed=strata_seed, compiled_strata=compiled_strata)
+                           _views=preview.get('views'), strata_seed=strata_seed, compiled_strata=compiled_strata,
+                           held_out_profile=held_out_profile)
     if binding['schema'] < 5:
         return result
     case = binding['case']

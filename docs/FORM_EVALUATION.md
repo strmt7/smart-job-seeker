@@ -751,9 +751,9 @@ regenerated from the same source revision on a Windows runner.
 A privately transferred corpus can retain an absolute source path from its
 original machine. Supply `--source-directory` with the restored case directory
 under `target`. Its inventory, replay, candidate, PDF and truth hashes still bind
-the inputs. Verify each case on CPU before allocating a model. The Windows
-Muse launcher currently accepts only fictional development cases. Do not
-relabel independent inputs to run them.
+the inputs. Verify each case on CPU before allocating a model. The ordinary
+Windows Muse launcher accepts only fictional development cases. Keep an
+independent freeze separate and use the [evaluation procedure](#independent-muse-evaluation).
 
 ```powershell
 $panel = Resolve-Path 'target/evaluation'
@@ -808,6 +808,66 @@ similar layouts privately. Passing this check establishes input consistency
 within the supplied set. It cannot certify independent authorship, detect
 an omitted development set, authorize inference or count as a model score.
 [Measured overlap control and input digests](g1/FORM_INTAKE_COMPARISON_2026-12-26.md#supplemental-development-panels-on-27-december)
+
+### Independent Muse evaluation
+
+Use [evaluate_muse_panel.py](../tools/evaluate_muse_panel.py) only with a
+separately reviewed schema 6 corpus of fictional `held_out` cases. The
+development launcher and direct private runner retain their original scope.
+The historical mixed transfer would need its original digests verified and
+its independent partition frozen separately before this procedure. Preserve
+the original bytes, previous development exposures and partition decisions.
+Never relabel a development case to fill a gap.
+
+The [development inventory](../tools/muse-development-panels.sha256)
+lists required checksums. Supply each development corpus beside its case
+directories. Include other relevant panels and record new exposures in the
+inventory before another evaluation. The program can detect missing listed
+panels, exact reuse and declared ancestry. Independent review still needs
+to establish authorship, permissions, template similarity and completeness
+of that inventory. Freeze the candidate revision, settings, answer key and
+planned repeats privately before opening the evaluation.
+
+Use the reviewed qualification Python environment. The variables below
+represent paths and independently recorded hashes, including a held-out-only
+corpus and its restored input tree under `target`. The two run commands
+illustrate one study interrupted at a planned boundary.
+
+```powershell
+$evaluation = @(
+  'tools/evaluate_muse_panel.py', '--corpus', $heldOutCorpus,
+  '--sha256', $heldOutDigest, '--archives', $heldOutRoot,
+  '--development', $currentCorpus, $currentDigest,
+  '--development', $revision5Corpus, $revision5Digest,
+  '--development', $revision6Corpus, $revision6Digest,
+  '--development', $pairedCorpus, $pairedDigest,
+  '--development', $nestedCorpus, $nestedDigest
+)
+& $python -B @evaluation preflight
+if ($LASTEXITCODE) { throw 'Check the frozen inputs before running' }
+$runtime = @('--package', $package, '--node', $node, '--playwright', $playwright)
+& $python -B @evaluation run @runtime --max-cases 4
+# Once the worker has exited, select the last allocated case's finalized receipt.
+& $python -B @evaluation run @runtime --after-receipt $lastReceipt
+& $python -B @evaluation grade --segment $firstDirectory --segment $secondDirectory --output $newReport
+```
+
+Each invocation repeats the full input comparison with staging and
+composition checks. The launch uses the existing compiled, isolated
+Windows workspace with default Muse controls and no trial switches.
+The program keeps each attempt in a new private directory. Version 9
+receipts bind the purpose, input and runtime digests to the exact segment
+manifest. Resuming requires the last allocated receipt and evidence of
+worker teardown. Its digest links the next segment to that run. Use the same
+source checkout and tooling when grading. Pass all segment directories in
+order. Missing, refused, interrupted and incorrect attempts remain visible
+against the entire frozen denominator. Unscored cases cannot meet the gate.
+
+Preflight success means the supplied files passed the input checks. A zero
+run exit applies only to the selected segment. Grading writes a new report
+and returns 1 for unmet thresholds. Invalid evidence returns 2. A passing
+report alone never authorizes delivery, promotion or publication.
+[Observed scope and remaining checks](g1/MUSE_EVALUATION_MODE_2026-12-27.md)
 
 ### Sequential native panel runs
 

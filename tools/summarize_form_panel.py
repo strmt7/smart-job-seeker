@@ -18,7 +18,7 @@ from form_corpus import (GROUPED_LAYOUT, MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, ST
 from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES as RECEIPT_BYTES,
                                     PANEL_RUN_NAME, PARTITIONS, PROFILE,
                                     RECEIPT_NAME, archive_record, compiled_binding, entry_controller, grade_frozen_case,
-                                    verify_entry_controller,
+                                    verify_entry_controller, verify_study_receipt,
                                     panel_case_folder, panel_segment_selection, preparation_archive_issue,
                                     preparation_source_digest,
                                     private_file, private_object, verify_seeded_candidate, verify_strata_workspace)
@@ -727,7 +727,8 @@ def check_manual_replay(row, preview):
         row['issues'] = [*row['issues'], 'Manual stop lacks evidence that replay served an archived response']
 
 
-def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=False):
+def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=False,
+                         study=None, segment_sha256=None):
     """Regrade one bound case or account for an unfinished compiled attempt.
 
     Args:
@@ -737,6 +738,8 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
         corpus: Independently frozen corpus used to validate the seeded inputs.
         case: Original frozen case selected by the receipt.
         track_readbacks: Include temporary fingerprints for a strict layout comparison.
+        study: Independently rechecked evaluation identity, absent for development.
+        segment_sha256: Digest of the verified evaluation segment containing this case.
 
     Returns:
         A case outcome and its model and runtime identities when scored.
@@ -755,8 +758,10 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
     version = receipt.get('receipt_version', 1)
     controller = entry_controller(receipt)
     strata = version >= 5
-    if strata and (case['partition'] != 'development' or case.get('source_kind') != 'fictional'):
-        raise ValueError('Compiled Strata receipts are limited to fictional development cases')
+    verify_study_receipt(receipt, study, segment_sha256)
+    if strata and (case['partition'] != ('held_out' if study else 'development')
+                   or case.get('source_kind') != 'fictional'):
+        raise ValueError('Compiled Strata receipts require fictional cases in the selected partition')
     should_regrade = evaluation is not None or receipt['complete']
     binary_keys = ('app_sha256', 'browser_sha256')
     identity_bound = any(key in receipt for key in binary_keys) or (
@@ -852,7 +857,7 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
     binding = bind_case(truth_path, case['id'], manifest, PROFILE, candidate_snapshot=candidate_path)
     if strata:
         verify_strata_workspace(folder, receipt)
-    regraded = grade_frozen_case(folder, binding, terminal, strata=strata)
+    regraded = grade_frozen_case(folder, binding, terminal, strata=strata, study=study)
     grade = regraded['case']
     workflow = grade['workflow_completion']
     captured_issue = receipt.get('preparation_archive_issue') if version >= 4 else None
@@ -918,7 +923,7 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
 
 
 def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root,
-                       expected_paths, *, track_readbacks=False):
+                       expected_paths, *, track_readbacks=False, study=None, segments=None):
     """Combine compiled receipts and bind their retained execution identities.
 
     Args:
@@ -931,6 +936,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         root: Resolved private evidence root.
         expected_paths: Case ID expected for each receipt collected by directory.
         track_readbacks: Include temporary field fingerprints in regraded cases.
+        study: Verified independent evaluation identity, if requested.
+        segments: Verified manifests for the ordered evaluation directories.
 
     Returns:
         Panel report with build and controller identity for any received case,
@@ -947,6 +954,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     has_readback_setting = None
     for receipt_path in receipt_paths:
         path, receipt, receipt_digest = private_object(receipt_path, root)
+        segment = segments[path.parent.parent] if study else None
         requested = entry_controller(receipt)
         recorded = 'grouped_readback_requested' in receipt
         if has_readback_setting is not None and recorded != has_readback_setting:
@@ -959,6 +967,10 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         required_sources = {'tools/qualify_preparation_ui.py'}
         if recorded:
             required_sources.update(('tools/form_corpus.py', 'tools/verify_grouped_pixels.py'))
+        if study is not None:
+            required_sources.update(('tools/evaluate_muse_panel.py', 'tools/compare_form_intakes.py',
+                                     'tools/summarize_form_panel.py', 'tools/muse_profile.py',
+                                     'tools/muse-development-panels.sha256', 'tools/muse-rehearsal.sha256'))
         if (receipt['scenario'] not in ('history', 'mixed', 'contacts')
                 or not isinstance(sources, dict)
                 or not required_sources.issubset(name.replace('\\', '/') for name in sources)
@@ -991,7 +1003,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
             package = observed_package
             rows[identity]['package_manifest_sha256'] = package
         outcome, model, effective_runtime = compiled_case_result(
-            path, receipt, root, corpus, case, track_readbacks=track_readbacks)
+            path, receipt, root, corpus, case, track_readbacks=track_readbacks, study=study,
+            segment_sha256=segment.sha256 if segment else None)
         stages = stage_observations(receipt['steps'])
         if stages:
             outcome['stages'] = stages
@@ -1006,9 +1019,16 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
                 raise ValueError('Compiled panel receipts use different effective runtime settings')
             candidate, runtime = model, effective_runtime
         rows[identity].update(outcome, receipt=path.relative_to(root).as_posix(), receipt_sha256=receipt_digest)
+    if study is not None:
+        for segment in segments.values():
+            if segment.after_case and rows[segment.after_case].get('receipt_sha256') != segment.previous_receipt_sha256:
+                raise ValueError('Independent segments do not match the previous final receipt')
     report = panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
     report['execution'] = 'compiled_windows_preparation'
     report['binary_identity'] = binary
+    if study is not None:
+        report['study'] = study.stamp()
+        report['segments'] = [segment.sha256 for segment in segments.values()]
     if source is not None:
         # A manual stop or interrupted collection can have build evidence without any inference.
         report['compiled_identity'] = dict(source_sha256=source, qualifier_sha256=preparation_source_digest(qualifier),
@@ -1023,7 +1043,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     return report
 
 
-def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
+def panel_segment_evidence(directory, root, cases, partition, corpus_digest, *, study=None, segments=None):
     """Find finalized receipts and unfinished allocations in a compiled segment.
 
     Args:
@@ -1032,6 +1052,8 @@ def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
         cases: Frozen corpus cases indexed by case ID.
         partition: Partition expected by the scorer.
         corpus_digest: Expected digest of the frozen corpus file.
+        study: Optional recomputed independent evaluation identity.
+        segments: Ordered verified manifests for an independent run, keyed by directory.
 
     Returns:
         Receipt paths mapped to case IDs, and unfinished case IDs mapped to
@@ -1042,7 +1064,8 @@ def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
             expected frozen segment.
         OSError: A required directory or file cannot be read.
     """
-    directory, planned = panel_segment_selection(directory, root, cases, partition, corpus_digest)
+    segment = panel_segment_selection(directory, root, cases, partition, corpus_digest, study=study)
+    directory, planned = segment.directory, segment.cases
     receipts = {}
     unfinished = {}
     for case_id in planned:
@@ -1056,6 +1079,12 @@ def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
             if not folder.is_dir():
                 raise ValueError('Panel case path is not a directory')
             unfinished[case_id] = folder.relative_to(root).as_posix()
+    if study is not None:
+        allocated = set(receipts.values()) | unfinished.keys()
+        if (directory in segments or set(planned[:len(allocated)]) != allocated
+                or len(unfinished) > 1 or unfinished and planned[len(allocated) - 1] not in unfinished):
+            raise ValueError('Independent evaluation requires an uninterrupted prefix of allocated cases')
+        segments[directory] = segment
     return receipts, unfinished
 
 
@@ -1117,7 +1146,7 @@ def direct_muse_runtime(receipt, admission, grade, row):
 
 
 def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=(),
-              track_readbacks=False):
+              track_readbacks=False, study=None):
     """Account for every planned case and independently regrade its receipts.
 
     Args:
@@ -1129,6 +1158,7 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
         receipt_directories: Compiled segment directories to collect in addition
             to the explicit paths.
         track_readbacks: Collect in-memory field fingerprints for a compiled comparison.
+        study: Require an ordered chain of independent evaluation segments.
 
     Returns:
         Counts for the entire frozen partition, individual outcomes, and
@@ -1143,6 +1173,10 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
     cases, partitions = validate_corpus(corpus)
     if corpus['schema'] not in (5, 6):
         raise ValueError('Use a frozen whole-journey corpus')
+    if study is not None:
+        if not compiled or partition != 'held_out' or not receipt_directories or receipt_paths or track_readbacks:
+            raise ValueError('Independent grading requires complete compiled segment directories')
+        study.verify_inputs(cases, corpus_digest)
     selected = {key: case for key, case in cases.items() if case['partition'] == partition}
     if not selected:
         raise ValueError('The selected partition is empty')
@@ -1157,9 +1191,17 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
     if compiled:
         collected = {}
         observed = set()
+        segments = {}
+        previous = None
         for directory in receipt_directories:
-            receipts, unfinished = panel_segment_evidence(directory, root, cases, partition, corpus_digest)
+            receipts, unfinished = panel_segment_evidence(directory, root, cases, partition, corpus_digest,
+                                                         study=study, segments=segments)
             case_ids = set(receipts.values()) | unfinished.keys()
+            if study is not None:
+                segment = next(reversed(segments.values()))
+                if segment.after_case != previous or len(segments) > 1 and previous is None:
+                    raise ValueError('Independent segments must follow the previous final receipt without gaps')
+                previous = None if unfinished else next(reversed(receipts.values()), None)
             if observed & case_ids:
                 raise ValueError('Panel receipt directories contain collection evidence for the same case')
             observed.update(case_ids)
@@ -1168,7 +1210,8 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
                 rows[case_id].update(outcome='collection_without_receipt', case_directory=folder,
                                      collection_complete=False)
         return summarize_compiled(corpus, corpus_digest, selected, rows, [*receipt_paths, *collected],
-                                  partition, root, collected, track_readbacks=track_readbacks)
+                                  partition, root, collected, track_readbacks=track_readbacks,
+                                  study=study, segments=segments)
     if receipt_directories:
         raise ValueError('Panel receipt directories require compiled grading')
     candidate = None

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import secrets
 import shutil
 import sys
 import tempfile
@@ -18,7 +19,7 @@ from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bi
 from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
-from muse_profile import EntryController, installed_directory, qualification_budget
+from muse_profile import EntryController, MuseStudy, installed_directory, qualification_budget
 from owned_process import physical_reserve_bytes
 from verify_grouped_pixels import grouped_pixels_available
 from qualify_rehearsal import (INTERRUPTION_REASONS, AdmissionRefused, QualificationInterrupted, available_physical_bytes,
@@ -33,6 +34,7 @@ ORIGINAL_CANDIDATE_NAME = "frozen-original-candidate.private.json"
 PARTITIONS = ("development", "held_out")
 RECEIPT_NAME = "qualification.private.json"
 STRATA_RECEIPT_VERSION = 8
+STUDY_RECEIPT_VERSION = 9
 PANEL_RUN_NAME = "panel-run.private.json"
 PANEL_RECEIPT_BYTES = 32 * 1024**2
 PACKAGE_MANIFEST = "package-manifest.json"
@@ -426,21 +428,23 @@ def reviewed_model_matches(observed, *, minimum_completions=1):
             and observed["verified_completions"] >= minimum_completions)
 
 
-def grade_frozen_case(root, binding, terminal, *, strata=False):
+def grade_frozen_case(root, binding, terminal, *, strata=False, study=None):
     """Independently grade the selected frozen form case and its retained terminal observation.
 
     Args:
         root: Private qualification evidence root.
         binding: Exact frozen case binding.
         terminal: Observed terminal result.
-        strata: Require a development-only Strata observation.
+        strata: Require a compiled Strata observation.
+        study: Separately verified independent intake. Absent for development.
 
     Returns:
         Independent grade, checks and reviewed runtime identity result.
     """
     preview = terminal["result"]["preview"]
     record = archive_record(root, terminal["attempt_id"])
-    evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots", compiled_strata=strata)
+    evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots", compiled_strata=strata,
+                                        held_out_profile=study.profile_sha256 if study else None)
     case = binding["case"]
     empty_manual_stop = (evaluation["workflow_completion"] == "verified_declared_manual_review"
                          and not case["expected_fields"]
@@ -451,10 +455,10 @@ def grade_frozen_case(root, binding, terminal, *, strata=False):
         # evaluate_saved_preview independently binds the private session,
         # asset hashes, profile, image generations and candidate snapshot.
         unused = empty_manual_stop and evaluation.get("model_unused") is True
-        if (case["partition"] != "development" or case.get("source_kind") != "fictional"
+        if (case["partition"] != ("held_out" if study else "development") or case.get("source_kind") != "fictional"
                 or (not unused and evaluation.get("model_engine") != "Strata")
-                or evaluation.get("development_only") is not True):
-            raise ValueError("Strata requires a verified fictional development observation")
+                or evaluation.get("development_only") is not (study is None)):
+            raise ValueError("Strata requires a verified fictional observation for this partition")
         reviewed = evaluation["verified_completions"] >= minimum
     else:
         reviewed = reviewed_model_matches(evaluation, minimum_completions=minimum)
@@ -462,7 +466,7 @@ def grade_frozen_case(root, binding, terminal, *, strata=False):
             "case": evaluation, "memory": preview["model_admission"].get("memory")}
 
 
-def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt, *, strata=False):
+def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt, *, strata=False, study=None):
     """Collect the selected frozen form case grade from the bound retained observations.
 
     Args:
@@ -471,13 +475,14 @@ def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt, *, st
         terminal: Observed terminal result.
         snapshot: Matching seeded candidate snapshot.
         source_attempt: Matching source archive attempt.
-        strata: Grade a fictional Strata development case.
+        strata: Grade a fictional Strata case.
+        study: Independently verified evaluation inputs when applicable.
 
     Returns:
         Evaluation and explicit issue if incomplete.
     """
     root = root.resolve(strict=True)
-    evaluation = grade_frozen_case(root, binding, terminal, strata=strata)
+    evaluation = grade_frozen_case(root, binding, terminal, strata=strata, study=study)
     issue = None
     if evaluation["case"]["workflow_completion"] == "verified_declared_final_review":
         issue = preparation_archive_issue(archive_record(root, terminal["attempt_id"]),
@@ -834,21 +839,41 @@ def selected_panel_cases(cases, partition, after_case, max_cases):
     return selected[:max_cases]
 
 
-def panel_segment_selection(directory, root, cases, partition, corpus_digest):
-    """Return a private segment and its verified ordered case selection."""
+@dataclass(frozen=True)
+class PanelSegment:
+    """Keep ordered case selection and predecessor tied to the same manifest bytes."""
+
+    directory: Path
+    sha256: str
+    cases: list[str]
+    after_case: str | None
+    previous_receipt_sha256: str | None
+
+
+def panel_segment_selection(directory, root, cases, partition, corpus_digest, *, study=None):
+    """Read the private segment once and verify its ordered case selection."""
     if directory.is_symlink() or directory.is_junction():
         raise ValueError("Use an ordinary panel receipt directory")
     directory = directory.resolve(strict=True)
     if not directory.is_relative_to(root) or not directory.is_dir():
         raise ValueError("Keep panel receipts under the private root")
-    _, manifest, _ = private_object(directory / PANEL_RUN_NAME, root, 64 * 1024)
-    if (manifest.keys() != {"partition", "corpus_sha256", "after_case", "max_cases", "cases"}
+    _, manifest, manifest_sha = private_object(directory / PANEL_RUN_NAME, root, 64 * 1024)
+    required = {"partition", "corpus_sha256", "after_case", "max_cases", "cases"}
+    if study is not None:
+        required.update(("study", "segment_id", "previous_receipt_sha256"))
+        prior = manifest.get("previous_receipt_sha256")
+        if (partition != "held_out" or manifest.get("study") != study.stamp()
+                or not isinstance(manifest.get("segment_id"), str) or not SHA.fullmatch(manifest["segment_id"])
+                or (manifest.get("after_case") is None) != (prior is None)
+                or prior is not None and (not isinstance(prior, str) or not SHA.fullmatch(prior))):
+            raise ValueError("Independent evaluation segment identity changed")
+    if (manifest.keys() != required
             or manifest["partition"] != partition or manifest["corpus_sha256"] != corpus_digest):
         raise ValueError("Panel directory belongs to a different corpus or partition")
     planned = selected_panel_cases(cases, partition, manifest["after_case"], manifest["max_cases"])
     if manifest["cases"] != planned:
         raise ValueError("Panel directory case order differs from frozen selection")
-    return directory, planned
+    return PanelSegment(directory, manifest_sha, planned, manifest["after_case"], manifest.get("previous_receipt_sha256"))
 
 
 def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
@@ -861,6 +886,9 @@ def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
         REPO / "apps/web_app/scripts/isolated-playwright.cjs",
         REPO / "apps/web_app/scripts/isolated-preparation.cjs",
         REPO / "tools/form_corpus.py", REPO / "tools/verify_grouped_pixels.py",
+        REPO / "tools/muse_profile.py", REPO / "tools/muse-rehearsal.sha256",
+        REPO / "tools/evaluate_muse_panel.py", REPO / "tools/compare_form_intakes.py",
+        REPO / "tools/summarize_form_panel.py", REPO / "tools/muse-development-panels.sha256",
         REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
     ):
         # A file in both manifests must have one identity within this snapshot.
@@ -881,12 +909,15 @@ class PanelExecution:
     source_state: tuple[dict[str, str], dict[str, str]]
     binaries: tuple[str, str] | None = None
     package_manifest_sha256: str | None = None
+    study: MuseStudy | None = None
+    previous_receipt_sha256: str | None = None
+    segment_sha256: str | None = None
 
 
 def entry_controller(receipt):
     """Return the requested controller, preserving pre-experiment compiled receipts."""
     version = receipt.get("receipt_version", 1)
-    if type(version) is not int or not 1 <= version <= STRATA_RECEIPT_VERSION:
+    if type(version) is not int or not 1 <= version <= STUDY_RECEIPT_VERSION:
         raise ValueError("Unsupported compiled receipt version")
 
     def flag(name, minimum):
@@ -901,6 +932,19 @@ def entry_controller(receipt):
 
     return EntryController(flag("model_entry_order_requested", 6), flag("detail_zoom_requested", 7),
                            flag("grouped_readback_requested", 8))
+
+
+def verify_study_receipt(receipt, study, segment_sha256):
+    """Keep independent and development evidence separate, including unscored attempts."""
+    if study is None:
+        if ("study" in receipt or "segment_sha256" in receipt
+                or receipt.get("receipt_version") == STUDY_RECEIPT_VERSION):
+            raise ValueError("Recheck independent inputs before reading an evaluation receipt")
+        return
+    if (receipt.get("receipt_version") != STUDY_RECEIPT_VERSION or receipt.get("study") != study.stamp()
+            or not segment_sha256 or receipt.get("segment_sha256") != segment_sha256
+            or entry_controller(receipt) != EntryController(False, False)):
+        raise ValueError("Independent evaluation receipt, segment or settings disagree")
 
 
 def verify_entry_controller(receipt, terminal, grade):
@@ -937,7 +981,7 @@ def verify_entry_controller(receipt, terminal, grade):
 
 
 def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256, *,
-                         strata=False, model_entry_order=False, detail_zoom=False, grouped_readback=False):
+                         strata=False, model_entry_order=False, detail_zoom=False, grouped_readback=False, study=None):
     """Bind the next segment to the last allocated case's finalized receipt.
 
     Args:
@@ -951,6 +995,7 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
         model_entry_order: Preserve the requested controller across segments.
         detail_zoom: Preserve the requested text-detail scale across segments.
         grouped_readback: Keep the same post-entry pixel layout across segments.
+        study: Recomputed intake and runtime binding for an independent continuation.
 
     Returns:
         The previous case ID and bound execution identity for the continuation.
@@ -961,18 +1006,21 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     root = (REPO / "target").resolve(strict=True)
     if path.name != RECEIPT_NAME:
         raise ValueError("Resume requires a finalized qualification receipt")
-    path, receipt, _ = private_object(path, root)
+    path, receipt, receipt_sha = private_object(path, root)
     if entry_controller(receipt) != EntryController(model_entry_order, detail_zoom, grouped_readback):
         raise ValueError("Cannot change entry ordering, scale or readback during panel continuation")
     if (receipt.get("receipt_version", 1) >= 5) != strata:
         raise ValueError("Cannot change inference engine during panel continuation")
-    if strata and receipt["receipt_version"] != STRATA_RECEIPT_VERSION:
+    if strata and receipt["receipt_version"] != (STUDY_RECEIPT_VERSION if study else STRATA_RECEIPT_VERSION):
         raise ValueError("Regrade the older Strata segment separately before starting a new panel")
     original = receipt.get("original_case")
     case_id = original.get("id") if isinstance(original, dict) else None
-    directory, planned = panel_segment_selection(path.parent.parent, root, cases, partition, corpus_digest)
+    segment = panel_segment_selection(path.parent.parent, root, cases, partition, corpus_digest, study=study)
+    directory, planned = segment.directory, segment.cases
+    verify_study_receipt(receipt, study, segment.sha256)
     if (case_id not in planned or path.parent != panel_case_folder(directory, case_id)
-            or original != compiled_binding(cases[case_id], corpus_digest)):
+            or json.dumps(original, sort_keys=True) != json.dumps(compiled_binding(cases[case_id], corpus_digest),
+                                                                  sort_keys=True)):
         raise ValueError("Resume receipt does not match its frozen case directory")
     folders = [panel_case_folder(directory, item) for item in planned]
     allocated = [folder for folder in folders if folder.exists() or folder.is_symlink() or folder.is_junction()]
@@ -1000,13 +1048,13 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     if (receipt.get("source_sha256") != preparation_source_digest(source_state[0])
             or receipt.get("sources") != source_state[1]):
         raise ValueError("Resume receipt used different build inputs or qualification tools")
-    if ("package_manifest_sha256" in receipt
-            and receipt["package_manifest_sha256"] != package_manifest_sha256):
+    if ((study or "package_manifest_sha256" in receipt)
+            and receipt.get("package_manifest_sha256") != package_manifest_sha256):
         raise ValueError("Resume receipt used a different package manifest")
     binaries = (receipt.get("app_sha256"), receipt.get("browser_sha256"))
     if any(not isinstance(value, str) or not SHA.fullmatch(value) for value in binaries):
         raise ValueError("Resume receipt lacks app or browser identity")
-    return case_id, PanelExecution(source_state, binaries, package_manifest_sha256)
+    return case_id, PanelExecution(source_state, binaries, package_manifest_sha256, study, receipt_sha)
 
 
 @contextmanager
@@ -1033,7 +1081,7 @@ def panel_model(output, model_directory, case_count):
             raise RuntimeError("Segment model inputs retained. Inspect model-staging.private.json.")
 
 
-def run_panel(args, package, node, playwright, model_directory):
+def run_panel(args, package, node, playwright, model_directory, *, study=None):
     """Run a bounded case selection and retain each independent attempt.
 
     Args:
@@ -1042,6 +1090,7 @@ def run_panel(args, package, node, playwright, model_directory):
         node: Node executable for the UI stage.
         playwright: Local Playwright module.
         model_directory: Reviewed model cache for the first case.
+        study: Verified offline Muse study, supplied only by the independent launcher.
 
     Returns:
         Whether every attempted case met its independently graded outcome.
@@ -1053,6 +1102,11 @@ def run_panel(args, package, node, playwright, model_directory):
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
     strata = getattr(args, "strata", False)
     controller = EntryController.from_args(args)
+    if study is not None:
+        if (not strata or args.partition != "held_out" or model_directory is not None
+                or args.after_case is not None or controller != EntryController(False, False)):
+            raise ValueError("Independent evaluation requires default Muse settings and ordered segments")
+        study.verify_inputs(cases, corpus_digest)
     package_manifest = package / PACKAGE_MANIFEST
     package_manifest_sha256 = digest(package_manifest)
     after_case = args.after_case
@@ -1060,13 +1114,25 @@ def run_panel(args, package, node, playwright, model_directory):
     if getattr(args, "after_receipt", None) is not None:
         after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
                                                       corpus_digest, preparation_source_state(),
-                                                      package_manifest_sha256, strata=strata, **asdict(controller))
+                                                      package_manifest_sha256, strata=strata, study=study,
+                                                      **asdict(controller))
     selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
-    verify_panel_inputs(root, corpus, cases, corpus_digest)
+    manifest = {"partition": args.partition, "corpus_sha256": corpus_digest,
+                "after_case": after_case, "max_cases": args.max_cases, "cases": selected}
+    if study is None:
+        verify_panel_inputs(root, corpus, cases, corpus_digest)
+    else:
+        # compare_intakes already staged the full panel. run_case rebinds each actual input.
+        if execution is None:
+            execution = PanelExecution(preparation_source_state(), package_manifest_sha256=package_manifest_sha256,
+                                       study=study)
+        manifest.update(study=study.stamp(), segment_id=secrets.token_hex(32),
+                        previous_receipt_sha256=execution.previous_receipt_sha256)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
     with (output / PANEL_RUN_NAME).open("x", encoding="utf-8") as file:
-        json.dump({"partition": args.partition, "corpus_sha256": corpus_digest,
-                   "after_case": after_case, "max_cases": args.max_cases, "cases": selected}, file)
+        json.dump(manifest, file)
+    if study is not None:
+        execution.segment_sha256 = digest(output / PANEL_RUN_NAME)
     print(f"Preparation panel qualification: {output}", flush=True)
     unqualified = 0
     with panel_model(output, model_directory, len(selected)) as source:
@@ -1082,13 +1148,28 @@ def run_panel(args, package, node, playwright, model_directory):
                                            **panel_case_arguments(root, corpus, case_id))
             case_folder = panel_case_folder(output, case_id)
             case_folder.mkdir()
-            print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
+            progress = f"{index}/{len(selected)}"
+            print(progress if study else f"{progress} {case_id}: {case_folder}", flush=True)
             passed = run_case(case_folder, case_args, package, node, playwright, source,
                               expected_binding=compiled_binding(cases[case_id], corpus_digest),
                               execution=execution, controller=controller)
             unqualified += not passed
     print(json.dumps({"attempted": len(selected), "unqualified": unqualified}), flush=True)
     return unqualified == 0
+
+
+def native_paths(args):
+    """Resolve the installed package and browser tooling for either native launcher."""
+    if os.name != "nt":
+        raise ValueError("Windows native qualification only")
+    if not args.package or (not getattr(args, "strata_cancel", False) and not all((args.node, args.playwright))):
+        raise ValueError("Native qualification requires --package, --node and --playwright")
+    package, node, playwright = (value.resolve(strict=True) if value else None for value in
+                                 (args.package, args.node, args.playwright))
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell or (node and (not node.is_file() or not (playwright / "package.json").is_file())):
+        raise ValueError("Provide PowerShell, a Node executable, and playwright-core")
+    return package, node, playwright
 
 
 def main():
@@ -1191,16 +1272,11 @@ def main():
             parser.error("--preflight-only requires frozen inputs alone")
         print(json.dumps(preflight_case(args)))
         return
-    if os.name != "nt":
-        parser.error("Windows native qualification only")
-    if not args.package or (not args.strata_cancel and not all((args.node, args.playwright))):
-        parser.error("Native qualification requires --package, --node and --playwright")
-    package, node, playwright = (value.resolve(strict=True) if value else None for value in
-                                 (args.package, args.node, args.playwright))
+    try:
+        package, node, playwright = native_paths(args)
+    except ValueError as error:
+        parser.error(str(error))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
-    shell = shutil.which("pwsh") or shutil.which("powershell")
-    if not shell or (node and (not node.is_file() or not (playwright / "package.json").is_file())):
-        parser.error("Provide PowerShell, a Node executable, and playwright-core")
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     try:
@@ -1274,12 +1350,17 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     cancel = getattr(args, "strata_cancel", False)
     strata = getattr(args, "strata", False)
+    study = execution.study if execution else None
     if controller is None:
         controller = EntryController.from_args(args)
+    if study is not None and (not strata or controller != EntryController(False, False)
+                              or not expected_binding or expected_binding["corpus_sha256"] != study.corpus_sha256
+                              or execution.segment_sha256 != digest(root.parent / PANEL_RUN_NAME)):
+        raise ValueError("Independent Muse attempt lost its segment or default settings")
     if (controller.model_entry_order or controller.detail_zoom or controller.grouped_readback) and not strata:
         raise ValueError("Entry and readback trials require Strata")
     if strata and (cancel or not args.fixture or model_directory or not node or not playwright):
-        raise ValueError("Strata requires an isolated rendered development case")
+        raise ValueError("Strata requires an isolated rendered fictional case")
     rendered = (cancel or strata) and node is not None
     with_model = bool(model_directory) or strata
     if cancel:
@@ -1293,6 +1374,9 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                "sources": qualifier, "steps": [],
                "source_sha256": preparation_source_digest(sources)}
     if strata:
+        if study is not None:
+            receipt.update(receipt_version=STUDY_RECEIPT_VERSION, study=study.stamp(),
+                           segment_sha256=execution.segment_sha256)
         receipt["model_entry_order_requested"] = controller.model_entry_order
         receipt["detail_zoom_requested"] = controller.detail_zoom
         receipt["grouped_readback_requested"] = controller.grouped_readback
@@ -1303,8 +1387,9 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     try:
         if args.fixture:
             frozen, corpus, original = stage_frozen_case(root, args)
-            if strata and (frozen["case"]["partition"] != "development" or frozen["case"]["source_kind"] != "fictional"):
-                raise ValueError("Strata compiled qualification requires fictional development cases")
+            if strata and (frozen["case"]["partition"] != ("held_out" if study else "development")
+                           or frozen["case"]["source_kind"] != "fictional"):
+                raise ValueError("Strata compiled qualification requires fictional cases in the selected partition")
             if original.get("documents") or (original.get("contacts") and "history" in original):
                 scenario = "mixed" if with_model else "mixed-review"
                 receipt["scenario"] = scenario
@@ -1453,7 +1538,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             else:
                 retained = json.loads(terminal.read_bytes())
                 if with_model:
-                    evaluation, issue = qualify_frozen_case(root, rebound, retained, original, source_attempt, strata=strata)
+                    evaluation, issue = qualify_frozen_case(root, rebound, retained, original, source_attempt,
+                                                           strata=strata, study=study)
                     if strata:
                         verify_entry_controller(receipt, retained, evaluation["case"])
                     receipt.update(evaluation=evaluation, preparation_archive_issue=issue)

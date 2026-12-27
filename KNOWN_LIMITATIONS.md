@@ -6,8 +6,9 @@ lost an earlier address value after a dependent selection. The
 [combined experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison)
 recovered that case and preserved the other 19 outcomes. Only one case
 used grouped readback. The original independent evaluation
-archive has not been located. The current Strata launcher permits fictional
-development cases only. We have no measured completion rate on unseen employers.
+archive has not been located. The [separate evaluation launcher](docs/FORM_EVALUATION.md#independent-muse-evaluation)
+passed offline controls. It still needs an independently frozen input set and a native
+Windows run. We have no measured completion rate on unseen employers.
 
 The [installed Strata comparison](docs/g1/STRATA_INSTALLED_2026-12-26.md)
 found two errors in eight synthetic checks with the saved Qwen profile.

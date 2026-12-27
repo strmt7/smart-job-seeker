@@ -1,5 +1,6 @@
 """Compare separate fictional freezes without revealing case-level held-out inputs."""
 
+from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from io import StringIO
@@ -13,7 +14,10 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import compare_form_intakes as comparison
-    from form_corpus import sha
+    import evaluate_muse_panel as evaluation
+    import qualify_preparation_ui as prep
+    import summarize_form_panel as grader
+    from form_corpus import sha, strata_assets, strata_rehearsal_digest
     from freeze_form_development_panel import control, digest_bytes, final_row, json_bytes, stage_case, stage_replay
 
 
@@ -113,14 +117,181 @@ class CompareIntakesTests(unittest.TestCase):
 
     def test_full_input_preflight_uses_production_composition_without_launching_an_app(self):
         spec = self.staged_intake(84)
-        report = comparison.compare_intakes(self.panel, spec, preflight_held_out=True)
+        with patch.object(evaluation, 'recorded_panels', return_value={self.panel.sha256}):
+            study, report = evaluation.preflight(spec, [self.panel])
         proof = report['held_out_preflight']
+        self.assertEqual(study.corpus_sha256, spec.sha256)
+        self.assertEqual(study.bindings_sha256, proof['bindings_sha256'])
         self.assertTrue(proof['meets_declared_minima'])
         self.assertEqual(proof['planned'], dict(eligible=60, manual=24, families=10, locales=2))
         self.assertEqual(proof['verified_cases'], 84)
         self.assertRegex(proof['bindings_sha256'], r'^[0-9a-f]{64}$')
         for value in ('fictional-0', 'family-1', 'Alex', str(self.root)):
             self.assertNotIn(value, json.dumps(report))
+        segment = self.root / 'empty-run'
+        segment.mkdir()
+        manifest = dict(partition='held_out', corpus_sha256=spec.sha256, study=study.stamp(),
+                        after_case=None, previous_receipt_sha256=None, max_cases=1,
+                        cases=['fictional-0'], segment_id='5' * 64)
+        (segment / prep.PANEL_RUN_NAME).write_bytes(json_bytes(manifest))
+        output = self.root / 'report.json'
+        evaluation.regrade(spec, study, report, [segment], output)
+        summary = json.loads(output.read_bytes())
+        self.assertEqual(summary['counts']['missing_receipts'], 84)
+        self.assertFalse(summary['form_outcome_gate']['meets_measured_thresholds'])
+        self.assertEqual(summary['form_outcome_gate']['required_final_reviews'], 54)
+        self.assertEqual(summary['preflight'], report)
+        for obj, change in ((report, dict(disjoint=None)), (report, dict(disjoint=False)),
+                            (report['intake'], dict(development=1)), (proof, dict(verified_cases=83)),
+                            (proof, dict(meets_declared_minima=False))):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                evaluation.MuseStudy.from_preflight(report)
+
+    def test_independent_launcher_refuses_missing_history_and_development_options(self):
+        self.assertGreaterEqual(len(evaluation.recorded_panels()), 5)
+        with patch.object(evaluation, 'compare_intakes') as compare, self.assertRaisesRegex(ValueError, 'inventory'):
+            evaluation.preflight(self.intake, [self.panel])
+        compare.assert_not_called()
+        flags = ['evaluate', '--corpus', str(self.intake.corpus), '--sha256', self.intake.sha256,
+                 '--development', str(self.panel.corpus), self.panel.sha256, 'run',
+                 '--package', 'pkg', '--node', 'node', '--playwright', 'pw']
+        for flag in ('--model-entry-order', '--strata-grouped-readback', '--strata-detail-zoom',
+                     '--after-case', '--strata-seed', '--partition', '--model-directory', '--fixture'):
+            with (self.subTest(flag=flag), patch.object(sys, 'argv', [*flags, flag, 'private']),
+                  patch.object(evaluation, 'preflight') as check, redirect_stderr(StringIO()) as stderr,
+                  self.assertRaises(SystemExit) as failure):
+                evaluation.main()
+            check.assert_not_called()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertNotIn('private', stderr.getvalue())
+
+    def test_incomplete_held_out_preflight_stops_before_runtime_selection(self):
+        spec = self.staged_intake()
+        with (patch.object(evaluation, 'recorded_panels', return_value={self.panel.sha256}),
+              patch.object(evaluation, 'installed_directory') as setup, patch.object(evaluation, 'run_panel') as launch,
+              patch.object(sys, 'argv', ['evaluate', '--corpus', str(spec.corpus), '--sha256', spec.sha256,
+                                         '--development', str(self.panel.corpus), self.panel.sha256, 'run',
+                                         '--package', 'pkg', '--node', 'node', '--playwright', 'pw']),
+              redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit) as failure):
+            evaluation.main()
+        self.assertEqual(failure.exception.code, 2)
+        self.assertNotIn(str(self.root), stderr.getvalue())
+        setup.assert_not_called()
+        launch.assert_not_called()
+
+    def study_inputs(self):
+        """Exercise the controller with two disposable cases. No execution or release qualification."""
+        spec = self.staged_intake(2)
+        study = evaluation.MuseStudy(spec.sha256, '1' * 64, '2' * 64, strata_rehearsal_digest(strata_assets()))
+        args = Namespace(corpus=spec.corpus, run_panel=spec.corpus.parent, partition='held_out', strata=True,
+                         after_case=None, max_cases=1)
+        (self.root / prep.PACKAGE_MANIFEST).write_bytes(b'{}')
+        (self.root / 'package.json').write_bytes(b'{}')
+        self.enterContext(patch.object(prep, 'source_snapshot', return_value={}))
+        self.enterContext(redirect_stdout(StringIO()))
+        # Place even failed segment allocations inside the test's owned temporary directory.
+        original = tempfile.mkdtemp
+
+        def segment(*, prefix, dir):
+            return original(prefix=prefix, dir=self.root if prefix == 'preparation-panel-' else dir)
+
+        self.enterContext(patch.object(tempfile, 'mkdtemp', side_effect=segment))
+        return spec, args, study
+
+    def test_independent_collection_regrades_refusal_and_rejects_relabelled_receipts(self):
+        spec, args, study = self.study_inputs()
+        package_sha = sha(self.root / prep.PACKAGE_MANIFEST)
+        with (patch.object(prep, 'prepare_runtime', return_value=(self.root / 'browser', package_sha)),
+              patch.object(prep, 'installed_directory', return_value=str(self.root)),
+              patch.object(prep, 'inventory', return_value={}),
+              patch.object(prep, 'physical_reserve_bytes', return_value=2**30),
+              patch.object(prep, 'run', side_effect=prep.AdmissionRefused(1, 2)) as worker,
+              self.assertRaises(prep.AdmissionRefused)):
+            prep.run_panel(args, self.root, self.root, self.root, None, study=study)
+        worker.assert_called_once()
+        directory, = self.root.glob('preparation-panel-*')
+        path, = directory.glob('case-*/' + prep.RECEIPT_NAME)
+        receipt = json.loads(path.read_bytes())
+        self.assertEqual(receipt['study'], study.stamp())
+        self.assertEqual(receipt['segment_sha256'], sha(directory / prep.PANEL_RUN_NAME))
+        self.assertEqual(receipt['receipt_version'], prep.STUDY_RECEIPT_VERSION)
+
+        def score():
+            return grader.summarize(spec.corpus, [], 'held_out', self.root, compiled=True,
+                                    receipt_directories=[directory], study=study)
+
+        report = score()
+        self.assertEqual(report['counts']['scored'], 0)
+        self.assertEqual(report['counts']['planned'], 2)
+        self.assertEqual(report['cases'][0]['admission_refusal']['stage'], 'seed')
+        evaluation.verify_study_sources(report)
+        for key in ('source_sha256', 'qualifier_sha256'):
+            with patch.dict(report['compiled_identity'], {key: '0' * 64}), self.assertRaises(ValueError):
+                evaluation.verify_study_sources(report)
+        with patch.dict(report), self.assertRaises(ValueError):
+            del report['compiled_identity']
+            evaluation.verify_study_sources(report)
+        with self.assertRaises(ValueError):
+            grader.summarize(spec.corpus, [path], 'held_out', self.root, compiled=True)
+        with self.assertRaises(ValueError):
+            grader.summarize(spec.corpus, [path], 'held_out', self.root, compiled=True, study=study)
+        for change in (dict(study={}), dict(segment_sha256='0' * 64), dict(receipt_version=8),
+                       dict(model_entry_order_requested=True), dict(grouped_readback_requested=True),
+                       dict(detail_zoom_requested=True)):
+            path.write_bytes(json_bytes(dict(receipt, **change)))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                score()
+
+    def test_independent_resume_and_grading_require_original_order_and_same_run(self):
+        spec, args, study = self.study_inputs()
+        segments, paths = [], []
+
+        def simulate_interrupted_ui(folder, *_, execution, expected_binding, **kwargs):
+            receipt = dict(study=study.stamp(), segment_sha256=execution.segment_sha256,
+                           receipt_version=prep.STUDY_RECEIPT_VERSION, original_case=expected_binding,
+                           scenario='history', complete=False, model_entry_order_requested=False,
+                           detail_zoom_requested=False, grouped_readback_requested=False,
+                           app_sha256='1' * 64, browser_sha256='2' * 64,
+                           source_sha256=prep.preparation_source_digest(execution.source_state[0]),
+                           package_manifest_sha256=execution.package_manifest_sha256, sources=execution.source_state[1],
+                           steps=[dict(name='seed', exit_code=0), dict(name='build', exit_code=0),
+                                  dict(name='ui', interruption=dict(reason='operator_interrupt', owned_tree_drained=True))])
+            prep.publish_case_receipt(folder, receipt)
+            segments.append(folder.parent)
+            paths.append(folder / prep.RECEIPT_NAME)
+            return False
+
+        def collect(identity=study):
+            with patch.object(prep, 'run_case', side_effect=simulate_interrupted_ui):
+                self.assertFalse(prep.run_panel(args, self.root, self.root, self.root, None, study=identity))
+
+        def score(*folders):
+            return grader.summarize(spec.corpus, [], 'held_out', self.root, compiled=True,
+                                    receipt_directories=folders, study=study)
+
+        for change in (dict(after_case='fictional-0'), dict(model_entry_order=True), dict(strata_detail_zoom=True),
+                       dict(strata_grouped_readback=True), dict(partition='development')):
+            with self.subTest(change=change), patch.dict(vars(args), change), self.assertRaises(ValueError):
+                collect()
+        collect()
+        collect()
+        args.after_receipt = paths[0]
+        for key in ('profile_sha256', 'bindings_sha256', 'preflight_sha256', 'corpus_sha256'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                collect(replace(study, **{key: '0' * 64}))
+        collect()
+        self.assertEqual(len(segments), 3)
+        first, unrelated, second = segments
+        summary = score(first, second)
+        self.assertEqual(summary['counts']['scored'], 0)
+        self.assertEqual(summary['study'], study.stamp())
+        self.assertEqual(summary['segments'], [sha(path / prep.PANEL_RUN_NAME) for path in (first, second)])
+        for invalid in ((second,), (second, first), (first, first), (unrelated, second)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                score(*invalid)
+        paths[0].write_bytes(paths[0].read_bytes() + b' ')
+        with self.assertRaises(ValueError):
+            score(first, second)
 
     def test_preflight_separates_missing_coverage_from_a_changed_candidate(self):
         spec = self.staged_intake()

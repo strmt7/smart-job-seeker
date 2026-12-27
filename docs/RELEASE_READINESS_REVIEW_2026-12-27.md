@@ -57,12 +57,11 @@ front of the schedule. Neither outcome is established.
   in the checked project storage and transfer records. Its whereabouts remain unknown.
   **0/84 independently scored with this candidate** means no measurement. It does not mean
   84 failures. The 20-case revision 7 is a different development set.
-* Even with that archive, [the compiled launcher](../tools/qualify_preparation_ui.py)
-  currently requires fictional **development** inputs for Strata. The
-  [direct runner](../tools/qualify_private_rehearsal.py) and
-  [regrader](../tools/summarize_form_panel.py) also distinguish development receipts.
-  A command copied from a previous CPU run cannot qualify Muse. Preserve those checks and
-  add a separately validated evaluation mode using the same execution and grading code.
+* The [independent launcher](FORM_EVALUATION.md#independent-muse-evaluation) now checks
+  the held-out freeze, default controls, segment order and source identity. The
+  [offline tests](g1/MUSE_EVALUATION_MODE_2026-12-27.md) cover available development
+  inventories and disposable synthetic inputs. Native independent execution remains
+  unmeasured. Keep the ordinary compiled and direct Strata runners development-only.
 * A replacement panel is possible. It needs independent authorship, a newly frozen
   manifest, disjoint template families, a blind answer key and its own baseline.
   No reconstruction can attest that it recovered the original bytes without the original

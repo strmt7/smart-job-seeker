@@ -87,20 +87,18 @@ after the first three checkpoints below and after the blind run.
    altered profiles or unresolved eligibility. Check visually related templates separately.
    Keep the answer key inaccessible to model calls, screenshots supplied as inputs,
    prompts, retrieval and proposed lessons. Use synthetic candidate data exclusively.
-3. Keep the existing development switches restricted. Add a typed evaluation purpose
-   shared across [compiled launch](../tools/qualify_preparation_ui.py),
-   [private runners](../tools/qualify_private_rehearsal.py), receipt generation and
-   [summary validation](../tools/summarize_form_panel.py). The release evaluation
-   accepts only a reviewed, sealed offline intake and the actual product defaults.
-   It must reject live URLs as execution targets, developer overrides, mixed source
-   digests, wrong partitions and a stale candidate. Share production application
-   execution. Keep independent truth and grading outside it.
-4. Exercise that mode with expendable miniature manifests first. Test a forged
-   partition, missing section, omitted case, duplicate receipt, changed PDF, wrong
-   browser, interrupted launch, replayed approval and a refusal before generation.
-   The report must retain the planned denominator and distinguish unstarted,
-   interrupted, incorrect, uncertain, verified and correctly deferred cases.
-   Prove the same development receipt cannot count as a blind result.
+3. Use the [independent evaluation procedure](FORM_EVALUATION.md#independent-muse-evaluation)
+   and preserve its separate purpose through compiled launch, continuation and grading.
+   The [CPU controls](g1/MUSE_EVALUATION_MODE_2026-12-27.md) passed. Keep the direct
+   private runner and ordinary compiled trials development-only. Review the external
+   freeze and record every development exposure before opening the independent set.
+4. On the reviewed Windows host, collect the first bounded segment under default settings.
+   Confirm original candidate, PDF, browser, exact value, section, source and final review
+   evidence. Review the isolated session and process teardown before continuing.
+   Test interruption and restart on disposable inputs first. Keep delivery disabled.
+   Regrade the complete ordered chain, including refusals and incomplete allocations.
+   Keep independent repeats separate. Never merge favorable cases from separate runs.
+   Until independent inputs are available, continue with checkpoint 3 on development cases.
 
 ### 3. Remove the next proven form failure | R03, R04, R05
 
