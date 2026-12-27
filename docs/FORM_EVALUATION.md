@@ -59,6 +59,14 @@ content proof. The absolute owned attempt screenshot directory must be supplied
 to `evaluate_case(..., evidence_root=...)`; missing/changed images cannot pass.
 The compiled qualifier supplies that directory for its actual result attempt.
 
+For paired text controls, `coverage_recheck.paired_control` marks a
+second reading of the same target before entry. Preserve the ambiguous
+overview in `initial_review` and the separate reading in
+`focused_control_read`. The [grader](../tools/form_corpus.py) checks
+both against the native group path, question and control type. A match
+here establishes which control to fill. The entered value and the final
+review still require their own evidence.
+
 Exact value comparison is the default. A text answer may explicitly declare
 `expected: {"value":"+12025550123","comparison":"international_telephone_presentation"}`.
 This narrow mode preserves the explicit plus and every ASCII digit, allows only

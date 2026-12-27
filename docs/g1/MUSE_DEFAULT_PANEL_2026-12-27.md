@@ -183,6 +183,69 @@ covers one previously failed case on the same frozen inputs.
 | Compiled shift receipt | `361d4b3130828887c54fa3b466b895463712aa3e5ab8657f602b466aa49e5936` |
 | Separate shift summary | `a852ec61f485e2c56d9ea58ac46ca718e45a2615b0eae721141a73d6e1c653b5` |
 
+## Paired questions and repeated summary rows
+
+An image can show two instances of the same question while showing only
+one of their group headings. The [grouping guidance](https://www.w3.org/WAI/WCAG22/Techniques/html/H71)
+explains why the heading matters. See also the [locator ambiguity example](https://github.com/testing-library/react-testing-library/issues/1065)
+and [Playwright's guidance on strictness](https://playwright.dev/docs/locators#strictness).
+
+The new check requires exactly two compatible, nonsensitive text inputs
+under separate explicit groups, a unique native target and complete
+heading, label and control geometry. The overview must contain the full
+target path and the bare question, both read as text controls. Unrelated
+buttons may also be present. Additional matching captions, conflicting
+types or a truncated observation block this recovery. The app supplies
+separate strips from the same saved image to the model without revealing
+the answer or expected label. The observed group headings, question and
+kind must agree exactly. Existing native checks still run before entry.
+A pair of saved images without the original control witness cannot
+enable this path.
+
+The summary prompt now asks for one observation per drawn answer in
+reading order, including separate rows with identical text. Neither
+matching nor grading merges duplicate strings. Tests cover equal and
+conflicting visual rows, repeated sections and an offscreen native
+duplicate.
+
+The browser identity regression, 63 visual-review tests and seven
+summary tests passed. Nine opt-in vision checks were skipped by the
+standard test command. The private test receipt SHA-256 is
+`5a0df203ea5a795c99265885830f1e0bf8044ab58bac4c0d4fdc4d93175998b9`.
+All 104 form corpus tests passed, including changes to the saved owner,
+the first observation and the focused visual proof.
+
+### Compiled follow-up at `2cc37a12`
+
+With the same frozen inputs and xhigh Muse profile (524,288 token
+ceiling), both email entries passed, including the second control
+through the new paired check. The telephone entry passed again. All
+ten saved telephone images and the first eight email images matched
+their corresponding earlier images byte for byte.
+
+Both journeys still failed. The email screen had two rows and the
+telephone screen had one. The native summaries agreed with the images.
+Muse reported the two email rows twice in the same order and the
+telephone row twice. The [saved overview](../../apps/web_app/src/recorded_summary.rs)
+contains the repetitions before any optional detail merge. Neither
+result included detail reads. Both stopped for review with no incorrect
+or unexpected entries and no false ready state. The explicit instruction
+to count each row once was insufficient. These two selected follow-ups
+do not change the panel totals below.
+
+Next, test whether an independent count from the full image and focused
+reads of the visible rows can distinguish real repetitions from a repeated
+transcription. Withhold native answers, labels and counts from the model.
+Keep all observations and require review on any unresolved disagreement.
+Include genuine identical rows, different owners, offscreen rows and
+conflicting values before testing the compiled path again.
+
+| Follow-up evidence | SHA-256 |
+| --- | --- |
+| Confirmation receipt | `1fa69f84f04580968b3d6c45fe6684d285bbb32da9ff7d981966cef2d0ff3a6d` |
+| Telephone receipt | `d4c5df2772fd33ddba3b71aab7f7f432a6145afdfe4ff9d6e00590fbdddc3cbd` |
+| Separate compiled summary | `cc8ced8ce4605e16a2ddbdb07676f822a8f512e944ff87f05504bb3e4820622c` |
+
 ## Regraded journeys
 
 | Case | Outcome | Verified / known | Unknown entered / unknown | UI seconds |
