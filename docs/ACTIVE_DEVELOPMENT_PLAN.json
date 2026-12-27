@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Keep earlier direct and compiled trials separate. Once shared capacity recovers, collect a fresh address-ar-b pair without discarding the interrupted baseline. On a single current build start a new 20-case default panel with membership, locality and staged-contact, then cover the other eight previously unscored cases and replay all nine prior starts. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. On a single current build start a new 20-case default panel with membership, locality and staged-contact, then cover the other eight previously unscored cases and replay all nine prior starts. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3253,7 +3253,37 @@
             "unknown_entered": 0,
             "false_ready": false
           },
-          "summary_sha256": "bc783e371b307ede0ac6a37ae8de3de0ea5d587e22160166d3824e379c5deb9b"
+          "summary_sha256": "bc783e371b307ede0ac6a37ae8de3de0ea5d587e22160166d3824e379c5deb9b",
+          "matched_grouped_entries": [
+            2,
+            3
+          ],
+          "recovered_entries": [
+            3
+          ],
+          "field_comparison_sha256": "b997ab8441999a06fc8f0b07e2b3fff84755baa7bc68cd94231fb1153f527bb3"
+        },
+        {
+          "case": "address-ar-b",
+          "baseline": {
+            "outcome": "verified_declared_final_review",
+            "grouped_fields": 0,
+            "verified_fields": 3,
+            "unknown_entered": 0,
+            "false_ready": false
+          },
+          "trial": {
+            "outcome": "verified_declared_final_review",
+            "grouped_fields": 1,
+            "verified_fields": 3,
+            "unknown_entered": 0,
+            "false_ready": false
+          },
+          "matched_grouped_entries": [
+            2
+          ],
+          "recovered_entries": [],
+          "field_comparison_sha256": "4e4757b75b731505951c24001c827969573dd345e97a1bc019c5b804953d5af6"
         }
       ],
       "interrupted": [
@@ -3266,10 +3296,11 @@
           "retained_staging_files": 0,
           "summary_sha256": "fc7030dd811d17ae390d8543d20c68e066b23629c4e8467734e432a8cab78b46"
         }
-      ]
+      ],
+      "comparison_source": "0f8c2fe94768c7bb1d47d0856bad20f67342521f"
     },
     "next": [
-      "Retain the interrupted Arabic start. When the host has capacity, collect an independent address-ar-b baseline and trial on the same build. Keep all matched trials separate from the default panel. Check reversed layouts, nested ownership and abstention before any default change.",
+      "Preserve the Greek recovery, Arabic agreement and interrupted Arabic start. Keep both trials separate from the default panel. Check reversed layouts, nested ownership, repeatability and abstention before any default change.",
       "Start a fresh compiled 20-case series with one fixed application, worker and controller. Recheck cancellation, held-out journeys and downstream evidence separately."
     ]
   },
