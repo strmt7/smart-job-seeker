@@ -1030,6 +1030,43 @@ def check_zoom_image(image, root):
         raise ValueError('Invalid enlarged Strata pixel grid')
 
 
+def check_paired_control(target, field):
+    """Validate a scoped question against the native key and both independent reads."""
+    proof = target['transcription']
+    check = proof.get('coverage_recheck')
+    if not isinstance(check, dict) or 'paired_control' not in check:
+        return
+    initial = proof.get('initial_review')
+    focused = proof.get('focused_control_read')
+    key = field.get('summary_key')
+    label = field.get('label')
+    if (check.get('paired_control') is not True or check.get('scope') != 'same_native_target_detail'
+            or check.get('native_associated_detail_required') is not True or field.get('kind') != 'text'
+            or not isinstance(key, dict) or not isinstance(key.get('label'), str) or not key['label'].strip()
+            or not isinstance(key.get('sections'), list) or not key['sections']
+            or not all(isinstance(s, str) and s.strip() for s in key['sections'])
+            or label != ' — '.join([*key['sections'], key['label']])
+            or not isinstance(initial, dict) or not isinstance(focused, dict)):
+        raise ValueError('Missing paired control identity')
+    full = dict(label=label, visible_value='text')
+    bare = dict(label=key['label'], visible_value='text')
+    rows = initial.get('observations')
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError('Invalid paired control observations')
+    candidates = [row for row in rows if row.get('visible_value') != 'button']
+    if (initial.get('observation_limit_reached') is not False
+            or initial.get('comparisons') != [dict(label=label, expected='text', status='unobserved')]
+            or candidates not in ([full, bare], [bare, full])
+            or any(not isinstance(row.get('label'), str) or
+                   grouped_label_key(row['label']).rsplit(' — ', 1)[-1] == grouped_label_key(key['label'])
+                   for row in rows if row.get('visible_value') == 'button')
+            or proof.get('observations') != [full] or 'focused_image' not in target
+            or focused.get('view') not in ('separated_pixels', 'separated_pixels_2x')
+            or focused.get('scope_valid') is not True or focused.get('sections_match') is not True
+            or focused.get('observed') != dict(observations=[dict(key, control_type='text')])):
+        raise ValueError('Invalid paired control observations')
+
+
 def check_entry_targets(rehearsal, consume, root):
     """Charge each matched entry for its independent pre-entry visual evidence."""
     gate = rehearsal.get('visual_gate')
@@ -1080,7 +1117,7 @@ def check_entry_targets(rehearsal, consume, root):
             raise ValueError('Unverified Strata pre-entry target')
         consume(target)
         consume_recheck(target, proof, consume, root, 'target')
-        verified[view, label] = kind
+        verified[view, label] = target
     for field in rehearsal['fields']:
         proof = field.get('transcription')
         recheck = proof.get('coverage_recheck') if isinstance(proof, dict) else None
@@ -1088,9 +1125,12 @@ def check_entry_targets(rehearsal, consume, root):
                 or isinstance(recheck, dict) and recheck.get('image_layout') == GROUPED_LAYOUT):
             kind = field.get('kind')
             expected = 'text' if kind in ('number', 'month') else kind
-            if (type(field.get('view')) is not int or not isinstance(field.get('label'), str)
-                    or not expected or verified.pop((field['view'], field['label']), None) != expected):
+            if type(field.get('view')) is not int or not isinstance(field.get('label'), str):
                 raise ValueError('Missing Strata pre-entry target')
+            target = verified.pop((field['view'], field['label']), None)
+            if not expected or not target or target['kind'] != expected:
+                raise ValueError('Missing Strata pre-entry target')
+            check_paired_control(target, field)
     return enlarged
 
 

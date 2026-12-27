@@ -1272,6 +1272,42 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with patch.dict(gate, available=False), self.assertRaises(ValueError):
             self.score()
 
+    def test_paired_control_needs_both_images_and_an_exact_native_caption(self):
+        self.use_strata()
+        run = self.preview['rehearsal']
+        target = run['visual_gate']['targets'][0]
+        label = 'Work — City'
+        key = dict(sections=['Work'], label='City')
+        self.fields[0].update(label=label, summary_key=key)
+        full = dict(label=label, visible_value='text')
+        bare = dict(label='City', visible_value='text')
+        button = dict(label='Review', visible_value='button')
+        comparison = dict(label=label, expected='text', status='matches_transcription')
+        initial = dict(observations=[bare, full, button], observation_limit_reached=False,
+                       comparisons=[dict(comparison, status='unobserved')])
+        focused = dict(view='separated_pixels', sections_match=True, scope_valid=True,
+                       observed=dict(observations=[dict(key, control_type='text')]))
+        check = dict(scope='same_native_target_detail', paired_control=True, status='complete', attempts=2,
+                     overlap_conflict=False, native_associated_detail_required=True)
+        target.update(label=label, detail_image=target['image'], detail_sha256=target['sha256'],
+                      focused_image=dict(image='0999.png'))
+        proof = target['transcription']
+        proof.update(comparisons=[comparison], observations=[full], initial_review=initial,
+                     focused_control_read=focused, coverage_recheck=check)
+        reads = []
+        corpus.check_entry_targets(run, reads.append, self.root)
+        self.assertEqual(reads[:2], [target, target['focused_image']])
+        for obj, change in [(focused, dict(view='native_detail')), (focused, dict(sections_match=False)),
+                            (focused, dict(scope_valid=False)), (check, dict(paired_control=False)),
+                            (check, dict(native_associated_detail_required=False)),
+                            (initial, dict(observations=[full, full])), (initial, dict(observation_limit_reached=True)),
+                            (initial, dict(observations=[bare, full, dict(button, label='City')])),
+                            (proof, dict(observations=[bare])),
+                            (self.fields[0], dict(summary_key=dict(key, sections=['Home']))),
+                            (focused, dict(observed=dict(observations=[dict(key, control_type='select')])))]:
+            with patch.dict(obj, change), self.assertRaises(ValueError):
+                corpus.check_entry_targets(run, lambda _: None, self.root)
+
     def test_pre_entry_preserves_native_number_type_and_unique_file_group(self):
         self.use_strata()
         targets = self.preview['rehearsal']['visual_gate']['targets']

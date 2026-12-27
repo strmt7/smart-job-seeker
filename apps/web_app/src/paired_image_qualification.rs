@@ -75,7 +75,9 @@ fn assess_pre_entry(
     review_blind_target_with_detail(
         "same_native_target_detail",
         true,
-        |prompt| {
+        // The image pair has no live native witness for a second control.
+        None,
+        |prompt, _| {
             let overview = prompt == RECORDED_CONTROL_PROMPT;
             let result = read(overview)?;
             Ok(if overview {

@@ -552,6 +552,69 @@ fn required_marker_unambiguous(form: &LiveForm, field: &FormField) -> bool {
             == 1
 }
 
+/// A bare label in the overview can belong to a neighbor only if the schema
+/// independently identifies exactly two distinct groups with that question.
+fn paired_text_label(
+    fields: &[FormField],
+    selector: &str,
+    path: &str,
+    sections: &[String],
+) -> bool {
+    use waypoint_applications::form_mapping::FormFieldType;
+    let Some(leaf) = path.strip_prefix(&format!("{} — ", sections.join(" — "))) else {
+        return false;
+    };
+    if sections.is_empty() || leaf.trim().is_empty() || leaf.contains('—') {
+        return false;
+    }
+    let normalize = |text: &str| text.trim().trim_end_matches('*').trim().to_lowercase();
+    let key = normalize(leaf);
+    let mut same = fields
+        .iter()
+        .filter(|field| normalize(field.label.rsplit('—').next().unwrap_or_default()) == key);
+    let (Some(a), Some(b), None) = (same.next(), same.next(), same.next()) else {
+        return false;
+    };
+    let (target, peer) = if a.selector == selector {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let explicit = |field: &FormField| {
+        !field.sensitive
+            && matches!(field.field_type, FormFieldType::Text | FormFieldType::Email)
+            && !field.context.sections.is_empty()
+            && field.context.sections.iter().all(|group| {
+                !group.inferred && !group.id.is_empty() && !group.label.trim().is_empty()
+            })
+    };
+    if target.selector != selector
+        || peer.selector == selector
+        || target.label != path
+        || !explicit(target)
+        || !explicit(peer)
+        || target.field_type != peer.field_type
+        || !target
+            .context
+            .sections
+            .iter()
+            .map(|g| &g.label)
+            .eq(sections)
+    {
+        return false;
+    }
+    let neighbor = peer
+        .context
+        .sections
+        .iter()
+        .map(|g| g.label.as_str())
+        .collect::<Vec<_>>()
+        .join(" — ");
+    target.context.sections.last().map(|g| &g.id) != peer.context.sections.last().map(|g| &g.id)
+        && peer.label == format!("{neighbor} — {leaf}")
+        && normalize(&peer.label) != normalize(path)
+}
+
 /// A file chooser may be visually named by its explicit enclosing group while
 /// its input has a hidden button label. Never infer an alternative from words.
 fn unique_file_group_label(form: &LiveForm, field: &FormField) -> Option<String> {
@@ -623,6 +686,25 @@ impl RecordedTargetCapture {
     /// Returns the witness-bound control identity, or None without a valid witness.
     pub fn control(&self) -> Option<&RecordedControlIdentity> {
         self.witness.as_ref().map(|witness| &witness.control)
+    }
+    /// Returns explicit native headings for a text question with one same-named
+    /// peer in a different group and complete detail geometry. Permits a fresh
+    /// visual read only. The caller must verify the image and recheck the witness.
+    pub fn paired_text_sections(&self) -> Option<&[String]> {
+        let witness = self.witness.as_ref()?;
+        let sections = witness.control.sections();
+        (matches!(witness.kind, RecordedFieldKind::Text)
+            && self.detail.image.is_some()
+            && self.detail.focus.is_some()
+            && self.detail.label_focus.is_some()
+            && self.detail.section_focus.len() == sections.len()
+            && paired_text_label(
+                &witness.schema.fields,
+                &witness.selector,
+                &self.label,
+                sections,
+            ))
+        .then_some(sections)
     }
     /// Returns the primary target capture image as base64 PNG text.
     pub fn image(&self) -> &str {
@@ -4799,6 +4881,40 @@ mod tests {
         changed = original.clone();
         changed.schema.fields.push(second);
         assert_eq!(label(&changed).as_deref(), Some("Supporting material"));
+    }
+
+    #[test]
+    fn paired_text_needs_two_explicit_and_distinct_native_owners() {
+        let field = |id: &str, owner: &str| -> FormField {
+            serde_json::from_value(json!({
+                "selector":format!("#{id}"),"label":format!("{owner} — Πόλη"),"field_type":"text",
+                "required":true,"sensitive":false,"context":{"sections":[{"id":id,"label":owner,"inferred":false}]}
+            })).unwrap()
+        };
+        let first = field("one", "Κατοικία");
+        let second = field("two", "Εργασία");
+        let check = |fields: &[FormField]| {
+            paired_text_label(fields, "#two", &second.label, &["Εργασία".to_owned()])
+        };
+        assert!(check(&[first.clone(), second.clone()]));
+        assert!(!check(std::slice::from_ref(&second)));
+        assert!(!check(&[
+            first.clone(),
+            second.clone(),
+            field("third", "Άλλη")
+        ]));
+        assert!(!check(&[field("one", "Εργασία"), second.clone()]));
+        for variant in 0..5 {
+            let mut other = first.clone();
+            match variant {
+                0 => other.context.sections[0].inferred = true,
+                1 => other.context.sections[0].id = "two".into(),
+                2 => other.sensitive = true,
+                3 => other.context.sections.clear(),
+                _ => other.selector = "#two".into(),
+            }
+            assert!(!check(&[other, second.clone()]));
+        }
     }
 
     #[test]

@@ -881,6 +881,7 @@ mod tests {
         for (observations, wanted, extra) in [
             (vec![], "missing_from_image_read", 0),
             (vec![wrong.clone()], "visual_value_differs", 0),
+            (vec![row.clone(), row.clone()], "visual_label_ambiguous", 0),
             (vec![row.clone(), wrong], "visual_label_ambiguous", 0),
             (vec![row, unknown], "attachment_content_unverified", 1),
         ] {
@@ -921,6 +922,14 @@ mod tests {
             visible_value: value.into(),
         };
         let rows = [(&native, false)];
+        let repeated = [read("Engineer"), read("Engineer")];
+        assert!(detail_targets(&source, &rows, &repeated).is_empty());
+        let duplicate_rows = [(&native, true), (&native, false)];
+        let (checks, matched, _, _) =
+            compare_answers(&source, &duplicate_rows, &[read("Engineer")]);
+        assert_eq!(matched, 0);
+        assert_eq!(checks[0]["status"], "native_label_ambiguous");
+        assert!(detail_targets(&source, &duplicate_rows, &[]).is_empty());
         let wrong = [read("Designer")];
         assert!(detail_targets(&source, &rows, &wrong).is_empty());
         let mut corroborated = vec![read("Engineer")];
