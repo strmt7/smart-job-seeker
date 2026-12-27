@@ -9,7 +9,7 @@ function savedPreview(scenario) {
   const digest = 'a'.repeat(64);
   const views = [{kind:'page', section:1, scope_view:1, field_count:0},
     {kind:'frame', label:'References', section:1, scope_view:2, field_count:1,
-      fields:[{label:'Supervisor — Full name', required:true}]}];
+      fields:[{label:'Supervisor — Full name', label_truncated:false, required:true}]}];
   const sections = [{status:'stopped', view:1, reason:'no_forward_control'}];
   if (scenario === 'required') {
     sections.push({status:'stopped', view:2, reason:'required_fields_unverified',
@@ -27,7 +27,9 @@ function savedPreview(scenario) {
     manifest_sha256:digest, replay:{external_delivery:'not_performed_by_replay', blocked:0,
       cached_non_read_replies:0, unmanaged_child_sessions:0, unreplayed_transports:0,
       network_isolation:{loopback_exempt:false}, isolation_recheck:{manifest_sha256:digest}},
-    rehearsal:{scope:'fictional_saved_form', halted:scenario !== 'legacy', sections, fields:[]}};
+    rehearsal:{scope:'fictional_saved_form', halted:scenario !== 'legacy', sections, fields:[],
+      fact_plans:scenario === 'required' ? [{view:2,status:'proposed',proposed_fields:0,
+        warnings:['Required field needs review: Supervisor — Full name']}] : []}};
 }
 
 function savedPng(name, image_base64) {
@@ -280,6 +282,11 @@ async function checkHandoff(browser, file, result) {
         const expected = {required:'Supervisor — Full name', legacy:'No next step was found in this section.',
           final:'Summary answers verified', incomplete:'One embedded page could not be inspected.'};
         assert.ok(await page.getByText(expected[scenario], {exact:true}).first().isVisible(), scenario);
+        if (scenario === 'required') {
+          assert.ok(await page.getByText('Check this required field', {exact:true}).isVisible());
+          assert.equal(await page.getByText(/Supervisor — Full name/).count(), 1);
+          assert.equal(await page.getByText(/0 contact suggestions|No fields were tested/).count(), 0);
+        }
         assert.equal(await page.getByText('Summary answers verified', {exact:true}).count(),
           scenario === 'final' ? 1 : 0);
         if (scenario === 'incomplete') {
@@ -298,7 +305,12 @@ async function checkHandoff(browser, file, result) {
         await select.selectOption('0');
         assert.equal(await select.inputValue(), '0');
         assert.equal(await page.locator('img').count(), 0);
-        if (scenario === 'required') assert.equal(await page.getByText(expected.required, {exact:true}).count(), 0);
+        if (scenario === 'required') {
+          assert.equal(await page.getByText(expected.required, {exact:true}).count(), 0);
+          await page.getByRole('button', {name:'View where entry stopped'}).click();
+          assert.equal(await select.inputValue(), '1');
+          assert.ok(await page.getByText(expected.required, {exact:true}).isVisible());
+        }
         result.cases.push({width, scenario, selected});
       }
       for (const scenario of ['image-check', 'changed-entry', 'image-rtl', 'image-grouped']) {

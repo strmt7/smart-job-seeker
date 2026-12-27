@@ -120,6 +120,34 @@
       && item.status === 'changed_after_entry' && item.native_verified === false) || final : final;
     return { field, label: handoffLabel(field) };
   }
+  /** Name required questions only when the last stop identifies each one in its own saved view. */
+  function requiredHandoff(preview, options) {
+    const run = preview?.rehearsal, admission = preview?.model_admission;
+    const stop = Array.isArray(run?.sections) && run.sections.at(-1);
+    if (run?.halted !== true || stop?.status !== 'stopped' || stop.reason !== 'required_fields_unverified'
+        || !count(stop.view) || !Array.isArray(preview.views) || options.recordComplete === false
+        || preview.truncated || preview.uninspected_frames || preview.replay?.blocked
+        || admission?.memory?.stop_reason === 'host_memory' || admission?.mode === 'unavailable'
+        || (run.visual_gate?.required && run.visual_gate.available !== true)
+        || reviewInputIssues(preview, options).length || preparationArchiveIssue(preview)) return null;
+    const view = preview.views[stop.view - 1], labels = stop.unverified_required_fields;
+    if (!supportedView(view) || view.review_observation || view.independent_entry?.blocked
+        || !Array.isArray(view.fields) || view.field_count !== view.fields.length
+        || !Array.isArray(labels) || !labels.length || labels.length > view.fields.length) return null;
+    const required = new Set(labels);
+    if (required.size !== labels.length) return null;
+    const seen = new Set();
+    for (const field of view.fields) {
+      if (!required.has(field?.label)) continue;
+      if (field?.required !== true || field.label_truncated !== false || seen.has(field.label)
+          || typeof field.label !== 'string' || !field.label.trim() || handoffLabel(field) !== field.label) return null;
+      seen.add(field.label);
+    }
+    if (seen.size !== required.size) return null;
+    const message = labels.length === 1 ? `Check the required field “${labels[0]}”.`
+      : `Check ${labels.length} required fields in the saved copy.`;
+    return {index:stop.view - 1, labels:required, message};
+  }
   /** Apply the same input checks to live status responses and reopened records. */
   function reviewInputIssues(preview, options = {}) {
     const source = preview?.rehearsal?.candidate_source;
@@ -435,6 +463,7 @@
       ? transitions.findLast(item => item?.status === 'stopped') : null;
     const blockedView = lastStop?.reason === 'page_needs_review' ? (count(lastStop.view) ?? 0) - 1 : -1;
     const affected = stopNotice ? fieldHandoff(preview) : null;
+    const required = stopNotice ? requiredHandoff(preview, options) : null;
     const firstView = captures.findIndex(supportedView);
     if (firstView === -1) {
       section.append(el('p', 'No view could be saved. Check this record’s screenshots and status.', 'review-label'));
@@ -587,6 +616,7 @@
       ++revision;
       const selectedView = Number(select.value);
       const view = captures[selectedView];
+      const needs = selectedView === required?.index ? required.labels : null;
       displayedImage.replaceChildren();
       displayedImage = imageArea;
       imageActions.className = '';
@@ -600,6 +630,7 @@
       const verifiedSummary = Number(select.value) === verifiedReview;
       const summaryLabel = verifiedSummary ? 'Summary answers verified' : 'Summary needs review';
       if (stopNotice) {
+        stopNotice.hidden = Boolean(needs);
         stopNotice.textContent = memoryStopped ? stopMessage : summary ? summaryLabel
           : reviewOnly ? 'The rehearsal stopped here. Inspect this saved view before continuing.' : stopMessage;
         stopNotice.className = verifiedSummary ? 'footnote' : 'review-label';
@@ -607,7 +638,7 @@
       if (affected?.field.view === selectedView + 1) appendRecheckedField(affected.field);
       if (view.origin) details.append(el('p', view.origin, 'footnote'));
       const previous = previousChecks();
-      const returnView = selectedView === previous ? lastStop.view - 1 : blockedView;
+      const returnView = selectedView === previous ? lastStop.view - 1 : required?.index ?? blockedView;
       if (previous >= 0 && selectedView === lastStop.view - 1) {
         details.append(savedViewButton('Review previous field checks', previous));
       } else if (supportedView(captures[returnView]) && selectedView !== returnView) {
@@ -702,10 +733,20 @@
           }
         }
       }
-      const fields = Array.isArray(view.fields) ? view.fields.filter(field => field && typeof field.label === 'string').slice(0, 40) : [];
+      if (needs && !(options.requiredInStatus && needs.size === 1)) {
+        const notice = el('div', '', 'review-label');
+        notice.append(el('strong', needs.size === 1 ? 'Check this required field' : 'Check these required fields'));
+        const list = el('ul');
+        for (const label of needs) list.append(el('li', label));
+        notice.append(list);
+        details.append(notice);
+      }
+      const fields = Array.isArray(view.fields) ? view.fields.filter(field => field && typeof field.label === 'string'
+        && !needs?.has(field.label)).slice(0, 40) : [];
       const total = count(view.field_count);
-      if (total > fields.length) details.append(el('p', `Showing ${fields.length} of ${total} fields.`, 'footnote'));
-      else if (!fields.length && !reviewOnly) details.append(el('p', 'No form fields were detected in this view.', 'footnote'));
+      const displayed = fields.length + (needs?.size || 0);
+      if (total > displayed) details.append(el('p', `Showing ${displayed} of ${total} fields.`, 'footnote'));
+      else if (!displayed && !reviewOnly) details.append(el('p', 'No form fields were detected in this view.', 'footnote'));
       if (fields.length) {
         const list = el('ul');
         for (const field of fields) list.append(el('li', `${field.label || 'Unlabelled field'}${field.label_truncated === true ? '…' : ''}${field.required ? ' · Required' : ''}`));
@@ -757,9 +798,10 @@
           if (typeof factPlan.reason === 'string') details.append(el('p', factPlan.reason.slice(0, 500), 'footnote'));
         } else if (factPlan?.status === 'proposed') {
           const proposed = count(factPlan.proposed_fields);
-          if (proposed !== null) details.append(el('p', `${proposed} contact suggestion${proposed === 1 ? '' : 's'} prepared. Each entry still needs verification.`, 'footnote'));
+          if (proposed > 0) details.append(el('p', `${proposed} contact suggestion${proposed === 1 ? '' : 's'} prepared. Each entry still needs verification.`, 'footnote'));
+          const repeated = new Set(Array.from(needs || [], label => `Required field needs review: ${label}`));
           const warnings = Array.isArray(factPlan.warnings) ? factPlan.warnings.filter(item =>
-            typeof item === 'string' && (!showReviewNotes || !walls.includes(item))) : [];
+            typeof item === 'string' && !repeated.has(item) && (!showReviewNotes || !walls.includes(item))) : [];
           for (const warning of warnings.slice(0, 3)) details.append(el('p', warning.slice(0, 500), 'footnote'));
           if (warnings.length > 3 || count(factPlan.omitted_warnings) > 0) details.append(el('p', 'More matching notes are saved in this record.', 'footnote'));
         }
@@ -795,7 +837,7 @@
           if (unresolved) details.append(el('p', `${unresolved} upload control${unresolved === 1 ? ' needs' : 's need'} a document choice.`, 'review-label'));
         }
         const checks = Array.isArray(rehearsal.fields) ? rehearsal.fields.filter(field => field?.view === viewNumber) : [];
-        if (!checks.length && !reviewOnly && view.independent_entry?.blocked !== true) details.append(el('p', 'No fields were tested in this view.', 'footnote'));
+        if (!checks.length && !needs && !reviewOnly && view.independent_entry?.blocked !== true) details.append(el('p', 'No fields were tested in this view.', 'footnote'));
         for (const check of checks) {
           const stateLabel = check.kind === 'file' ? 'Attachment' : ['select', 'radio'].includes(check.kind) ? 'Selection' : 'Text';
           const states = {
@@ -897,10 +939,10 @@
           const reviewIndex = count(transition.review_view) - 1;
           const observed = captures[reviewIndex];
           const reachedReview = verifiedReview >= 0 && reviewIndex === verifiedReview;
-          details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
+          if (!needs) details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
             : reasons[transition.reason] || 'The next section needs review.',
             reachedReview || (transition.reason === 'no_forward_control' && transition !== lastStop) ? 'footnote' : 'review-label'));
-          if (!reachedReview && transition.reason === 'required_fields_unverified'
+          if (!needs && !reachedReview && transition.reason === 'required_fields_unverified'
               && Array.isArray(transition.unverified_required_fields)) {
             const labels = transition.unverified_required_fields.filter(label => typeof label === 'string' && label.length);
             if (labels.length) {
@@ -1298,9 +1340,11 @@
           ? 'Final review verified for the earlier job link.' : 'Final review verified in the saved copy.';
       } else if (needsManualReview(rehearsal)) {
         const affected = value.current_source === true && fieldHandoff(preview);
+        const required = value.current_source === true && requiredHandoff(preview, reviewOptions(value));
         result = value.current_source === false
           ? 'Preparation needs review. This record belongs to the earlier job link.'
           : affected ? `Preparation needs review. Recheck ${affected.label} in the saved copy.`
+          : required ? `Preparation needs review. ${required.message}`
           : 'Preparation needs review. Check the saved form below.';
       }
       return result;
@@ -1554,7 +1598,9 @@
         findings.replaceChildren();
         if (saved.kind === 'recorded_preview') {
           summary.textContent = saved.result?.preview?.rehearsal ? 'Offline autofill rehearsal' : 'Recorded page preview';
-          findings.append(previewView(saved.result?.preview, el, { api: client, jobId: job.id, attemptId: saved.attempt_id, inline: true, ...reviewOptions(saved) }));
+          findings.append(previewView(saved.result?.preview, el, { api: client, jobId: job.id, attemptId: saved.attempt_id,
+            inline:true, requiredInStatus:saved.status === 'complete' && saved.record_saved === true && saved.current_source === true,
+            ...reviewOptions(saved) }));
           details.open = true;
           return;
         }

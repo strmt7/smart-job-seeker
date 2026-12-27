@@ -1240,6 +1240,51 @@ function harness(api, onFinished, latest = () => null) {
   }
   const laterRecord = {job_id:'later-page', task_id:'d'.repeat(32), attempt_id:'d'.repeat(32),
     status:'complete', kind:'recorded_preview', record_saved:true, result:{preview:changedAddress}};
+  {
+    const label = 'Διεύθυνση — Ταχυδρομικός κώδικας', another = 'الإقامة — المحافظة';
+    const field = {label,required:true,label_truncated:false};
+    const view = {kind:'frame',scope_view:2,field_count:1,fields:[field]};
+    const stop = {view:2,status:'stopped',reason:'required_fields_unverified',unverified_required_fields:[label]};
+    const run = {scope:'fictional_saved_form',halted:true,sections:[stop],fields:[],fact_plans:[
+      {view:2,status:'proposed',proposed_fields:0,
+        warnings:[`Required field needs review: ${label}`,'Check the address type.']}]};
+    const saved = {views:[{kind:'page',scope_view:1,fields:[]},view],rehearsal:run};
+    const render = async (preview, override={}) => {
+      const record = {...laterRecord,current_source:true,result:{preview},...override};
+      const panel = harness(async () => ({active:false}), undefined, () => record).create(record.job_id);
+      await settle();
+      return panel;
+    };
+    const panel = await render(saved);
+    assert.equal(status(panel).textContent, `Preparation needs review. Check the required field “${label}”.`);
+    assert(find(panel, node => node.textContent === 'Check the address type.'));
+    assert.equal(find(panel, node => node.textContent.includes(label) && node !== status(panel)), undefined);
+    assert.equal(find(panel, node => /0 contact suggestions|No fields were tested|No form fields were detected/.test(node.textContent)), undefined);
+    const multiple = await render({...saved,views:[saved.views[0],
+      {...view,field_count:2,fields:[field,{...field,label:another}]}],
+      rehearsal:{...run,sections:[{...stop,unverified_required_fields:[label,another]}]}});
+    assert.equal(status(multiple).textContent,'Preparation needs review. Check 2 required fields in the saved copy.');
+    for (const text of [label,another]) assert(find(multiple, node => node.tag === 'li' && node.textContent === text));
+    for (const changed of [
+      {...view,fields:[{...field,required:false}]}, {...view,fields:[{...field,label_truncated:true}]},
+      {...view,fields:[{...field,label:another}]}, {...view,field_count:2,fields:[field,field]},
+      {...view,field_count:2}, {...view,review_observation:true}, {...view,independent_entry:{blocked:true}},
+    ]) {
+      const fallback = await render({...saved,views:[saved.views[0],changed]});
+      assert(!status(fallback).textContent.includes(label));
+      assert(find(fallback,node => node.textContent === 'Required fields need review before continuing.'));
+    }
+    for (const preview of [
+      {...saved,truncated:true}, {...saved,uninspected_frames:1}, {...saved,replay:{blocked:1}},
+      {...saved,model_admission:{mode:'unavailable'}}, {...saved,model_admission:{memory:{stop_reason:'host_memory'}}},
+      {...saved,rehearsal:{...run,sections:[stop,{status:'advanced',view:2,to:3}]}},
+      {...saved,rehearsal:{...run,sections:[{...stop,unverified_required_fields:[label,label]}]}},
+    ]) assert(!status(await render(preview)).textContent.includes(label));
+    assert(!status(await render(saved,{current_source:false})).textContent.includes(label));
+    assert(!status(await render(saved,{record_saved:false})).textContent.includes(label));
+    assert(!find(harness(async () => {}).preview(saved,{recordComplete:false}),
+      node => node.textContent === 'Check this required field'));
+  }
   for (const current_source of [true, false]) {
     const panel = harness(async () => ({active:false}), undefined, () => ({...laterRecord, current_source}))
       .create(laterRecord.job_id);
