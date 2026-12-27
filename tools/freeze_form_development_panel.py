@@ -355,6 +355,42 @@ def stage_address_pairs(root):
     return write_panel(root, cases, "fictional-address-pairs", 1)
 
 
+def stage_focus_pair(root):
+    """Freeze a detached country picker with and without a city reset on focus.
+
+    Both cases reveal the picker after city entry. Keep them outside the
+    promotion panel, with identical candidate inputs and review resources.
+    """
+    folder = FIXTURES / "conditional-focus"
+    template = (folder / "index.html").read_bytes()
+    review = (folder / "review.html").read_bytes()
+    if template.count(b"RESET_ON_FOCUS") != 1:
+        raise ValueError("Missing or repeated focus condition in the paired fixture")
+    group = f"{FORM} > fieldset:nth-child(1)"
+    cases = []
+    for case_id, reset in (("focus-a", False), ("focus-b", True)):
+        fields = [
+            control("city", "City", "text", "Home address", f"{group} > input:nth-child(3)",
+                    expected={"value": "Ottawa"}),
+            control("country", "Country of residence", "select", "Home address",
+                    f"{group} > div:nth-child(4) > button:nth-child(2)",
+                    expected={"value": "Canada", "option_value": "CA"}),
+        ]
+        if reset:
+            terminal = {"kind": "manual_review", "reason": "field_changed", "barriers": []}
+        else:
+            terminal = {"kind": "final_review", "reason": "no_editable_fields",
+                        "rows": [final_row(field, field["expected"]["value"]) for field in fields]}
+        cases.append(stage_case(
+            root, case_id, "dependent-portal", "en-CA", {"city": "Ottawa", "country": "Canada"},
+            fields, terminal, additional_pages={"review.html": "/review"},
+            conditional={"section": 1, "trigger": "city", "before": ["city"], "after": ["city", "country"]},
+            bodies={"index.html": template.replace(b"RESET_ON_FOCUS", b"true" if reset else b"false"),
+                    "review.html": review}, frozen_on="2026-12-27"))
+    bind_recorded_labels(cases)
+    return write_panel(root, cases, "conditional-portal-pair", 1)
+
+
 def stage_nested_captions(root):
     """Freeze a current and previous City distinguished only by their outer legends."""
     current = f"{FORM} > fieldset:nth-child(1) > fieldset:nth-child(2)"
@@ -710,13 +746,17 @@ def main():
                            help="Stage only the paired Greek and Arabic address reset cases")
     selection.add_argument("--nested-captions", action="store_true",
                            help="Stage only the nested mailing address development case")
+    selection.add_argument("--focus-pair", action="store_true",
+                           help="Stage the matched stable and focus-reset dropdown cases")
     parser.add_argument("--browser-bundle", type=Path,
                         help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    if args.nested_captions:
+    if args.focus_pair:
+        corpus = stage_focus_pair(root)
+    elif args.nested_captions:
         corpus = stage_nested_captions(root)
     elif args.address_pairs:
         corpus = stage_address_pairs(root)

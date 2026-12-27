@@ -10,6 +10,13 @@ archive has not been located. The [separate evaluation launcher](docs/FORM_EVALU
 passed offline controls. It still needs an independently frozen input set and a native
 Windows run. We have no measured completion rate on unseen employers.
 
+The [conditional picker pair](docs/g1/CONDITIONAL_FOCUS_PAIR_2026-12-28.md)
+covered one English form. After a visual classification change the stable
+case reached final review. When focusing the picker changed an earlier
+answer, the workspace stopped and reopened the original image with a
+warning. That case remained incomplete. Lookalike commands and editable
+controls in other languages still need comparison.
+
 The [installed Strata comparison](docs/g1/STRATA_INSTALLED_2026-12-26.md)
 found two errors in eight synthetic checks with the saved Qwen profile.
 It misspelled an employer and inferred a denial from missing evidence.

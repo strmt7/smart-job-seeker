@@ -771,6 +771,37 @@ the counts by partition, the corpus hash and a digest over the ordered case,
 candidate and archive bindings. Use the second command to inspect one case.
 Both commands run before inference and keep expected answers out of model input.
 
+### A change during dropdown focus
+
+Use the [compiled preparation procedure](#saved-candidate-cases-in-the-compiled-app)
+with this separate development pair. Keep the two archived pages, candidate
+and corpus together. Both cases use the default controller.
+
+```powershell
+$panel = py -3.13 -B tools/freeze_form_development_panel.py --focus-pair
+py -3.13 -B tools/qualify_preparation_ui.py --preflight-panel $panel `
+  --corpus "$panel/corpus.private.json"
+```
+
+Run each case separately with its own `--case-id`, `--fixture`,
+`--source-directory` and `--candidate-snapshot`. Use the same verified
+package, browser, Strata profile and compiled application. The picker
+appears after the first answer. Its list is outside the form.
+
+* **focus-a** must reach final review with two exact native answers, the
+  right option code and independent visual checks.
+* **focus-b** changes the earlier answer on focus. Verify the original
+  city and screenshot, the revoked native check, the unconfirmed picker
+  and a stop in view 2 pointing to entry 1. In the reopened workspace,
+  require the warning, navigation between views and a decoded image
+  matching the original digest. Inspect `changed_entry_review` in
+  `recovery.private.json` alongside the terminal record and screenshots.
+  Stopping before reaching the picker does not exercise the change.
+
+These are separate questions. The ordinary completion grader still
+rejects an invalidated answer. Keep its failure and report the stop and
+recovery evidence separately. Never include these cases in the blind set.
+
 ### Check every development panel before independent evaluation
 
 Include earlier revisions and separately authored controls that informed

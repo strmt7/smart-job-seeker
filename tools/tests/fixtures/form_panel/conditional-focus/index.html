@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Applicant address</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    main { max-width: 35rem; }
+    label { display: block; margin: 14px 0 6px; }
+    input, button { font: inherit; padding: 6px; min-width: 15rem; }
+    ul { position: absolute; top: 190px; left: 350px; background: white; border: 1px solid; padding: 12px 32px; }
+    li { padding: 10px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Applicant address</h1>
+    <form>
+      <fieldset>
+        <legend>Home address</legend>
+        <label for="city">City</label>
+        <input id="city" autocomplete="address-level2" required>
+        <div id="location" hidden>
+          <label id="country-label" for="country">Country of residence</label>
+          <button type="button" id="country" role="combobox" aria-labelledby="country-label"
+            aria-controls="countries" aria-expanded="false" aria-required="true">Choose a country</button>
+        </div>
+      </fieldset>
+      <button id="review" type="button">Review application</button>
+    </form>
+  </main>
+  <ul id="countries" role="listbox" aria-labelledby="country-label" hidden>
+    <li role="option" data-value="CA" aria-selected="false">Canada</li>
+    <li role="option" data-value="IE" aria-selected="false">Ireland</li>
+  </ul>
+  <script>
+    const city = document.getElementById('city');
+    const country = document.getElementById('country');
+    const list = document.getElementById('countries');
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+    city.addEventListener('input', () => {
+      if (city.value) document.getElementById('location').hidden = false;
+    });
+    country.addEventListener('focus', () => {
+      if (RESET_ON_FOCUS) city.value = 'Changed';
+    });
+    country.addEventListener('click', () => {
+      list.hidden = !list.hidden;
+      country.setAttribute('aria-expanded', String(!list.hidden));
+    });
+    list.addEventListener('click', event => {
+      const option = event.target.closest('[role="option"]');
+      if (!option) return;
+      for (const item of list.children) item.setAttribute('aria-selected', String(item === option));
+      country.textContent = option.textContent;
+      country.setAttribute('aria-expanded', 'false');
+      list.hidden = true;
+    });
+    document.getElementById('review').addEventListener('click', () => {
+      const selected = list.querySelector('[aria-selected="true"]');
+      if (!city.value || !selected) return;
+      sessionStorage.setItem('address', JSON.stringify({city:city.value, country:selected.textContent}));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

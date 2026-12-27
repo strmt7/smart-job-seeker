@@ -14,7 +14,8 @@ TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import check_conditional_steps, check_final_rows, control_key, sha, validate_corpus
     from freeze_form_development_panel import (
-        REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_nested_captions, stage_panel,
+        REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_focus_pair, stage_nested_captions,
+        stage_panel,
     )
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
@@ -144,6 +145,22 @@ class FormDevelopmentPanelTests(unittest.TestCase):
                 for earlier, current in zip(original["cases"], self.corpus["cases"]):
                     for key in ("id", "input_manifest_sha256", "candidate_snapshot_sha256", "workflow"):
                         self.assertEqual(earlier[key], current[key])
+
+    def test_focus_pair_preserves_inputs_and_separates_review_from_invalidation(self):
+        root = self.root / "focus"
+        stable, reset = stage_focus_pair(root)["cases"]
+        self.assertEqual(sha(root / "corpus.private.json"),
+                         "4b89348034e84a391458b9927846e69731cd4b3516668d0578859eaca59f0c4d")
+        self.assertEqual(stable["candidate_snapshot_sha256"], reset["candidate_snapshot_sha256"])
+        self.assertEqual(stable["workflow"]["conditional_steps"], reset["workflow"]["conditional_steps"])
+        self.assertEqual(stable["workflow"]["terminal"]["kind"], "final_review")
+        self.assertEqual(reset["workflow"]["terminal"]["kind"], "manual_review")
+        self.assertEqual(reset["workflow"]["terminal"]["reason"], "field_changed")
+        before, after = [root / case["id"] / "source-page/archive" for case in (stable, reset)]
+        self.assertEqual(sha(before / "review.html"), sha(after / "review.html"))
+        original = (before / "index.html").read_bytes()
+        self.assertEqual(original.count(b"if (false)"), 1)
+        self.assertEqual(original.replace(b"if (false)", b"if (true)"), (after / "index.html").read_bytes())
 
     def test_address_pairs_vary_order_within_each_locale_and_keep_former_city_unknown(self):
         directory = self.root / "pairs"

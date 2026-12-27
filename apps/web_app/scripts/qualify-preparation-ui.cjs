@@ -331,6 +331,60 @@ async function qualify() {
         cleanup_pending:false,rendered_external_requests:external.length,page_errors:errors.length};
     };
 
+    // Check the saved record through its own workspace after process restart.
+    // An earlier answer may have changed while opening a later conditional field.
+    const verifyChangedEntry = async preview => {
+      const {fields,sections} = preview.rehearsal;
+      const stop = sections?.at(-1);
+      if (stop?.reason !== 'field_changed' || !Object.hasOwn(stop,'changed_entry')) return;
+      assert.equal(stop.status,'stopped');
+      assert.equal(stop.view,preview.views.length);
+      assert(Number.isSafeInteger(stop.changed_entry) && stop.changed_entry > 0);
+      const entry = fields[stop.changed_entry - 1];
+      assert.equal(entry.status,'changed_after_entry');
+      assert.equal(entry.native_verified,false);
+      assert(Number.isSafeInteger(entry.view) && entry.view > 0 && entry.view <= stop.view);
+      const detail = page.locator('.source-copy');
+      const select = detail.getByLabel('Saved page view',{exact:true});
+      if (stop.view > 1) assert.equal(await select.inputValue(),String(entry.view - 1));
+      const suffix = ' · This answer could no longer be verified. Check it again.';
+      const warning = detail.locator('.review-label').filter({hasText:suffix});
+      await warning.waitFor({state:'visible'});
+      const message = await warning.textContent();
+      assert(message.endsWith(suffix));
+      const label = message.slice(0,-suffix.length);
+      assert(label);
+      const key = entry.summary_key;
+      if (key?.sections && key.label) {
+        const caption = [...key.sections,key.label].join(' · ');
+        if (caption.length <= 160 && !/[\p{Cc}\p{Cf}]|\s\s/u.test(caption)) assert.equal(label,caption);
+      }
+      assert.equal(await detail.locator('.source-copy-status').textContent(),
+        `Preparation needs review. Recheck ${label} in the saved copy.`);
+      const press = name => detail.getByRole('button',{name,exact:true}).click();
+      if (stop.view !== entry.view) {
+        await press('View where entry stopped');
+        assert.equal(await select.inputValue(),String(stop.view - 1));
+        assert.equal(await warning.count(),0);
+        await press('Return to affected field');
+        assert.equal(await select.inputValue(),String(entry.view - 1));
+      }
+      await press('View original image');
+      // The full-size viewer makes the image a button after it is mounted.
+      const image = detail.getByAltText(`Saved view of ${label}`,{exact:true});
+      await image.waitFor({state:'visible'});
+      const src = await image.evaluate(async node => {
+        await node.decode();
+        return node.currentSrc;
+      });
+      assert(src.startsWith('data:image/png;base64,'));
+      const hash = createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex');
+      assert.equal(hash,entry.sha256);
+      assert(await warning.isVisible());
+      assert.equal(await detail.getByText('Summary answers verified',{exact:true}).count(),0);
+      return {entry:stop.changed_entry,view:entry.view,stopped_view:stop.view,image_sha256:hash};
+    };
+
     const verifyReopened = async terminal => {
       const preview = terminal.result.preview;
       const reopened = await api('/api/job-source/status', {job_id:fixture.job_id});
@@ -546,6 +600,7 @@ async function qualify() {
       page = await openPage(workspace,true);
       await openJob();
       const reopened = await verifyReopened(terminal);
+      const changed = await verifyChangedEntry(reopened.result.preview);
       await page.locator('.source-copy').screenshot({path:path.join(root,'reopened-preparation.private.png')});
       if (isolated) {
         assert.equal(isolated.result.starts, 1);
@@ -558,6 +613,7 @@ async function qualify() {
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       evidence = {task_id:started.task_id,preparation:before.preparation,terminal:terminal.status,
+        ...(changed ? {changed_entry_review:changed} : {}),
         saved_source:reopened.source_page,candidate_snapshot_sha256:reopened.candidate_snapshot_sha256,
         workspace_reopened:true,active_history_reloaded:withHistory && !unavailableModel,
         active_contacts_reloaded:withContacts && withFrozenInputs && !unavailableModel,

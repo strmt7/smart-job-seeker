@@ -2072,6 +2072,7 @@
         "An incomplete form start or status reply preserves recovery of the exact task and advances a queued job only after its review opens"
       ],
       "evidence": [
+        "docs/g1/CONDITIONAL_FOCUS_PAIR_2026-12-28.md",
         "docs/g1/CONDITIONAL_ANSWER_REVIEW_2026-12-27.md",
         "docs/g1/QUESTION_OWNERSHIP_2026-12-27.md",
         "docs/g1/SCRIPTED_CHOICE_IDENTITY_2026-12-27.md",
@@ -2106,9 +2107,10 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Run the changed-answer case through compiled preparation and reopen its actual saved record. Use paired fictional stable and focus-reset forms, one shared Muse instance and the existing preparation and saved-review runners. Check the original entry, native values, warning, image and stop independently. Keep the blind set sealed. See docs/g1/CONDITIONAL_ANSWER_REVIEW_2026-12-27.md.",
+      "next_action": "Challenge the revised control classification on visually similar commands, editable inputs and choice triggers in different scripts, including Greek. Freeze independent truth first. Separate mistaken action, abstention and correct entry. Recheck the stable and focus-reset pair only when affected. Then exercise changed earlier answers during typing on isolated fictional pages. Preserve the independent freeze for R02. See docs/g1/CONDITIONAL_FOCUS_PAIR_2026-12-28.md.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-28: A compiled Muse pair reached verified final review on the stable form and reopened the original warning and image on a focus reset. The original stable attempt stopped on a type conflict. The first reset run exposed a test locator error. The reset case still fails completion because it lost the city and stopped before selecting a country. See docs/g1/CONDITIONAL_FOCUS_PAIR_2026-12-28.md. Wider control and language coverage remain open.",
         "2026-12-27: Scripted choices recheck earlier answers after focus and hover. A changed answer now stops the option press. Saved review links the original check to the later stop across verified conditional views. Eight isolated browser tests and 26 rendered interface cases passed separately. See docs/g1/CONDITIONAL_ANSWER_REVIEW_2026-12-27.md. The compiled Muse journey and independent evaluation remain open.",
         "2026-12-27: Answer and review reuse now check the native question, including changes to the form owner or control name. A dropdown reassigned on hover went from one option press to zero in archived Chromium. Fourteen focused scenarios passed, including identical groups, embedded frames and a detached PDF. See docs/g1/QUESTION_OWNERSHIP_2026-12-27.md. Independent completion and event-time changes to earlier answers remain open.",
         "2026-12-27: Scripted select-only dropdowns recheck popup ownership and the complete mounted catalog at dispatch. The duplicate-code control failed before the change. Seven isolated browser scenarios passed afterward, including a ten-variant refusal test. See docs/g1/SCRIPTED_CHOICE_IDENTITY_2026-12-27.md. Independent completion and other custom controls remain open.",
