@@ -1149,8 +1149,6 @@ def main():
         parser.error("--strata-detail-zoom requires --strata")
     if args.strata_grouped_readback and not args.strata:
         parser.error("--strata-grouped-readback requires --strata")
-    if args.strata_grouped_readback and not grouped_pixels_available():
-        parser.error("--strata-grouped-readback needs Pillow==13.0.0 in the qualification interpreter")
     if args.strata_cancel:
         if any((args.fixture, args.corpus, args.case_id, args.source_directory,
                 args.candidate_snapshot, args.candidate_documents, args.preflight_only,
@@ -1162,6 +1160,8 @@ def main():
                         or args.preflight_panel or not (args.fixture or args.run_panel)
                         or args.run_panel and args.partition != "development"):
         parser.error("--strata requires a frozen development case or development panel without another model")
+    if args.strata and not grouped_pixels_available():
+        parser.error("Strata review checks need Pillow==13.0.0 in the qualification interpreter")
     if args.strata_cancel or args.strata:
         try:
             installed_directory()

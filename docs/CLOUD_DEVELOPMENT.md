@@ -81,15 +81,17 @@ from silently skipping coverage.
 ```bash
 python -B -c "from tools.verify_grouped_pixels import grouped_pixels_available; raise SystemExit(0 if grouped_pixels_available() else 'Strict Pillow 13.0.0 required')"
 python -B -m unittest tools.tests.test_verify_grouped_pixels
-python -B -m unittest -k grouped tools.tests.test_form_corpus
+python -B -m unittest -k grouped -k zoom_summary tools.tests.test_form_corpus
 ```
 
 On Windows use `py -3.13 -m venv target/grouped-readback` for a fresh
 environment and `target/grouped-readback/Scripts/python.exe` for the
 install, checks, [compiled trial](FORM_EVALUATION.md#grouped-text-readback)
 and regrading. The package's Python 3.15 runtime serves the application.
-The qualifier and regrader load Pillow from the interpreter that runs
-each script. Pixel checks use bounded in-memory images. Keep at least
+Run the Strata form qualifier and regrader with this interpreter, including
+for default runs. Both check enlarged final reviews against their original
+pixels. The shipped app performs its own comparison in Rust. Pixel checks
+use bounded in-memory images. Keep at least
 10% of Windows-visible physical RAM available before and during the run.
 Stop owned work on pressure. CPU tests require no Strata session or browser.
 

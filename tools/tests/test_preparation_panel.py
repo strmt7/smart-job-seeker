@@ -506,13 +506,14 @@ class PreparationPanelTests(unittest.TestCase):
             self.assertIn('--strata-grouped-readback', errors.getvalue())
 
     def test_grouped_readback_requires_pixel_verification_before_fixture_or_model_setup(self):
-        with (patch.object(sys, 'argv', ['qualify', '--strata', '--strata-grouped-readback', '--fixture', 'case']),
-              patch.object(preparation, 'grouped_pixels_available', return_value=False),
-              patch.object(preparation, 'installed_directory') as setup,
-              redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
-            preparation.main()
-        self.assertIn('Pillow==13.0.0', errors.getvalue())
-        setup.assert_not_called()
+        for flags in ([], ['--strata-grouped-readback'], ['--strata-detail-zoom']):
+            with (self.subTest(flags=flags), patch.object(sys, 'argv', ['qualify', '--strata', *flags, '--fixture', 'case']),
+                  patch.object(preparation, 'grouped_pixels_available', return_value=False),
+                  patch.object(preparation, 'installed_directory') as setup,
+                  redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
+                preparation.main()
+            self.assertIn('Pillow==13.0.0', errors.getvalue())
+            setup.assert_not_called()
 
     def test_ordered_panel_requires_strata_and_rejects_controller_drift(self):
         with (patch.object(sys, "argv", ["qualify", "--model-entry-order"]),

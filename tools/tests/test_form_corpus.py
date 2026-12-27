@@ -1022,8 +1022,48 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             self.score()
         admission['frames'][-1].update(png_sha256=zoom['sha256'],
             image_base64_sha256=hashlib.sha256(base64.b64encode(data)).hexdigest())
+        # A plausible image header and matching model hashes do not prove any pixels.
+        with self.assertRaises(ValueError):
+            self.score()
+
+    @unittest.skipUnless(grouped_pixels_available(), 'Requires pinned Pillow for summary zoom')
+    def test_zoom_summary_must_match_every_pixel_after_generation(self):
+        from io import BytesIO
+        from PIL import Image
+
+        def png(name, size, rect, value):
+            with Image.new('RGB', size, 'white') as frame:
+                frame.paste(value, rect)
+                buffer = BytesIO()
+                frame.save(buffer, format='PNG')
+            data = buffer.getvalue()
+            (self.root / name).write_bytes(data)
+            return hashlib.sha256(data).hexdigest()
+
+        original = self.final_view['image']
+        self.final_view['sha256'] = png(original, (640, 480), (20, 7, 100, 87), (0, 0, 0))
+        admission = self.use_strata()
+        self.preview['rehearsal']['detail_zoom_enabled'] = True
+        zoom = dict(image='0099.png', layout='white_margin_2x', source_sha256=self.final_view['sha256'])
+        self.summary['overview_image'] = zoom
+
+        def bind(value):
+            zoom['sha256'] = png(zoom['image'], (256, 256), (48, 48, 208, 208), value)
+            encoded = base64.b64encode((self.root / zoom['image']).read_bytes())
+            admission['frames'][-1].update(png_sha256=zoom['sha256'],
+                                           image_base64_sha256=hashlib.sha256(encoded).hexdigest())
+
+        bind((0, 0, 1))
+        with self.assertRaisesRegex(ValueError, 'pixels differ'):
+            self.score()
+        bind((0, 0, 0))
         self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
-        for field in ('source_sha256', 'layout', 'image'):
+        self.preview['rehearsal']['detail_zoom_enabled'] = False
+        with self.assertRaisesRegex(ValueError, 'Unbound enlarged'):
+            self.score()
+        zoom['selection'] = 'automatic'
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for field in ('source_sha256', 'layout', 'image', 'selection'):
             with self.subTest(field=field), patch.dict(zoom, {field: self.final_view['image']}), self.assertRaises(ValueError):
                 self.score()
 

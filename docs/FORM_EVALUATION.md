@@ -488,6 +488,26 @@ count is absent on older reports and can be zero on a valid new run.
 Only compare scales where the corresponding images exist. Preserve
 the same setting when resuming and keep comparison arms separate.
 
+For Strata form runs use the
+[pinned decoder](CLOUD_DEVELOPMENT.md#grouped-readback-cpu-checks).
+The recorder retains the original screenshot. Before the model reads the
+final review, it selects a single overview. If the complete nonwhite
+rectangle fits, it places it on white with 24 pixels of padding, extends
+the trailing margins to a multiple of 32 and doubles each sample in both
+directions. The receipt records the result as `overview_image` with layout
+`white_margin_2x` and selection `automatic`. Otherwise the reader receives
+the original. This choice is independent of the field zoom switch. Older
+enlarged summaries without a selection still require the detail zoom trial.
+
+On reopen, [the app](../apps/web_app/src/recorded_pixels.rs) checks the
+two files against their digests and reconstructs the enlarged samples.
+The [independent grader](../tools/verify_grouped_pixels.py) compares every
+RGB or RGBA sample, including the margins, and charges the model read to
+the enlarged image. File compression may differ. Neither a matching PNG
+header nor a hash of an unrelated image establishes that the original
+review was read. The usual phase, answer, identity and duplicate checks
+apply at both scales.
+
 An unobserved section can trigger the experimental filled-field read
 when the overview contains exactly one answer with the right leaf label
 and exact retained value. The second image must show the bound caption,

@@ -22,6 +22,7 @@ from form_corpus import (STRATA_PROFILE, bind_case, case_passed, evaluate_saved_
                          model_evidence, read_corpus, strata_assets)
 from qualify_rehearsal import QualificationInterrupted, run, test_denominator
 from qualify_history_ui import RamSamples
+from verify_grouped_pixels import grouped_pixels_available
 
 REPO = Path(__file__).resolve().parents[1]
 TEST = 'recorded_preview::tests::automatic_private_model_rehearsal'
@@ -33,7 +34,7 @@ SOURCE_INPUTS = (
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml', '.cargo',
     'apps/web_app', 'crates', 'third_party/libsqlite3-sys',
     'tools/qualify_private_rehearsal.py', 'tools/owned_process.py',
-    'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py', 'tools/form_corpus.py',
+    'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py', 'tools/form_corpus.py', 'tools/verify_grouped_pixels.py',
     'tools/native_qualification_profile.py', 'tools/muse_profile.py', 'tools/muse-rehearsal.sha256',
 )
 
@@ -284,6 +285,8 @@ def main():
     if args.strata:
         if not args.corpus or not args.case_id:
             parser.error('Strata requires a frozen journey with --corpus and --case-id')
+        if not grouped_pixels_available():
+            parser.error('Strata review checks need Pillow==13.0.0 in the qualification interpreter')
         try:
             install = installed_directory()
         except ValueError as error:

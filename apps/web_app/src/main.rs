@@ -150,6 +150,7 @@ mod public_check;
 #[cfg(windows)]
 mod public_document;
 mod qualification_number;
+mod recorded_pixels;
 mod recorded_preview;
 #[cfg(windows)]
 mod recorded_summary;

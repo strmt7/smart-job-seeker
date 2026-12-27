@@ -94,6 +94,17 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     stage(snapshot, 'https://example.org/application')
                 bind.assert_called_once()
 
+    def test_zoom_requires_pixel_verification_before_installation_lookup(self):
+        with (patch.object(sys, 'argv', ['qualify', '--strata', '--strata-detail-zoom',
+                                        '--fixture', 'case', '--corpus', 'panel', '--case-id', 'example']),
+              patch.object(launcher, 'grouped_pixels_available', return_value=False),
+              patch.object(launcher, 'installed_directory') as setup,
+              patch.object(sys, 'stderr', new_callable=io.StringIO) as errors,
+              self.assertRaises(SystemExit)):
+            launcher.main()
+        self.assertIn('Pillow==13.0.0', errors.getvalue())
+        setup.assert_not_called()
+
     def test_strata_checks_frozen_scope_before_allocating_a_run(self):
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)
@@ -123,6 +134,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     with (self.subTest(schema=schema, history=history, change=change),
                           patch.object(sys, 'argv', argv), patch.object(sys, 'stderr', io.StringIO()) as errors,
                           patch.object(launcher, 'installed_directory', return_value=directory),
+                          patch.object(launcher, 'grouped_pixels_available', return_value=True),
                           patch.object(launcher, 'physical_reserve_bytes', return_value=8 * launcher.GIB),
                           patch.object(launcher, 'available_physical_bytes', return_value=36 * launcher.GIB),
                           patch.object(launcher, 'bind_case', return_value=dict(schema=schema, case=case)),
@@ -210,6 +222,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                       patch.object(launcher, 'RamSamples') as sampler,
                       patch.object(launcher, 'source_snapshot', return_value={}),
                       patch.object(launcher, 'bind_case', return_value=binding),
+                      patch.object(launcher, 'grouped_pixels_available', return_value=True),
                       patch.object(launcher, 'evaluate_saved_preview', return_value=grade) as evaluate,
                       patch.object(launcher, 'case_passed', return_value=passed),
                       patch.object(launcher.tempfile, 'mkdtemp', return_value=str(receipt)),
@@ -412,6 +425,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                             self.assertNotIn('partial_evidence', report)
                     for path in (
                         'apps/web_app/src/form_preview.rs',
+                        'tools/verify_grouped_pixels.py',
                         'apps/web_app/scripts/build-windows.ps1',
                         'crates/waypoint_inference/src/generation_profile.rs',
                         'crates/waypoint_browser/src/recorded_summary_attachments.js',

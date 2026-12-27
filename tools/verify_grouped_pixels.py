@@ -1,4 +1,4 @@
-"""Verify grouped text strips against the same post-entry PNG, without writing any images."""
+"""Verify grouped strips and enlarged summaries against their original PNG samples."""
 
 from io import BytesIO
 import struct
@@ -7,13 +7,13 @@ import zlib
 
 _PILLOW = '13.0.0'
 _GUTTER = 24
-# recorded_target_image.rs limits the base64 input to 4 MiB and the raster to 16 MiB.
+# recorded_pixels.rs limits the base64 input to 4 MiB and the raster to 16 MiB.
 _MAX_PNG = 3 * 1024**2
 _MAX_RASTER = 16 * 1024**2
 
 
 def _decoder():
-    """Load the pinned decoder only for the optional grouped readback trial."""
+    """Load the pinned decoder only when a trial needs exact sample verification."""
     try:
         from PIL import Image, ImageFile, __version__
     except (ImportError, OSError):
@@ -68,6 +68,38 @@ def _samples(data, image):
     except (OSError, EOFError, ValueError, SyntaxError, OverflowError, struct.error,
             zlib.error, image.DecompressionBombError):
         raise ValueError('Unable to decode matched text PNG') from None
+
+
+def verify_summary_pixels(source_data: bytes, data: bytes) -> None:
+    """Check that the enlarged overview retained every nonwhite sample of the original.
+
+    Both images must be bounded, still RGB or RGBA screenshots. Reject missing
+    content, altered samples, nonwhite margins and changed placement or scale.
+    """
+    image = _decoder()
+    size = grouped_png_size(source_data)
+    scaled = grouped_png_size(data)
+    if data[25] != source_data[25] or scaled[0] * scaled[1] > 1024 * 32**2:
+        raise ValueError('Invalid enlarged summary canvas')
+    mode = 'RGB' if data[25] == 2 else 'RGBA'
+    with image.frombytes(mode, size, _samples(source_data, image)) as source:
+        # The default RGBA bounding box would only test opacity. A single
+        # near-white component, including alpha, must keep its entire pixel.
+        with source.point(lambda sample: 255 - sample) as ink:
+            bounds = ink.getbbox(alpha_only=False)
+        if bounds is None:
+            raise ValueError('Enlarged summary has no visible content')
+        left, top, right, bottom = bounds
+        w = (right - left + 2 * _GUTTER + 31) // 32 * 32
+        h = (bottom - top + 2 * _GUTTER + 31) // 32 * 32
+        if scaled != (2 * w, 2 * h):
+            raise ValueError('Invalid enlarged summary canvas')
+        with image.new(mode, (w, h), (255,) * len(mode)) as canvas:
+            with source.crop(bounds) as region:
+                canvas.paste(region, (_GUTTER, _GUTTER))
+            with canvas.resize(scaled, image.Resampling.NEAREST) as expected:
+                if expected.tobytes() != _samples(data, image):
+                    raise ValueError('Enlarged summary pixels differ from the original review')
 
 
 def verify_grouped_pixels(source_data: bytes, data: bytes, boxes: list[tuple[int, int, int, int]]) -> None:

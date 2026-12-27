@@ -1201,23 +1201,38 @@ fn verify_review_images(
     directory(folder).map_err(|_| Overview)?;
     let mut remaining = SCREENSHOT_BUDGET_BYTES;
     let mut seen = std::collections::HashSet::new();
-    let mut verify = |image: &Value| -> Option<()> {
+    let mut checked_image = |image: &Value, retain: bool| -> Option<Vec<u8>> {
         let name = image["image"].as_str()?;
         if !seen.insert(screenshot_number(name)?) {
             return None;
         }
-        let (digest, bytes) =
-            fingerprint_file(&folder.join(name), remaining.min(MAX_SCREENSHOT_BYTES)).ok()?;
+        let path = folder.join(name);
+        let limit = remaining.min(MAX_SCREENSHOT_BYTES);
+        // Keep only the two zoom inputs. Compare the same bytes we hashed.
+        let (digest, bytes, data) = if retain {
+            let data = crate::recorded_preview::read(&path, limit).ok()?;
+            (waypoint_domain::sha256_hex(&data), data.len(), data)
+        } else {
+            let (digest, bytes) = fingerprint_file(&path, limit).ok()?;
+            (digest, bytes, Vec::new())
+        };
         remaining = remaining.checked_sub(bytes)?;
-        (bytes >= 8 && image["sha256"] == digest).then_some(())
+        (bytes >= 8 && image["sha256"] == digest).then_some(data)
     };
-    verify(view).ok_or(Overview)?;
     if let Some(overview) = view["final_summary"].get("overview_image") {
-        if overview["source_sha256"] != view["sha256"] || overview["layout"] != "white_margin_2x" {
+        if overview["source_sha256"] != view["sha256"]
+            || overview["layout"] != "white_margin_2x"
+            || overview.get("selection").is_some_and(|s| s != "automatic")
+        {
             return Err(Overview);
         }
-        verify(overview).ok_or(Overview)?;
+        let original = checked_image(view, true).ok_or(Overview)?;
+        let enlarged = checked_image(overview, true).ok_or(Overview)?;
+        crate::recorded_pixels::verify_summary_zoom(&original, &enlarged).map_err(|_| Overview)?;
+    } else {
+        checked_image(view, false).ok_or(Overview)?;
     }
+    let mut verify = |image: &Value| checked_image(image, false);
     let mixed = view["final_summary"].get("verified_parent_view").is_some()
         || (view["kind"] == "frame" && views[0]["field_count"].as_u64().unwrap_or(0) > 0);
     if mixed {
@@ -3843,6 +3858,8 @@ mod tests {
 
     #[test]
     fn final_review_images_require_distinct_bound_files() {
+        use crate::recorded_pixels::{write_image, zoom_summary};
+
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("screenshots");
         fs::create_dir(&folder).unwrap();
@@ -3856,11 +3873,33 @@ mod tests {
         ]}});
         verify_final_review_images(&folder, std::slice::from_ref(&view), &[]).unwrap();
         let mut zoom = view.clone();
-        fs::write(folder.join("0005.png"), data).unwrap();
-        zoom["final_summary"]["overview_image"] = json!({"image":"0005.png","sha256":hash,
-            "source_sha256":hash,"layout":"white_margin_2x"});
+        let original = write_image(&[253, 255, 255, 255], 1, 1, png::ColorType::Rgba).unwrap();
+        let source = STANDARD.decode(&original).unwrap();
+        let enlarged = STANDARD
+            .decode(zoom_summary(&original).unwrap().unwrap())
+            .unwrap();
+        fs::write(folder.join("0004.png"), &source).unwrap();
+        fs::write(folder.join("0005.png"), &enlarged).unwrap();
+        zoom["image"] = json!("0004.png");
+        zoom["sha256"] = json!(waypoint_domain::sha256_hex(&source));
+        zoom["final_summary"]["overview_image"] = json!({"image":"0005.png",
+            "sha256":waypoint_domain::sha256_hex(&enlarged),
+            "source_sha256":zoom["sha256"],"layout":"white_margin_2x"});
         verify_final_review_images(&folder, std::slice::from_ref(&zoom), &[]).unwrap();
-        for key in ["layout", "source_sha256", "sha256", "image"] {
+        zoom["final_summary"]["overview_image"]["selection"] = json!("automatic");
+        verify_final_review_images(&folder, std::slice::from_ref(&zoom), &[]).unwrap();
+        // Both hashes are correct, but the enlarged image came from different pixels.
+        let other = write_image(&[253, 255, 255, 254], 1, 1, png::ColorType::Rgba).unwrap();
+        let stale = STANDARD
+            .decode(zoom_summary(&other).unwrap().unwrap())
+            .unwrap();
+        fs::write(folder.join("0006.png"), &stale).unwrap();
+        let mut unrelated = zoom.clone();
+        let enlarged_view = &mut unrelated["final_summary"]["overview_image"];
+        enlarged_view["image"] = json!("0006.png");
+        enlarged_view["sha256"] = json!(waypoint_domain::sha256_hex(&stale));
+        assert!(verify_final_review_images(&folder, &[unrelated], &[]).is_err());
+        for key in ["layout", "selection", "source_sha256", "sha256", "image"] {
             let mut changed = zoom.clone();
             changed["final_summary"]["overview_image"][key] = json!("0001.png");
             assert!(verify_final_review_images(&folder, &[changed], &[]).is_err());

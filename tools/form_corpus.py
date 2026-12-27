@@ -12,9 +12,9 @@ import math
 import re
 
 if __package__:
-    from .verify_grouped_pixels import grouped_png_size, verify_grouped_pixels
+    from .verify_grouped_pixels import grouped_png_size, verify_grouped_pixels, verify_summary_pixels
 else:
-    from verify_grouped_pixels import grouped_png_size, verify_grouped_pixels
+    from verify_grouped_pixels import grouped_png_size, verify_grouped_pixels, verify_summary_pixels
 
 MAX_BYTES = 1024 * 1024
 MAX_CANDIDATE_BYTES = 96 * 1024
@@ -1028,6 +1028,7 @@ def check_zoom_image(image, root):
     width, height = int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
     if not width or not height or width % 64 or height % 64 or width * height > 1024 * 32**2:
         raise ValueError('Invalid enlarged Strata pixel grid')
+    return data
 
 
 def check_paired_control(target, field):
@@ -1246,13 +1247,19 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
             summary = view.get('final_summary')
             if isinstance(summary, dict) and 'overview_image' in summary:
                 overview = summary['overview_image']
-                if (rehearsal.get('detail_zoom_enabled') is not True or not isinstance(overview, dict)
+                if (not isinstance(overview, dict)
+                        or ('selection' in overview and overview['selection'] != 'automatic')
+                        or ('selection' not in overview and rehearsal.get('detail_zoom_enabled') is not True)
                         or overview.get('layout') != 'white_margin_2x'
                         or overview.get('source_sha256') != view.get('sha256')
-                        or overview.get('image') == view.get('image') or not image_bound(view, root)):
+                        or overview.get('image') == view.get('image')):
                     raise ValueError('Unbound enlarged final review')
-                check_zoom_image(overview, root)
-                consume(overview)
+                source = retained_image(view, root)
+                if source is None:
+                    raise ValueError('Unbound enlarged final review')
+                enlarged_review = check_zoom_image(overview, root)
+                consume(overview, enlarged_review)
+                verify_summary_pixels(source, enlarged_review)
             else:
                 consume(view)
             details = summary.get('detail_reads', []) if isinstance(summary, dict) else None

@@ -63,6 +63,42 @@ class GroupedPixelTests(unittest.TestCase):
             image.save(buf, format='PNG')
             return buf.getvalue()
 
+    def test_zoom_summary_keeps_color_alpha_white_gutters_and_exact_doubled_pixels(self):
+        from PIL import Image
+
+        def png(size, mode, samples):
+            with Image.new(mode, size, (255,) * len(mode)) as frame:
+                for pos, value in samples.items():
+                    frame.putpixel(pos, value)
+                buf = BytesIO()
+                frame.save(buf, format='PNG')
+                return buf.getvalue()
+
+        for mode in ('RGB', 'RGBA'):
+            tint = (254, 255, 255, 255)[:len(mode)]
+            black = (0, 0, 0, 255)[:len(mode)]
+            edge = (255, 255, 254) if mode == 'RGB' else (255, 255, 255, 254)
+            samples = {(13, 9): tint, (15, 21): black, (29, 22): edge}
+            source = png((160, 90), mode, samples)
+            expected = {(48 + (x - 13) * 2 + i, 48 + (y - 9) * 2 + j): sample
+                        for (x, y), sample in samples.items() for i in range(2) for j in range(2)}
+            zoom = png((192, 128), mode, expected)
+            pixels.verify_summary_pixels(source, zoom)
+            for point in [(0, 0), (48, 48), (53, 73), (80, 74), (191, 127)]:
+                changed = expected.copy()
+                if point in changed:
+                    del changed[point]
+                else:
+                    changed[point] = tint
+                with self.subTest(mode=mode, point=point), self.assertRaisesRegex(ValueError, 'pixels differ'):
+                    pixels.verify_summary_pixels(source, png((192, 128), mode, changed))
+            for invalid in [png((160, 90), mode, {}), png((160, 90), mode, {**samples, (0, 0): edge}),
+                            png((160, 90), mode, {**samples, (159, 89): edge}), source[:-5]]:
+                with self.assertRaises(ValueError):
+                    pixels.verify_summary_pixels(invalid, zoom)
+            with self.assertRaises(ValueError):
+                pixels.verify_summary_pixels(source, png((256, 128), mode, expected))
+
     def test_caption_label_control_order_and_all_margin_samples(self):
         for mode in ('RGB', 'RGBA'):
             source = self.image((640, 256), self.boxes, mode)

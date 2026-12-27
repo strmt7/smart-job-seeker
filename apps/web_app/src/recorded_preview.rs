@@ -1014,15 +1014,16 @@ fn record_scope(
                             if mixed {
                                 transition["rechecked_parent_view"] = json!(1);
                             }
+                            // Choose one whole-page reading before seeing the model's answer.
+                            // Field-detail trials must not change the summary input.
                             let zoom = if summary.is_ok()
-                                && crate::recorded_target_image::detail_zoom_enabled()
                                 && rehearsal
                                     .vision
                                     .model
                                     .as_ref()
                                     .is_some_and(|model| model.uses_strata())
                             {
-                                crate::recorded_target_image::zoom_summary(&image)?
+                                crate::recorded_pixels::zoom_summary(&image)?
                             } else {
                                 None
                             };
@@ -1045,7 +1046,8 @@ fn record_scope(
                             );
                             if let Some((image, sha256)) = overview {
                                 report["overview_image"] = json!({"image":image,"sha256":sha256,
-                                    "layout":"white_margin_2x","source_sha256":captured["sha256"]});
+                                    "layout":"white_margin_2x","selection":"automatic",
+                                    "source_sha256":captured["sha256"]});
                             }
                             captured["final_review"] =
                                 json!(!mixed && report["status"] == "answers_verified");

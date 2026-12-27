@@ -207,7 +207,8 @@ may select a smaller tier when memory availability changes.
 
 ## Text detail scale comparison
 
-Run the same frozen Strata case twice, changing only `--strata-detail-zoom`.
+Use the [pixel verification interpreter](CLOUD_DEVELOPMENT.md#grouped-readback-cpu-checks)
+and run the same frozen Strata case twice, changing only `--strata-detail-zoom`.
 Keep the seed, corpus, manifest, candidate and runtime identical. The test
 switch doubles each sample of the entire separated pre-entry text detail
 when the aligned result fits 1,024 image tokens. The original overview,
@@ -219,7 +220,10 @@ model-selected ordering are independent. The [compiled development
 runner](FORM_EVALUATION.md#saved-candidate-cases-in-the-compiled-app)
 also accepts this switch. Unlike the single-case comparison, a compiled
 panel can include manual stops and controls with no eligible text detail.
-Inspect the recorded enlargement count on each case. See the [paired results and next
+Inspect the recorded enlargement count on each case. Check the original
+and enlarged final review separately under `final_summary.overview_image`.
+Retain the original image hash and the rendered prompt hash when comparing
+summary readings. See the [paired results and next
 cases](g1/FORM_REHEARSAL_2026-12-26.md).
 
 ## Saved handoffs across frames
