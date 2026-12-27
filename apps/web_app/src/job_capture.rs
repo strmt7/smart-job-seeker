@@ -2380,12 +2380,71 @@ mod tests {
         control.observe_worker_progress(&valid.replacen("reading", "saved", 1), ID);
         assert_eq!(control.progress().unwrap().phase, "publishing");
     }
-    fn fixture() -> (tempfile::TempDir, Workspace, PreparedCapture) {
-        fixture_with_id(ID)
+
+    // Cache only the empty schema in this test process. Each case still opens its
+    // own file through Workspace, including locking, sealing and all job writes.
+    fn empty_capture_directory() -> tempfile::TempDir {
+        use std::{fs, io::Write, sync::OnceLock};
+
+        static EMPTY_STORE: OnceLock<Vec<u8>> = OnceLock::new();
+        let bytes = EMPTY_STORE.get_or_init(|| {
+            let seed = tempfile::tempdir().unwrap();
+            let path = seed.path().join("jobs.sqlite3");
+            drop(waypoint_store::Store::open(&path).unwrap());
+            // Never copy an active database or omit a journal or WAL.
+            assert_eq!(seed.path().read_dir().unwrap().count(), 1);
+            let image = fs::read(path).unwrap();
+            seed.close().unwrap();
+            image
+        });
+        let dir = tempfile::tempdir().unwrap();
+        fs::File::create_new(dir.path().join("jobs.sqlite3"))
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
+        dir
     }
 
+    #[test]
+    fn capture_fixture_has_a_current_empty_store_before_workspace_open() {
+        let dir = empty_capture_directory();
+        let path = dir.path().join("jobs.sqlite3");
+        let store = waypoint_store::Store::open_existing_read_only(&path, None).unwrap();
+        assert_eq!(store.job_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn capture_fixture_writes_and_workspace_locks_are_independent() {
+        let (dir, mut first, _) = fixture();
+        let (_other_dir, other, _) = fixture();
+        assert_ne!(first.db_path, other.db_path);
+        assert!(Workspace::open(dir.path()).is_err());
+        let job = json!({
+            "url": "https://example.org/second",
+            "title": "Another role",
+            "employer": "Another fictional employer"
+        });
+        crate::manual_job::add(&mut first, &job, 3).unwrap();
+        drop(first);
+        let reopened = Workspace::open(dir.path()).unwrap();
+        assert_eq!(reopened.job_count().unwrap(), 2);
+        assert_eq!(other.job_count().unwrap(), 1);
+    }
+
+    fn fixture() -> (tempfile::TempDir, Workspace, PreparedCapture) {
+        capture_in(empty_capture_directory(), ID)
+    }
+
+    // Keep the ignored interruption qualification on a fresh workspace.
+    #[cfg(windows)]
     fn fixture_with_id(id: &str) -> (tempfile::TempDir, Workspace, PreparedCapture) {
-        let dir = tempfile::tempdir().unwrap();
+        capture_in(tempfile::tempdir().unwrap(), id)
+    }
+
+    fn capture_in(
+        dir: tempfile::TempDir,
+        id: &str,
+    ) -> (tempfile::TempDir, Workspace, PreparedCapture) {
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added=crate::manual_job::add(&mut ws,&json!({"url":"https://example.org/fictional","title":"Fictional role","employer":"Fictional organization","description":"Fictional source description for capture."}),1).unwrap();
         let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
