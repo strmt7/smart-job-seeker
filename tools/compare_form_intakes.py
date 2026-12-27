@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 
@@ -37,8 +38,44 @@ def _read_intake(spec: Intake, root: Path, role: str):
     return cases.values(), archives, dict(corpus_sha256=digest, revision=corpus['revision'], **partitions)
 
 
+def _declared_documents(case, archive):
+    """Find every saved HTML variant for declared controls, ancestor frames and the stop.
+
+    The validated corpus supplies browser URLs and a digest for the terminal view.
+    Compare only the verified response inventory. A route created by client script
+    may have no independent HTTP response. Count such gaps without guessing a body.
+    """
+    urls = set()
+    for field in case['expected_fields']:
+        logical = field['control']['logical']
+        urls.add(logical['document_url'])
+        urls.update(scope['document_url'] for scope in logical['scopes'] if scope['kind'] == 'frame')
+    # Browser fragments are not part of a captured request. Keep the query intact.
+    requests = {hashlib.sha256(url.encode()).hexdigest(): hashlib.sha256(url.partition('#')[0].encode()).hexdigest()
+                for url in urls}
+    terminal = case['workflow']['terminal']['document_url_sha256']
+    wanted = set(requests.values())
+    wanted.add(requests.get(terminal, terminal))
+    matched, bodies = set(), set()
+    for (method, url, _), variants in archive.resources.items():
+        if method != 'GET':
+            continue
+        identity = hashlib.sha256(url.encode()).hexdigest()
+        if identity not in wanted:
+            continue
+        for item in variants:
+            if (not 200 <= item['status'] < 300 or item.get('request_origin_absent_asset')
+                    or item.get('request_origin_absent_stylesheet')):
+                continue
+            if any(header['name'].lower() == 'content-type' and header['value'].split(';')[0].strip().lower()
+                   in ('text/html', 'application/xhtml+xml') for header in item['headers']):
+                matched.add(identity)
+                bodies.add(item['body_sha256'])
+    return bodies - archive.entry_document_sha256s, len(wanted - matched)
+
+
 def compare_intakes(development: Intake, intake: Intake) -> dict:
-    """Compare every held-out opening against both current and historical development inputs.
+    """Compare held-out journeys against both current and historical development inputs.
 
     Args:
         development: Development-only panel pinned before comparison.
@@ -59,6 +96,8 @@ def compare_intakes(development: Intake, intake: Intake) -> dict:
         raise ValueError('Expected development-only inputs and a separate nonempty held-out partition')
 
     identifiers = {key: set() for key in ('case_id', 'family_or_template', 'manifest', 'opening_body')}
+    additional = set()
+    unresolved = {'development': 0, 'held_out': 0}
     held_out = []
     for cases, directory in ((current, current_root), (frozen, frozen_root)):
         for case in cases:
@@ -66,6 +105,8 @@ def compare_intakes(development: Intake, intake: Intake) -> dict:
             archive, _, _ = verified_archive(captured, directory, case)
             if not archive.entry_document_sha256s:
                 raise ValueError('Cannot establish the opening document identity')
+            documents, missing = _declared_documents(case, archive)
+            unresolved[case['partition']] += missing
             keys = {
                 'case_id': {case['id']},
                 'family_or_template': {case['family'], *case['provenance']['template_ancestors']},
@@ -73,20 +114,29 @@ def compare_intakes(development: Intake, intake: Intake) -> dict:
                 'opening_body': archive.entry_document_sha256s,
             }
             if case['partition'] == 'development':
+                additional.update(documents)
                 for key, values in keys.items():
                     identifiers[key].update(values)
             else:
-                held_out.append(keys)
+                held_out.append((keys, documents))
 
-    overlaps = {key: 0 for key in identifiers}
+    overlaps = dict.fromkeys((*identifiers, 'additional_document_body'), 0)
     affected = 0
-    for case in held_out:
+    all_development = identifiers['opening_body'] | additional
+    for case, documents in held_out:
         matches = [key for key, values in identifiers.items() if not values.isdisjoint(case[key])]
+        # A form opened directly in one journey may be embedded or appear later in another.
+        if not documents.isdisjoint(all_development) or not case['opening_body'].isdisjoint(additional):
+            matches.append('additional_document_body')
         for key in matches:
             overlaps[key] += 1
         affected += bool(matches)
-    return dict(schema=1, development=current_info, intake=frozen_info, overlapping_held_out_cases=affected,
-                held_out_cases_by_overlap=overlaps, disjoint=affected == 0)
+    disjoint = affected == 0
+    if disjoint and any(unresolved.values()):
+        disjoint = None
+    return dict(schema=2, development=current_info, intake=frozen_info, overlapping_held_out_cases=affected,
+                held_out_cases_by_overlap=overlaps, unresolved_declared_documents=unresolved,
+                disjoint=disjoint)
 
 
 class _PrivateParser(argparse.ArgumentParser):
@@ -112,6 +162,8 @@ def main() -> None:
         # Parser diagnostics can include private paths and case identifiers.
         parser.exit(2, 'Unable to verify both frozen corpora. Check digests, partitions, provenance and archives.\n')
     print(json.dumps(report, sort_keys=True))
+    if report['disjoint'] is None:
+        raise SystemExit(2)
     if not report['disjoint']:
         raise SystemExit(1)
 

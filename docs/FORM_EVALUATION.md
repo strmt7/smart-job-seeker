@@ -381,8 +381,10 @@ against the minimums in the stable release plan. [Release panel criteria](STABLE
 
 When development has continued on a separate corpus, [check for overlap
 across both freezes](g1/FORM_INTAKE_COMPARISON_2026-12-26.md) before
-inference. Repeat for each supplemental development panel. Preserve the
-original split and investigate shared template ancestry.
+inference. Repeat for each supplemental development panel. Schema 2 of
+the comparison includes control documents, frames and terminal pages.
+Check for unresolved routes before treating the sets as disjoint.
+Preserve the original split and investigate shared template ancestry.
 
 ```powershell
 py -3.13 -B tools/summarize_form_panel.py --release-intake `

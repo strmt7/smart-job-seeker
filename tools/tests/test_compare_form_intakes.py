@@ -14,7 +14,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import compare_form_intakes as comparison
     from form_corpus import sha
-    from freeze_form_development_panel import digest_bytes, json_bytes, stage_replay
+    from freeze_form_development_panel import control, digest_bytes, json_bytes, stage_replay
 
 
 class CompareIntakesTests(unittest.TestCase):
@@ -33,11 +33,15 @@ class CompareIntakesTests(unittest.TestCase):
         self.intake = self.freeze(self.root / 'original.json', [self.held, self.old], self.archives)
 
     @staticmethod
-    def case(root, name, partition, *, source=None, body=None):
+    def case(root, name, partition, *, source=None, body=None, next_body=None):
         source = source or name
         url = f'https://{source}.fixture.invalid/entry'
-        manifest, _, _ = stage_replay(root / name / 'source-page', source, {'index.html': url},
-                                      {'index.html': body or f'<title>{source}</title>'.encode()})
+        pages = {'index.html': url}
+        bodies = {'index.html': body or f'<title>{source}</title>'.encode()}
+        if next_body is not None:
+            pages['step.html'] = url + '?step=2'
+            bodies['step.html'] = next_body
+        manifest, _, _ = stage_replay(root / name / 'source-page', source, pages, bodies)
         terminal = dict(kind='manual_review', reason='no_editable_fields',
                         document_url_sha256=digest_bytes(url.encode()), barriers=[])
         provenance = dict(case_revision=1, locale='en', template_ancestors=[name + '-parent'],
@@ -81,15 +85,16 @@ class CompareIntakesTests(unittest.TestCase):
         result = comparison.compare_intakes(self.panel, intake)
         self.assertEqual(result['overlapping_held_out_cases'], 2)
         self.assertEqual(result['held_out_cases_by_overlap'],
-                         dict(case_id=1, family_or_template=0, manifest=1, opening_body=1))
+                         dict(case_id=1, family_or_template=0, manifest=1, opening_body=1,
+                              additional_document_body=0))
 
-    def test_exact_body_match_in_alternate_opening_with_an_unrelated_origin(self):
-        page = self.archives / self.held['id'] / 'source-page'
+    def add_variant(self, case, index):
+        page = self.archives / case['id'] / 'source-page'
         manifest = page / 'archive/replay.json'
         inventory = page / 'inventory.json'
         data, listing = json.loads(manifest.read_bytes()), json.loads(inventory.read_bytes())
         data['schema'] = 2
-        first = data['resources'][0]
+        first = data['resources'][index]
         first['headers'].append(dict(name='Vary', value='Origin, Accept'))
         first.update(request_origin_absent=True, request_accept='text/html')
         alternate = manifest.with_name('alternate.html')
@@ -99,12 +104,92 @@ class CompareIntakesTests(unittest.TestCase):
         manifest.write_bytes(json_bytes(data))
         listing['files'].update({alternate.name: sha(alternate), manifest.name: sha(manifest)})
         inventory.write_bytes(json_bytes(listing))
-        self.held['input_manifest_sha256'] = sha(manifest)
+        case['input_manifest_sha256'] = sha(manifest)
+
+    def test_exact_body_match_in_alternate_opening_with_an_unrelated_origin(self):
+        self.add_variant(self.held, 0)
         intake = self.freeze(self.intake.corpus, [self.held], self.archives)
         result = comparison.compare_intakes(self.panel, intake)
         self.assertFalse(result['disjoint'])
         self.assertEqual(result['held_out_cases_by_overlap'],
-                         dict(case_id=0, family_or_template=0, manifest=0, opening_body=1))
+                         dict(case_id=0, family_or_template=0, manifest=0, opening_body=1,
+                              additional_document_body=0))
+
+    def test_later_step_uses_all_variants_and_rejects_changed_response_bytes(self):
+        held = self.case(self.archives, 'later', 'held_out', next_body=b'<title>Different</title>')
+        held['workflow']['terminal']['document_url_sha256'] = digest_bytes(
+            b'https://later.fixture.invalid/entry?step=2')
+        self.add_variant(held, 1)
+        intake = self.freeze(self.intake.corpus, [held], self.archives)
+        report = comparison.compare_intakes(self.panel, intake)
+        self.assertFalse(report['disjoint'])
+        self.assertEqual(report['held_out_cases_by_overlap']['additional_document_body'], 1)
+        (self.archives / 'later/source-page/archive/alternate.html').write_bytes(b'changed')
+        with self.assertRaises((ValueError, RuntimeError)):
+            comparison.compare_intakes(self.panel, intake)
+
+    def test_control_in_nested_frame_matches_direct_form_even_with_a_fragment(self):
+        held = self.case(self.archives, 'frame', 'held_out', next_body=b'<title>new-layout</title>')
+        origin = 'https://frame.fixture.invalid'
+        field = control('code', 'Registration', 'text', 'Applicant', 'input')
+        field['control']['origin'] = origin
+        field['control']['logical'].update(document_url=origin + '/entry', scopes=[
+            dict(kind='shadow', owner_selector='main'),
+            dict(kind='frame', owner_selector='iframe', document_url=origin + '/entry?step=2#code')])
+        held['expected_fields'] = [field]
+        held['workflow']['sections'] = [['code']]
+        held['workflow']['terminal']['document_url_sha256'] = digest_bytes(
+            (origin + '/entry?step=2#code').encode())
+        intake = self.freeze(self.intake.corpus, [held], self.archives)
+        report = comparison.compare_intakes(self.panel, intake)
+        self.assertFalse(report['disjoint'])
+        self.assertEqual(report['held_out_cases_by_overlap']['opening_body'], 0)
+        self.assertEqual(report['held_out_cases_by_overlap']['additional_document_body'], 1)
+        self.assertEqual(report['unresolved_declared_documents'], {'development': 0, 'held_out': 0})
+
+    def test_terminal_reuse_across_origins_and_both_opening_directions(self):
+        shared = b'<title>private-case</title>'
+        old = self.case(self.archives, 'retired', 'development', next_body=shared)
+        secondary = self.case(self.archives, 'other', 'held_out', next_body=shared)
+        direct = self.case(self.archives, 'direct', 'held_out', next_body=b'<title>new-layout</title>')
+        for case in (old, secondary, direct):
+            url = f"https://{case['id']}.fixture.invalid/entry?step=2"
+            case['workflow']['terminal']['document_url_sha256'] = digest_bytes(url.encode())
+        intake = self.freeze(self.intake.corpus, [self.held, secondary, direct, old], self.archives)
+        report = comparison.compare_intakes(self.panel, intake)
+        self.assertFalse(report['disjoint'])
+        self.assertEqual(report['overlapping_held_out_cases'], 3)
+        self.assertEqual(report['held_out_cases_by_overlap']['additional_document_body'], 3)
+        self.assertNotIn('private-case', json.dumps(report))
+
+    def test_unrelated_html_is_not_a_declared_step_and_missing_route_is_unresolved(self):
+        held = self.case(self.archives, 'notice', 'held_out', next_body=b'<title>new-layout</title>')
+        intake = self.freeze(self.intake.corpus, [held], self.archives)
+        self.assertTrue(comparison.compare_intakes(self.panel, intake)['disjoint'])
+        held['workflow']['terminal']['document_url_sha256'] = digest_bytes(
+            b'https://notice.fixture.invalid/entry?step=3')
+        intake = self.freeze(self.intake.corpus, [held], self.archives)
+        report = comparison.compare_intakes(self.panel, intake)
+        self.assertIsNone(report['disjoint'])
+        self.assertEqual(report['unresolved_declared_documents']['held_out'], 1)
+        self.assertNotIn('step=', json.dumps(report))
+
+    def test_resource_at_declared_url_cannot_supply_a_missing_html_document(self):
+        held = self.case(self.archives, 'payload', 'held_out', next_body=b'<title>new-layout</title>')
+        held['workflow']['terminal']['document_url_sha256'] = digest_bytes(
+            b'https://payload.fixture.invalid/entry?step=2')
+        page = self.archives / 'payload/source-page'
+        manifest, inventory = page / 'archive/replay.json', page / 'inventory.json'
+        data, listing = json.loads(manifest.read_bytes()), json.loads(inventory.read_bytes())
+        data['resources'][1]['headers'][0]['value'] = 'text/plain'
+        manifest.write_bytes(json_bytes(data))
+        held['input_manifest_sha256'] = listing['files'][manifest.name] = sha(manifest)
+        inventory.write_bytes(json_bytes(listing))
+        intake = self.freeze(self.intake.corpus, [held], self.archives)
+        report = comparison.compare_intakes(self.panel, intake)
+        self.assertIsNone(report['disjoint'])
+        self.assertEqual(report['overlapping_held_out_cases'], 0)
+        self.assertEqual(report['unresolved_declared_documents']['held_out'], 1)
 
     def test_historical_development_opening_still_matters_after_it_leaves_the_new_panel(self):
         previous = self.case(self.archives, 'retired-layout', 'development', body=b'<title>private-case</title>')
@@ -172,6 +257,14 @@ class CompareIntakesTests(unittest.TestCase):
             return code, out.getvalue()
 
         self.assertEqual(run()[0], 0)
+        terminal = self.held['workflow']['terminal']
+        original = terminal['document_url_sha256']
+        terminal['document_url_sha256'] = '0' * 64
+        self.intake = self.freeze(self.intake.corpus, [self.held, self.old], self.archives)
+        code, result = run()
+        self.assertEqual(code, 2)
+        self.assertIsNone(json.loads(result)['disjoint'])
+        terminal['document_url_sha256'] = original
         self.held['family'] = self.new['family']
         self.intake = self.freeze(self.intake.corpus, [self.held, self.old], self.archives)
         code, result = run()
