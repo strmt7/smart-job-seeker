@@ -1,6 +1,7 @@
 """Account for one frozen form partition using retained private rehearsals."""
 
 import argparse
+import base64
 from collections import Counter
 from functools import lru_cache
 import hashlib
@@ -11,9 +12,9 @@ from pathlib import Path
 import runpy
 from tempfile import TemporaryDirectory
 
-from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, check_strata_resources,
-                         evaluate_saved_preview, exact_count,
-                         model_evidence, read_corpus, STRATA_PROFILE, strata_assets, validate_corpus)
+from form_corpus import (GROUPED_LAYOUT, MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, STRATA_PROFILE,
+                         bind_case, check_strata_resources, evaluate_saved_preview, exact_count,
+                         model_evidence, read_corpus, retained_image, strata_assets, validate_corpus)
 from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES as RECEIPT_BYTES,
                                     PANEL_RUN_NAME, PARTITIONS, PROFILE,
                                     RECEIPT_NAME, archive_record, compiled_binding, entry_controller, grade_frozen_case,
@@ -501,6 +502,71 @@ def comparison_identity(baseline, candidate):
     return {'changed': changed, 'unavailable': unavailable}
 
 
+def text_readback_inputs(preview, root):
+    """Fingerprint regraded text reads without exporting labels, answers or screenshots.
+
+    Match a compiled preview to its retained screenshots under root. Return
+    only adjacent pairs in generation order. Entry numbers start at one
+    and include non-text entries. A successful change can unlock later
+    fields, which may have no baseline observation.
+    """
+    # Native grading need only credit verified reads. Here even a failed
+    # baseline must have used both retained inputs, in order, exactly once.
+    frames = preview['model_admission']['frames']
+    cursor = 0
+
+    def frame_key(row):
+        data = retained_image(row, root)
+        if data is not None:
+            return row['sha256'], hashlib.sha256(base64.b64encode(data)).hexdigest()
+
+    images = [(f.get('png_sha256'), f.get('image_base64_sha256')) for f in frames]
+    reads = []
+    for entry, field in enumerate(preview['rehearsal']['fields'], 1):
+        proof = field.get('transcription')
+        if field.get('kind') != 'text' or not isinstance(proof, dict):
+            continue
+        check = proof.get('coverage_recheck')
+        if not isinstance(check, dict) or check.get('image_layout') not in (None, GROUPED_LAYOUT):
+            continue
+        initial = proof.get('initial_review')
+        keys = ('view', 'control', 'label', 'summary_key', 'intended_value', 'native_value',
+                'sha256', 'detail_sha256')
+        grouped = check.get('image_layout') == GROUPED_LAYOUT
+        if (field.get('native_verified') is not True or 'horizontal_input' in field
+                or not isinstance(initial, dict) or any(field.get(k) is None for k in keys)
+                or not exact_count(check.get('attempts'), 2) or check.get('scope') != 'same_native_field_detail'
+                or check.get('native_associated_detail_required') is not True
+                or check.get('value_mode') != 'literal_readback' or check.get('overlap_conflict') is not False
+                or grouped != ('focused_image' in field)):
+            continue
+        detail = dict(image=field.get('detail_image'), sha256=field['detail_sha256'])
+        pair = [frame_key(field), frame_key(field.get('focused_image', detail))]
+        index = next((i for i in range(cursor, len(images) - 1) if images[i:i + 2] == pair), None)
+        if index is None:
+            continue
+        cursor = index + 2
+        source = native_evidence_digest([initial, *(field[k] for k in keys)])
+        reads.append(dict(entry=entry, source_sha256=source, grouped=grouped,
+                          visually_matched=field.get('status') == 'visually_matched'))
+    return reads
+
+
+def paired_text_readbacks(before, after):
+    """Pair only the same entry, native field, value, input images and initial observation."""
+    original = {read['entry']: read for read in before if not read['grouped']}
+    paired = []
+    for read in after:
+        if not read['grouped']:
+            continue
+        prior = original.get(read['entry'])
+        same = prior is not None and prior['source_sha256'] == read['source_sha256']
+        paired.append(dict(entry=read['entry'], same_input=same,
+                           baseline_visually_matched=prior['visually_matched'] if same else None,
+                           trial_visually_matched=read['visually_matched']))
+    return paired
+
+
 def compare_panels(baseline, candidate):
     """Pair independently regraded panels by frozen case ID.
 
@@ -547,6 +613,10 @@ def compare_panels(baseline, candidate):
             'baseline': {key: previous[key] for key in evidence_keys if key in previous},
             'candidate': {key: row[key] for key in evidence_keys if key in row},
         })
+        if row.get('matched_text_readbacks') and 'text_readbacks' in row:
+            comparisons[-1]['grouped_fields'] = paired_text_readbacks(
+                previous.get('text_readbacks', ()), row.get('text_readbacks', ()))
+            comparisons[-1]['baseline_entries'] = previous.get('recorded_entries', 0)
 
     baseline_keys = ('candidate', 'runtime', 'compiled_identity', 'binary_identity',
                      'package_manifest_sha256', 'counts')
@@ -590,6 +660,13 @@ def grouped_readback_issues(comparison: dict) -> list[str]:
             issues.append(f"{pair['case']} needs two scored version 8 model runs")
         elif before['matched_text_readbacks'] != 0 or after['matched_text_readbacks'] <= 0:
             issues.append(f"{pair['case']} needs strip reads in the trial only")
+        else:
+            reads = pair.get('grouped_fields', ())
+            if not reads or len(reads) != after['matched_text_readbacks']:
+                issues.append(f"{pair['case']} lacks paired image generations for a strip read")
+            elif any(not r['same_input'] and (i == 0 or r['entry'] <= pair['baseline_entries'])
+                     for i, r in enumerate(reads)):
+                issues.append(f"{pair['case']} needs matching original images, owner and initial observation")
     return issues
 
 
@@ -643,7 +720,7 @@ def check_manual_replay(row, preview):
         row['issues'] = [*row['issues'], 'Manual stop lacks evidence that replay served an archived response']
 
 
-def compiled_case_result(path, receipt, root, corpus, case):
+def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=False):
     """Regrade one bound case or account for an unfinished compiled attempt.
 
     Args:
@@ -652,6 +729,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
         root: Private directory containing the retained evidence.
         corpus: Independently frozen corpus used to validate the seeded inputs.
         case: Original frozen case selected by the receipt.
+        track_readbacks: Include temporary fingerprints for a strict layout comparison.
 
     Returns:
         A case outcome and its model and runtime identities when scored.
@@ -806,6 +884,10 @@ def compiled_case_result(path, receipt, root, corpus, case):
         if version >= 8:
             result['receipt_version'] = version
             result['matched_text_readbacks'] = grade.get('matched_text_readbacks', 0)
+            if track_readbacks and not unused:
+                preview = terminal['result']['preview']
+                result['recorded_entries'] = len(preview['rehearsal']['fields'])
+                result['text_readbacks'] = text_readback_inputs(preview, record / 'screenshots')
         if not unused:
             result['strata'] = strata_observations(admission)
         result['entry_order'] = {key: grade[key] for key in (
@@ -817,7 +899,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
 
 
 def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root,
-                       expected_paths):
+                       expected_paths, *, track_readbacks=False):
     """Combine compiled receipts and bind their retained execution identities.
 
     Args:
@@ -829,6 +911,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         partition: Frozen partition reported by this run.
         root: Resolved private evidence root.
         expected_paths: Case ID expected for each receipt collected by directory.
+        track_readbacks: Include temporary field fingerprints in regraded cases.
 
     Returns:
         Panel report with build and controller identity for any received case,
@@ -888,7 +971,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
                 raise ValueError('Compiled panel receipts use a different or invalid package manifest')
             package = observed_package
             rows[identity]['package_manifest_sha256'] = package
-        outcome, model, effective_runtime = compiled_case_result(path, receipt, root, corpus, case)
+        outcome, model, effective_runtime = compiled_case_result(
+            path, receipt, root, corpus, case, track_readbacks=track_readbacks)
         stages = stage_observations(receipt['steps'])
         if stages:
             outcome['stages'] = stages
@@ -1013,7 +1097,8 @@ def direct_muse_runtime(receipt, admission, grade, row):
     return runtime_identity(admission)
 
 
-def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=()):
+def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=(),
+              track_readbacks=False):
     """Account for every planned case and independently regrade its receipts.
 
     Args:
@@ -1024,6 +1109,7 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
         compiled: Whether the receipts came from the compiled Windows app.
         receipt_directories: Compiled segment directories to collect in addition
             to the explicit paths.
+        track_readbacks: Collect in-memory field fingerprints for a compiled comparison.
 
     Returns:
         Counts for the entire frozen partition, individual outcomes, and
@@ -1063,7 +1149,7 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
                 rows[case_id].update(outcome='collection_without_receipt', case_directory=folder,
                                      collection_complete=False)
         return summarize_compiled(corpus, corpus_digest, selected, rows, [*receipt_paths, *collected],
-                                  partition, root, collected)
+                                  partition, root, collected, track_readbacks=track_readbacks)
     if receipt_directories:
         raise ValueError('Panel receipt directories require compiled grading')
     candidate = None
@@ -1225,7 +1311,7 @@ def main():
             raise ValueError('Keep panel results private under target')
         intake = verify_archive_intake(args.corpus, args.archive_root, root) if args.archive_root else None
         summary = summarize(args.corpus, args.receipt, args.partition, root, compiled=args.compiled,
-                            receipt_directories=args.receipt_directory)
+                            receipt_directories=args.receipt_directory, track_readbacks=args.compare_grouped_readback)
         if intake is not None:
             if intake['corpus_sha256'] != summary['corpus_sha256']:
                 raise ValueError('Frozen corpus changed after archive intake')
@@ -1236,11 +1322,15 @@ def main():
                     summary['form_outcome_gate'] = form_outcome_gate(summary, summary['release_intake'])
         if args.baseline_receipt or args.baseline_receipt_directory:
             baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root,
-                                 compiled=args.compiled, receipt_directories=args.baseline_receipt_directory)
+                                 compiled=args.compiled, receipt_directories=args.baseline_receipt_directory,
+                                 track_readbacks=args.compare_grouped_readback)
             summary['comparison'] = compare_panels(baseline, summary)
         if args.compare_grouped_readback:
             issues = grouped_readback_issues(summary['comparison'])
             summary['comparison']['grouped_readback'] = dict(eligible=not issues, issues=issues)
+            for row in summary['cases']:
+                row.pop('text_readbacks', None)
+                row.pop('recorded_entries', None)
         publish_panel_summary(output, summary)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f'Panel qualification failed: {error}\n')

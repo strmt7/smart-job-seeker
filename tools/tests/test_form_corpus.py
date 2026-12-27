@@ -106,7 +106,9 @@ class PanelOutputTests(unittest.TestCase):
 
     def grouped_arm(self, enabled):
         case = dict(case='address', family='form', expected='final_review', outcome='not_qualified',
-                    receipt_version=8, matched_text_readbacks=int(enabled), model_unused=False)
+                    receipt_version=8, matched_text_readbacks=int(enabled), model_unused=False,
+                    recorded_entries=1, text_readbacks=[
+                        dict(entry=1, source_sha256='f' * 64, grouped=enabled, visually_matched=False)])
         missing = dict(case='other', family='form', expected='final_review', outcome='missing_receipt')
         report = panel.panel_result({'corpus_id': 'example'}, 'a' * 64, 'development',
                                     {'address': case, 'other': missing}, dict(model=corpus.MUSE_MODEL),
@@ -128,11 +130,14 @@ class PanelOutputTests(unittest.TestCase):
                                     partition='development', reports=[trial, self.grouped_arm(False)])
                 if rejected:
                     self.assertEqual(error.exception.code, 1)
-                comparison = json.loads(self.output.read_bytes())['comparison']
+                report = json.loads(self.output.read_bytes())
+                comparison = report['comparison']
                 self.output.unlink()
                 self.assertEqual(comparison['counts']['neither_verified'], 1)
                 self.assertEqual(comparison['counts']['neither_scored'], 1)
                 if strict:
+                    self.assertNotIn('source_sha256', str(report))
+                    self.assertNotIn('text_readbacks', report['cases'][0])
                     self.assertEqual(comparison['grouped_readback']['eligible'], bool(reads))
                     self.assertEqual(bool(comparison['grouped_readback']['issues']), not reads)
                 else:
@@ -146,6 +151,9 @@ class PanelOutputTests(unittest.TestCase):
                 (trial['runtime'], dict(grouped_readback_enabled=False)),
                 (baseline['cases'][0], dict(receipt_version=7)),
                 (baseline['cases'][0], dict(matched_text_readbacks=1)),
+                (baseline['cases'][0], dict(text_readbacks=[])),
+                (trial['cases'][0], dict(text_readbacks=[])),
+                (trial['cases'][0], dict(matched_text_readbacks=2)),
                 (baseline['cases'][0], dict(model_unused=True)),
                 (trial['cases'][0], dict(outcome='missing_receipt')),
                 (baseline['cases'][1], dict(outcome='harness_failure')),
@@ -163,6 +171,91 @@ class PanelOutputTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as error:
             self.run_grader('--compare-grouped-readback', '--receipt', 'trial', partition='development')
         self.assertEqual(error.exception.code, 2)
+
+    def test_strips_can_unlock_new_fields_but_cannot_replace_an_existing_field(self):
+        baseline, trial = self.grouped_arm(False), self.grouped_arm(True)
+        row = trial['cases'][0]
+        row.update(recorded_entries=2, matched_text_readbacks=2)
+        row['text_readbacks'].append(dict(row['text_readbacks'][0], entry=2, source_sha256='b' * 64))
+        compared = panel.compare_panels(baseline, trial)
+        self.assertEqual(panel.grouped_readback_issues(compared), [])
+        extra = compared['cases'][0]['grouped_fields'][1]
+        self.assertFalse(extra['same_input'])
+        self.assertIsNone(extra['baseline_visually_matched'])
+        baseline['cases'][0]['recorded_entries'] = 2
+        self.assertTrue(panel.grouped_readback_issues(panel.compare_panels(baseline, trial)))
+        # A first unmatched read is inconclusive even when it follows the baseline stop.
+        row.update(matched_text_readbacks=1, text_readbacks=row['text_readbacks'][1:])
+        baseline['cases'][0]['recorded_entries'] = 1
+        self.assertTrue(panel.grouped_readback_issues(panel.compare_panels(baseline, trial)))
+
+    def text_preview(self, grouped):
+        frames = []
+
+        def image(n):
+            data = f'fictional pixels {n}'.encode()
+            name, digest = f'{n:04}.png', hashlib.sha256(data).hexdigest()
+            (self.root / name).write_bytes(data)
+            frames.append(dict(png_sha256=digest,
+                               image_base64_sha256=hashlib.sha256(base64.b64encode(data)).hexdigest()))
+            return dict(image=name, sha256=digest)
+
+        overview, detail = image(1), image(2)
+        check = dict(scope='same_native_field_detail', attempts=2, value_mode='literal_readback',
+                     overlap_conflict=False, native_associated_detail_required=True)
+        field = dict(overview, kind='text', native_verified=True, view=1, control={'selector': '#example'},
+                     summary_key={'sections': ['Current'], 'label': 'City'}, label='Current — City',
+                     detail_image=detail['image'], detail_sha256=detail['sha256'],
+                     intended_value='Fictional town', native_value='Fictional town', status='visual_unobserved',
+                     transcription=dict(initial_review={'observations': [{'visible_value': 'Fictional town'}]},
+                                        coverage_recheck=check))
+        if grouped:
+            frames.pop()
+            check['image_layout'] = corpus.GROUPED_LAYOUT
+            field.update(focused_image=image(3), status='visually_matched')
+        return dict(model_admission=dict(frames=frames), rehearsal=dict(fields=[{'kind': 'select'}, field]))
+
+    def test_text_read_pair_binds_original_images_owner_and_blind_observation_without_raw_values(self):
+        baseline, trial = self.text_preview(False), self.text_preview(True)
+        before = panel.text_readback_inputs(baseline, self.root)
+        after = panel.text_readback_inputs(trial, self.root)
+        self.assertEqual(panel.paired_text_readbacks(before, after), [
+            dict(entry=2, same_input=True, baseline_visually_matched=False, trial_visually_matched=True)])
+        for private in ('Fictional town', 'Current', '#example', '0001.png'):
+            self.assertNotIn(private, str([before, after]))
+        field = baseline['rehearsal']['fields'][1]
+        for key in ('control', 'view', 'label', 'summary_key', 'intended_value', 'native_value', 'sha256',
+                    'detail_sha256', 'native_verified'):
+            with self.subTest(key=key), patch.dict(field, {key: 'different'}):
+                reads = panel.text_readback_inputs(baseline, self.root)
+                self.assertFalse(panel.paired_text_readbacks(reads, after)[0]['same_input'])
+        for initial in (None, {'observations': []}):
+            with patch.dict(field['transcription'], initial_review=initial):
+                reads = panel.text_readback_inputs(baseline, self.root)
+                self.assertFalse(panel.paired_text_readbacks(reads, after)[0]['same_input'])
+        baseline['rehearsal']['fields'].pop(0)
+        reads = panel.text_readback_inputs(baseline, self.root)
+        self.assertFalse(panel.paired_text_readbacks(reads, after)[0]['same_input'])
+
+    def test_failed_original_read_still_needs_two_distinct_ordered_model_generations(self):
+        preview = self.text_preview(False)
+        fields, frames = preview['rehearsal']['fields'], preview['model_admission']['frames']
+        fields.append(copy.deepcopy(fields[1]))
+        self.assertEqual(len(panel.text_readback_inputs(preview, self.root)), 1)
+        frames.extend(copy.deepcopy(frames))
+        self.assertEqual(len(panel.text_readback_inputs(preview, self.root)), 2)
+        check = fields[1]['transcription']['coverage_recheck']
+        for change in (dict(scope='same_immutable_image'), dict(value_mode=None), dict(attempts=2.0),
+                       dict(native_associated_detail_required=False), dict(overlap_conflict=True)):
+            with self.subTest(change=change), patch.dict(check, change):
+                self.assertEqual(len(panel.text_readback_inputs(preview, self.root)), 1)
+        del frames[2:]
+        for changed in (frames[:1], frames[::-1], [frames[0], {}, frames[1]],
+                        [frames[0], dict(frames[1], image_base64_sha256='f' * 64)]):
+            with patch.dict(preview['model_admission'], frames=changed):
+                self.assertEqual(panel.text_readback_inputs(preview, self.root), [])
+        (self.root / '0002.png').write_bytes(b'different')
+        self.assertEqual(panel.text_readback_inputs(preview, self.root), [])
 
     def test_interrupted_write_leaves_the_destination_available_for_retry(self):
         def partial_write(_report, stream, **_kwargs):

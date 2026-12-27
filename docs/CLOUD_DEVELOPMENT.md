@@ -231,9 +231,23 @@ if (-not $pair.candidate.receipt) { throw 'The selected case was not compared' }
 `--compare-grouped-readback` requires two scored version 8 runs for every
 started case. Only the requested and effective grouped readback settings
 may differ between the recorded identities. Each baseline must have zero
-strip reads and each trial at least one. Failed reads count. Check which
-field used the strips before attributing a change to the region read.
-Other address cases remain unscored when only this pair is supplied.
+strip reads and each trial at least one. Failed reads count. Other address
+cases remain unscored when only this pair is supplied.
+
+Inspect `comparison.cases[].grouped_fields`. The one-based entry number
+includes non-text controls. The first strip read must match an original
+read at the same entry. The same rule applies to every later strip read
+within the baseline's recorded entries. The grader compares the view,
+control, label, section path, intended and native values, original overview
+and detail images, and initial observation. It checks consecutive model
+generations in each run, even for an unsuccessful original read.
+Fingerprints stay in memory.
+
+A trial may reach extra fields after the baseline stopped. Their
+`same_input` is false and `baseline_visually_matched` is null. Count
+them toward the trial journey only. A matching pair where both reads
+succeeded shows agreement. Only a change from false to true shows an
+observed recovery for that field.
 
 An inconclusive comparison exits nonzero and records the reasons under
 `comparison.grouped_readback.issues` when both reports could be regraded.
