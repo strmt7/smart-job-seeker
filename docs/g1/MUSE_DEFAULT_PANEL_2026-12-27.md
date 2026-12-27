@@ -148,6 +148,41 @@ no loopback exemption and completed cleanup. The private receipt SHA-256 is
 `523d7641e39c95fc928c36e992ec0c58a3270e064f6609bbbed54e20874b6623`.
 These checks use fictional records and do not change the scores below.
 
+## Custom choice follow-up
+
+The [WAI select-only example](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/)
+uses a focusable generic element. The [APG discussion of focus and selection](https://github.com/w3c/aria-practices/issues/2703)
+illustrates why merely moving focus cannot prove an answer. In an isolated
+replay, the driver now checks the trigger before reading, opening and
+selecting. A noneditable div or span must have a name, a unique relationship
+to a mounted list and readable options. Actual selection needs the selected
+option and the matching closed display. Other triggers still need review.
+
+The first native run passed both positive journeys. Two owners for one
+list correctly prevented entry but the warning lost the name. The driver
+now collects the candidate's label references before checking the rendered
+list. The repeat passed all three isolated tests, including the original
+button and a focusable div through verified final review. The third test
+refused duplicate choices, replaced option values on both triggers, shared
+list ownership and a nested submit button. The browser library also passed
+179 standard tests with 90 opt-in tests skipped in that invocation.
+
+At `883ec83a`, the compiled application verified the known email and left
+the preferred shift unanswered. The saved workspace correctly identified
+the required question. This time the independent grader verified the
+manual stop. Five shared xhigh generations ran. The minimum recorded
+available RAM was 13,453,869,056 bytes. The session closed, all 2,009
+staged files were removed and no delivery occurred. This supplemental run
+covers one previously failed case on the same frozen inputs.
+
+| Follow-up evidence | SHA-256 |
+| --- | --- |
+| Initial browser run | `e5f96e22df3b70a50b1897693b5f9312c7bd6004a682bad4a9471819a64e3870` |
+| Repeated browser run | `ff944eb76e879a919020bb4c618d9ba577e602788f45dd253e9641260d57b0bd` |
+| Browser library | `a7be9196a74f9b0202c12194f7378412cc27c41a85c96f61edaed5d2e61807a4` |
+| Compiled shift receipt | `361d4b3130828887c54fa3b466b895463712aa3e5ab8657f602b466aa49e5936` |
+| Separate shift summary | `a852ec61f485e2c56d9ea58ac46ca718e45a2615b0eae721141a73d6e1c653b5` |
+
 ## Regraded journeys
 
 | Case | Outcome | Verified / known | Unknown entered / unknown | UI seconds |
