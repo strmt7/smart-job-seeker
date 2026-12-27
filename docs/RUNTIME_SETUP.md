@@ -109,8 +109,17 @@ unloads idle weights after 900 seconds and can reload on demand.
 
 When the registered port is free and no engine is active, the workspace
 can run its own isolated offline session. It uses a temporary authenticated
-loopback listener under its Windows Job and verifies shutdown. Other projects
-should use the named shared profile. The app never takes ownership of a
+loopback listener under its Windows Job and verifies shutdown. Before reading
+the model pack, a private client must create the machine-wide Windows
+object `Global\SmartJobseeker.Strata.PrivateSession`. The client holds the
+handle through shutdown. Competing Smart Jobseeker clients stop immediately,
+even with separate data directories. Windows releases the object when the
+last handle closes. Shared requests bypass this reservation.
+
+Independent programs can still launch their own engines. Use the named
+shared profile for concurrent projects. The app checks for competing
+engines and checks the registered listener again just before starting a
+private process. The app never takes ownership of a
 running external server. Inspect the receipt's `connection`, `stopped` and
 `listener_closed` fields separately. The client can finish while the shared
 listener stays open.

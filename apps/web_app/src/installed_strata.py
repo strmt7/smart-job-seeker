@@ -8,14 +8,17 @@ import contextlib
 from functools import partial
 import hashlib
 import http.client
+import io
 import json
 import math
 import os
 from pathlib import Path
 import secrets
+import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 from local_model_worker import reader, root, under
@@ -42,6 +45,9 @@ MUSE_PACK = (
     ('vocab.json', 4038325, 'be0aca617431b2c46733e65d0482d24f4f9bd0c3671f20bdce26371caad916d5'),
 )
 LOOPBACK = '127.0.0.1'
+# A private engine occupies the same GPU across Windows accounts and
+# workspaces, including qualifiers with separate temporary APPDATA roots.
+PRIVATE_SESSION = r'Global\SmartJobseeker.Strata.PrivateSession'
 MANIFEST = '8c643c72028927258e6e57493637c8ebdec4701c9ba5494ddba5ab8139fee047'
 ENGINE = 'b8ccf0ce0fa76358beba5b15cde29f7df6592af23dae57aa03fadc81836e7016'
 MTP = ('Qwen4-35B-A3B-Unbound-MTP.strata', 375226368,
@@ -170,6 +176,8 @@ def prepare(api, request, stack, images, psutil):
         raise ValueError('Strata Control interpreter changed')
     port = cfg.get('port')
     shared = preflight(api, psutil, request, port, images)
+    if shared is None:
+        stack.enter_context(private_session())
     if request['registration'] == MUSE:
         result = prepare_muse(api, stack, cfg, path.parent, control, images)
         return result, port, shared
@@ -231,10 +239,76 @@ def check_listener(owner, port):
         raise ValueError('The private Strata listener changed owner')
 
 
-def post(api, owner, port, key, route, payload=None):
+class SharedRequestGuard:
+    """Interrupt only this session's active client socket on host pressure."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active = None
+        self.failure = None
+
+    def stop(self, reason):
+        with self.lock:
+            self.failure = reason
+            if self.active is not None:
+                with contextlib.suppress(OSError):
+                    self.active.shutdown(socket.SHUT_RDWR)
+
+    def check(self, active=None):
+        """Track the socket while in use and reject later work even if RAM recovers."""
+        with self.lock:
+            self.active = active
+            if self.failure:
+                raise ValueError(self.failure)
+
+
+class SharedReader(io.RawIOBase):
+    """Wait in bounded slices before each raw read without timing out the buffered stream."""
+
+    def __init__(self, raw, sock, guard):
+        self.raw = raw
+        self.sock = sock
+        self.timeout = sock.gettimeout()
+        self.guard = guard
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        # Windows shutdown alone need not wake a synchronous socket read.
+        deadline = time.monotonic() + self.timeout
+        while True:
+            self.guard.check(self.sock)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('timed out')
+            # Bound recv itself. A separate readiness check can go stale,
+            # and SocketIO cannot resume once it has observed a timeout.
+            self.sock.settimeout(min(.2, remaining))
+            try:
+                return self.sock.recv_into(buffer)
+            except TimeoutError:
+                continue
+
+    def close(self):
+        self.raw.close()
+        super().close()
+
+
+class SharedResponse(http.client.HTTPResponse):
+    def __init__(self, sock, *args, guard, **kwargs):
+        super().__init__(sock, *args, **kwargs)
+        # Keep the original file's socket reference for Connection: close bodies.
+        self.fp = io.BufferedReader(SharedReader(self.fp.detach(), sock, guard))
+
+
+def post(api, owner, port, key, route, payload=None, *, guard=None):
     """Use a fresh direct connection. Confirm the accepted socket before sending any data."""
+    if guard is not None:
+        guard.check()
     check_listener(owner, port)
     client = http.client.HTTPConnection(LOOPBACK, port, timeout=300)
+    response = None
     try:
         client.connect()
         peer = client.sock.getsockname()
@@ -242,6 +316,10 @@ def post(api, owner, port, key, route, payload=None):
                 row.status == 'ESTABLISHED' and row.laddr == (LOOPBACK, port) and row.raddr == peer
                 for row in owner.net_connections('tcp')):
             raise ValueError('The private Strata connection changed owner')
+        if guard is not None:
+            # HTTPConnection can detach its socket when the response owns the read.
+            guard.check(client.sock)
+            client.response_class = partial(SharedResponse, guard=guard)
         headers = {'Content-Type': 'application/json'}
         if key:
             headers['Authorization'] = 'Bearer ' + key
@@ -271,6 +349,10 @@ def post(api, owner, port, key, route, payload=None):
             raise ValueError('Malformed Strata response') from None
     finally:
         client.close()
+        if response is not None:
+            response.close()
+        if guard is not None:
+            guard.check()
 
 
 def muse_grid(png):
@@ -523,8 +605,41 @@ def check_capacity(api, send, model, images, budget):
     return status['loaded']
 
 
+@contextlib.contextmanager
+def private_session():
+    """Keep one private fallback alive across Smart Jobseeker clients.
+
+    Only the creator proceeds. The existence of the Windows object is the
+    reservation, so there is no mutex wait, ownership transfer or task queue.
+    The non-inherited handle closes after engine shutdown or on worker exit.
+    Shared clients use Control's native admission without taking this handle.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateMutexW
+    create.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    ctypes.set_last_error(0)
+    handle = create(None, False, PRIVATE_SESSION)
+    result = ctypes.get_last_error()
+    if not handle:
+        raise OSError(result, 'Cannot reserve the private Strata session')
+    try:
+        if result == 183:  # ERROR_ALREADY_EXISTS
+            raise ValueError('A private Strata session is busy. Wait or use the shared profile.')
+        yield
+    finally:
+        if not close(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 def check_private_start(psutil):
-    """Never start a competing private engine."""
+    """Refuse an engine already running outside the private session."""
     if any((p.info['name'] or '').lower() in ('strata.exe', 'strata-glimmer.exe', 'strata-q4-lite.exe')
            for p in psutil.process_iter(['name'])):
         raise ValueError('A Strata engine is active. Wait for it or use the shared profile.')
@@ -559,21 +674,24 @@ def run(api, request, first):
         render = muse_renderer(profile) if muse and images else None
         before = api.available()
 
-        def workflow(owner, bound_port, key):
-            send = partial(post, api, owner, bound_port, key)
+        def workflow(owner, bound_port, key, guard=None):
+            send = partial(post, api, owner, bound_port, key, guard=guard)
 
             def infer(prompt, name, marker):
                 if check_capacity(api, send, profile['model_name'], images, budget):
                     verify_engine_process(owner, profile)
                 result = turn(api, task, directory, send, prompt, name, marker, profile['model_name'], render)
                 verify_engine_process(owner, profile)
+                if guard is not None:
+                    guard.check()
                 return result
 
             return api.serve_workflow(task, first, directory, infer)
 
         if shared:
-            with api.supervise(None, before, budget) as minima:
-                stats = workflow(shared, port, None)
+            guard = SharedRequestGuard()
+            with api.supervise(None, before, budget, on_pressure=guard.stop) as minima:
+                stats = workflow(shared, port, None, guard)
                 check_listener(shared, port)
         else:
             api.check_headroom(before, budget)
@@ -596,6 +714,8 @@ def run(api, request, first):
             check_private_start(psutil)
             before = api.available()
             api.check_headroom(before, budget)
+            if shared_owner(psutil, port, request['installed']) is not None:
+                raise ValueError('Strata listener changed before startup. Check the active profile.')
             with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
                 with api.supervise(child, before, budget) as minima:

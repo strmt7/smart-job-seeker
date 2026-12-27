@@ -1,16 +1,22 @@
 """Native search comparisons must retain failed cases and every artifact identity."""
 import base64
+import contextlib
 import hashlib
 import io
 import json
 import os
 import re
 from pathlib import Path
+import socket
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import uuid
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_search_model as search
@@ -24,6 +30,12 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class InstalledControlTests(unittest.TestCase):
+    @staticmethod
+    def owner(peer=('127.0.0.1', 42)):
+        return SimpleNamespace(is_running=lambda: True, net_connections=lambda _: [
+            SimpleNamespace(status='LISTEN', laddr=(control.LOOPBACK, 9)),
+            SimpleNamespace(status='ESTABLISHED', laddr=(control.LOOPBACK, 9), raddr=peer)])
+
     def test_long_multilingual_prompt_reaches_first_and_resident_turns_intact(self):
         prompt = 'Ελληνικά • 工作 expérience\n' * 12000
         requests = [{'prompt': prompt, 'sequence': n} for n in (1, 2)]
@@ -66,9 +78,7 @@ class InstalledControlTests(unittest.TestCase):
         data = json.dumps(dict(tokens=[123456] * count, count=count,
                                max_model_len=control.MUSE_CONTEXT, token_strs=None)).encode()
         self.assertGreater(len(data), 2**20)
-        owner = SimpleNamespace(is_running=lambda: True, net_connections=lambda _: [
-            SimpleNamespace(status='LISTEN', laddr=(control.LOOPBACK, 9)),
-            SimpleNamespace(status='ESTABLISHED', laddr=(control.LOOPBACK, 9), raddr=('127.0.0.1', 42))])
+        owner = self.owner()
         with patch.object(control.http.client, 'HTTPConnection') as connect:
             client = connect.return_value
             client.sock.getsockname.return_value = ('127.0.0.1', 42)
@@ -93,6 +103,127 @@ class InstalledControlTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Incomplete'):
                 control.post(*args, '/v1/status')
             self.assertEqual(client.close.call_count, 4)
+
+    def test_shared_commit_pressure_interrupts_the_current_read_without_retry(self):
+        owner = self.owner()
+        waiting, interrupted = threading.Event(), threading.Event()
+        work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
+        replies = iter([dict(work=work), dict(model=control.MUSE, cache_max_tokens=control.MUSE_CONTEXT,
+                                             loaded=True),
+                        dict(tokens=[123], count=1, max_model_len=control.MUSE_CONTEXT)])
+
+        def available():
+            return (12 * strata.GIB, (7 if waiting.is_set() else 32) * strata.GIB, 64 * strata.GIB)
+
+        def read(limit):
+            reply = next(replies, None)
+            if reply is not None:
+                return json.dumps(reply).encode()
+            client.sock = None  # The response now owns the read.
+            waiting.set()
+            self.assertTrue(interrupted.wait(5))
+            return b'{}'
+
+        with (patch.dict(sys.modules, psutil=SimpleNamespace()),
+              patch.object(control, 'prepare', return_value=(dict(model_name=control.MUSE), 9, owner)),
+              patch.object(control, 'shared_owner', return_value=owner),
+              patch.object(control, 'verify_engine_process'),
+              patch.object(control.subprocess, 'Popen') as launch,
+              patch.object(strata, 'available', side_effect=available),
+              patch.object(strata, 'send') as send,
+              patch.object(control.http.client, 'HTTPConnection') as connect):
+            client = connect.return_value
+            active = client.sock
+            active.getsockname.return_value = ('127.0.0.1', 42)
+            active.shutdown.side_effect = lambda _: interrupted.set()
+            response = client.getresponse.return_value
+            response.status, response.length, response.read.side_effect = 200, None, read
+            with self.assertRaisesRegex(ValueError, 'under 8 GiB available system commit'):
+                control.run(strata, dict(task='fit', ram_budget_gib=22, installed='profile.json'),
+                            dict(prompt='fixture', sequence=1))
+            self.assertEqual([call.args[1] for call in client.request.call_args_list],
+                             ['/v1/telemetry', '/v1/status', '/tokenize', '/v1/chat/completions'])
+            active.shutdown.assert_called_once_with(control.socket.SHUT_RDWR)
+            self.assertEqual(client.close.call_count, 4)
+            send.assert_not_called()
+            launch.assert_not_called()
+
+    def test_shared_socket_reads_stop_on_pressure_and_keep_the_normal_timeout(self):
+        headers = b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n'
+        for stage in ('headers', 'body', 'stale', 'delayed', 'timeout'):
+            local, remote = socket.socketpair()
+            with self.subTest(stage=stage), local, remote:
+                local.settimeout(.35 if stage == 'timeout' else 4)
+                remote.settimeout(1)
+                if stage in ('body', 'delayed'):
+                    remote.sendall(headers + b'{')
+                owner = self.owner(local.getsockname())
+                guard = control.SharedRequestGuard()
+                client = control.http.client.HTTPConnection(control.LOOPBACK, 9)
+                client.sock = local
+                observed = []
+
+                def wake():
+                    observed.append((client.sock is None, guard.active is local, time.monotonic()))
+                    if stage == 'delayed':
+                        remote.sendall(b'}')
+                    else:
+                        guard.stop('memory pressure')
+
+                timer = threading.Timer(1.5 if stage == 'timeout' else .5, wake)
+                args = (strata, owner, 9, None, '/synthetic')
+                readiness = (patch('select.select', return_value=([local], [], []))
+                             if stage == 'stale' else contextlib.nullcontext())
+                with (readiness, patch.object(control.http.client, 'HTTPConnection', return_value=client),
+                      patch.object(client, 'connect')):
+                    timer.start()
+                    try:
+                        if stage == 'delayed':
+                            self.assertEqual(control.post(*args, guard=guard), {})
+                        elif stage == 'timeout':
+                            with self.assertRaises(TimeoutError):
+                                control.post(*args, guard=guard)
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'memory pressure'):
+                                control.post(*args, guard=guard)
+                            detached, tracked, stopped = observed[0]
+                            self.assertEqual(detached, stage == 'body')
+                            self.assertTrue(tracked)
+                            self.assertLess(time.monotonic() - stopped, 2)
+                    finally:
+                        timer.cancel()
+                        timer.join(2)
+                self.assertFalse(timer.is_alive())
+                self.assertIsNone(guard.active)
+                self.assertEqual(local.fileno(), -1)
+
+    def test_shared_pressure_between_connections_never_sends_or_reuses_a_completed_call(self):
+        guard = control.SharedRequestGuard()
+        args = (strata, self.owner(), 9, None, '/v1/status')
+        with patch.object(control.http.client, 'HTTPConnection') as connect:
+            client = connect.return_value
+            client.sock.getsockname.return_value = ('127.0.0.1', 42)
+            response = client.getresponse.return_value
+            response.status, response.length, response.read.return_value = 200, 2, b'{}'
+            self.assertEqual(control.post(*args, guard=guard), {})
+            client.connect.side_effect = lambda: guard.stop('memory pressure')
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError, 'memory pressure'):
+                    control.post(*args, guard=guard)
+            self.assertEqual(connect.call_count, 2)
+            client.request.assert_called_once()
+            self.assertEqual(client.close.call_count, 2)
+            client.sock.shutdown.assert_not_called()
+
+    def test_shared_pressure_survives_a_concurrent_peer_disconnect(self):
+        guard = control.SharedRequestGuard()
+        with patch.object(control.socket, 'socket') as peer:
+            peer.shutdown.side_effect = OSError('already closed')
+            guard.check(peer)
+            guard.stop('memory pressure')
+            peer.shutdown.assert_called_once_with(control.socket.SHUT_RDWR)
+            with self.assertRaisesRegex(ValueError, 'memory pressure'):
+                guard.check()
 
     def test_counts_are_exact_and_fit_the_selected_context(self):
         for ids, count in [([1], True), ([1], 1.0), ([1] * (control.MUSE_CONTEXT + 1), control.MUSE_CONTEXT + 1)]:
@@ -245,6 +376,79 @@ class InstalledControlTests(unittest.TestCase):
         processes.append(SimpleNamespace(info=dict(name='STRATA-GLIMMER.EXE')))
         with self.assertRaisesRegex(ValueError, 'engine is active'):
             control.check_private_start(psutil)
+
+    def test_only_private_fallback_reserves_before_hashing_until_stack_exit(self):
+        config = json.dumps(dict(model_name=control.MUSE, backend='hip', cwd='control', port=9001)).encode()
+        request = dict(installed='profile.json', registration=control.MUSE,
+                       config_sha256=hashlib.sha256(config).hexdigest())
+        events = []
+
+        @contextlib.contextmanager
+        def reserve():
+            events.append('acquire')
+            try:
+                yield
+            finally:
+                events.append('release')
+
+        def load():
+            with contextlib.ExitStack() as stack:
+                control.prepare(strata, request, stack, True, None)
+                events.append('client')
+
+        with (patch.object(control, 'local_file', return_value=Path('profile.json')),
+              patch.object(control, 'reader', side_effect=lambda _: io.BytesIO(config)),
+              patch.object(control, 'root'), patch.object(control, 'under', return_value=sys.executable),
+              patch.object(control, 'preflight', side_effect=[object(), None, None, None]),
+              patch.object(control, 'private_session', side_effect=reserve) as session,
+              patch.object(control, 'prepare_muse', side_effect=lambda *_: events.append('hash')) as assets):
+            load()
+            self.assertEqual(events, ['hash', 'client'])
+            session.assert_not_called()
+            events.clear()
+            load()
+            self.assertEqual(events, ['acquire', 'hash', 'client', 'release'])
+            events.clear()
+            assets.side_effect = ValueError('bad profile')
+            with self.assertRaisesRegex(ValueError, 'bad profile'):
+                load()
+            self.assertEqual(events, ['acquire', 'release'])
+            assets.reset_mock()
+            session.side_effect = OSError('reservation failed')
+            with self.assertRaises(OSError):
+                load()
+            assets.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows named object lifetime')
+    def test_private_session_excludes_an_independent_worker_and_releases_after_failure(self):
+        code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import installed_strata as control
+control.PRIVATE_SESSION = sys.argv[2]
+try:
+    with control.private_session():
+        print('acquired')
+except ValueError as error:
+    if 'session is busy' not in str(error):
+        raise
+    print('busy')
+"""
+        def peer():
+            return subprocess.run(
+                [sys.executable, '-I', '-B', '-c', code, str(Path(control.__file__).parent),
+                 control.PRIVATE_SESSION],
+                capture_output=True, check=True, text=True, timeout=15,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            ).stdout.strip()
+
+        unique = control.PRIVATE_SESSION + '.' + uuid.uuid4().hex
+        with patch.object(control, 'PRIVATE_SESSION', unique):
+            with self.assertRaisesRegex(RuntimeError, 'simulated failure'):
+                with control.private_session():
+                    self.assertEqual(peer(), 'busy')
+                    raise RuntimeError('simulated failure')
+            self.assertEqual(peer(), 'acquired')
 
 
 class StrataProtocolTests(unittest.TestCase):

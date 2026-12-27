@@ -363,7 +363,7 @@ def generate_turn(child, ids, attachment, sampling, marker, recover):
 
 
 @contextlib.contextmanager
-def supervise(child, before, ram_gib):
+def supervise(child, before, ram_gib, *, on_pressure=None):
     """Sample host capacity while the outer Job bounds the whole process tree."""
     finished = threading.Event()
     stop_reason = None
@@ -387,6 +387,8 @@ def supervise(child, before, ram_gib):
         if stop_reason:
             if child is not None:
                 child.kill()
+            elif on_pressure is not None:
+                on_pressure(stop_reason)
 
     monitor = threading.Thread(target=watch)
     monitor.start()
