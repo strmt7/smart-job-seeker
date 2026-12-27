@@ -1,6 +1,13 @@
-// Executed on the resolved native control. Read and compare the reviewed
-// identity inside the same browser call that changes the selection.
-function singleChoice(label, action, reviewed) {
+/**
+ * Check the resolved control and its current choices in the same call that
+ * changes the selection. Only apply dispatches input and change events.
+ * @param {string|string[]|null} label Requested caption(s), or null for a catalog check.
+ * @param {"catalog"|"preview"|"apply"|"verify"} action Operation on the resolved control.
+ * @param {object|null} [reviewed] Single option identity required for a reviewed write.
+ * @returns {boolean|object|null} Preview identity or success. Catalog returns false
+ * for a pending empty menu and null when its state is no longer verifiable.
+ */
+function nativeChoice(label, action, reviewed) {
     const apply = action === 'apply';
     const restricted = '[aria-disabled="true" i], [aria-readonly="true" i]';
     const visible = node => {
@@ -17,9 +24,11 @@ function singleChoice(label, action, reviewed) {
         this.dispatchEvent(new Event('input', {bubbles: true}));
         this.dispatchEvent(new Event('change', {bubbles: true}));
     };
-    if (!apply && !visible(this)) return false;
+    const catalog = action === 'catalog';
+    if (catalog && !(this instanceof HTMLSelectElement)) return null;
+    if (!visible(this)) return catalog ? null : false;
     if (this instanceof HTMLInputElement && this.hasAttribute('list')) {
-        if (reviewed || action === 'preview') return false;
+        if (typeof label !== 'string' || reviewed || action === 'preview') return false;
         const input = this, root = input.getRootNode(), list = input.list, listId = input.getAttribute('list');
         const safe = () => input.isConnected && !input.matches(':disabled') && !input.readOnly
             && !input.closest(restricted) && ['text', 'search', 'email', 'tel', 'url'].includes(input.type)
@@ -46,31 +55,62 @@ function singleChoice(label, action, reviewed) {
             && Array.from(list.options).every((o, i) => o === options[i] && !excluded(o) && o.value === values[i]);
     }
 
-    const usable = () => this instanceof HTMLSelectElement && !this.multiple && !this.matches(':disabled')
-        && this.isConnected && !this.closest(restricted);
-    if (!usable()) return false;
-    const enabled = o => !o.closest(restricted) && !o.disabled
-        && !(o.parentElement && o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled);
-    const normalize = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
-    const options = Array.from(this.options);
-    const matches = options.filter(o => normalize(o.label) === normalize(label) && enabled(o));
-    if (matches.length !== 1) return false;
-    const chosen = matches[0];
-    if (options.filter(o => o.value === chosen.value).length !== 1) return false;
-    if (action === 'preview' || reviewed) {
-        if (!chosen.value || options.length > 1000 || chosen.label.length > 500 || chosen.value.length > 500)
-            return false;
-        if (action === 'preview') return {index: chosen.index, label: chosen.label, value: chosen.value};
-        if (chosen.index !== reviewed.index || chosen.label !== reviewed.label || chosen.value !== reviewed.value
-            || this.value !== '') return false;
+    const multiple = Array.isArray(label);
+    if (multiple && (!label.length || reviewed || action === 'preview')) return false;
+    const excluded = '[hidden],[inert],[aria-hidden="true" i],' + restricted;
+    const usable = () => this instanceof HTMLSelectElement && this.multiple === multiple
+        && !this.matches(':disabled') && this.isConnected && !this.closest(excluded);
+    if (!usable()) return catalog ? null : false;
+    // A closed native menu can give all its options empty rectangles.
+    // Check explicit suppression on the option and its group instead.
+    const enabled = option => {
+        if (option.matches(':disabled') || option.closest('optgroup[disabled],' + excluded)) return false;
+        for (let node = option; node && node !== this; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) === 0)
+                return false;
+        }
+        return true;
+    };
+    if (catalog) {
+        if (this.selectedIndex !== -1 && !(this.required && this.validity.valueMissing)) return null;
+        return Array.from(this.options).some(o => o.value !== '' && o.label.trim() && enabled(o));
     }
+    const normalize = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+    const requested = (multiple ? label : [label]).map(normalize);
+    const wanted = new Set(requested);
+    if (wanted.size !== requested.length || wanted.has('')) return false;
+    const options = Array.from(this.options);
     const values = options.map(o => o.value), labels = options.map(o => o.label);
+    const chosen = new Set(), codes = new Set(), duplicates = new Set();
+    for (let i = 0; i < options.length; ++i) {
+        // Count every code. Setting select.value may choose a hidden duplicate.
+        if (codes.has(values[i])) duplicates.add(values[i]);
+        codes.add(values[i]);
+        if (wanted.has(normalize(labels[i])) && enabled(options[i])) chosen.add(options[i]);
+    }
+    if (chosen.size !== wanted.size) return false;
+    for (const option of chosen) {
+        if (duplicates.has(option.value) || !wanted.delete(normalize(option.label))) return false;
+    }
+    const [first] = chosen;
+    if (action === 'preview' || reviewed) {
+        if (!first.value || options.length > 1000 || first.label.length > 500 || first.value.length > 500)
+            return false;
+        if (action === 'preview') return {index:first.index, label:first.label, value:first.value};
+        if (first.index !== reviewed.index || first.label !== reviewed.label
+            || first.value !== reviewed.value || this.value !== '') return false;
+    }
     if (apply) {
-        this.value = chosen.value;
+        if (multiple) {
+            for (const option of options) option.selected = chosen.has(option);
+        } else {
+            this.value = first.value;
+        }
         notify();
     }
-    return usable() && this.selectedOptions.length === 1 && this.selectedOptions[0] === chosen
+    return usable() && visible(this) && this.validity.valid && this.selectedOptions.length === chosen.size
         && this.options.length === options.length && Array.from(this.options).every(
-            (o, i) => o === options[i] && o.value === values[i] && o.label === labels[i])
-        && enabled(chosen) && this.validity.valid;
+            (o, i) => o === options[i] && o.value === values[i] && o.label === labels[i]
+                && o.selected === chosen.has(o) && (!o.selected || enabled(o)));
 }

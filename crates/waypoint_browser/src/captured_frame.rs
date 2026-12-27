@@ -2522,7 +2522,7 @@ impl CdpDriver {
         // before visual review, even if a change leaves those labels intact.
         let reviewed_option = if matches!(kind, RecordedFieldKind::Select) && combobox.is_none() {
             Some(
-                self.select_option(selector, value, crate::SingleChoice::Preview)?
+                self.select_option(selector, value, crate::ChoiceAction::Preview)?
                     .ok_or_else(review)?,
             )
         } else {
@@ -2708,7 +2708,7 @@ impl CdpDriver {
                             self.select_option(
                                 selector,
                                 value,
-                                crate::SingleChoice::Apply(Some(expected)),
+                                crate::ChoiceAction::Apply(Some(expected)),
                             )?;
                             self.verify_choice(&command)?;
                         } else {

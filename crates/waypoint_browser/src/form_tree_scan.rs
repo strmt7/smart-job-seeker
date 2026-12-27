@@ -539,6 +539,25 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn native_choices_exclude_unavailable_options_and_groups() {
+        let root = json!({"nodeName":"SELECT","nodeId":1,"attributes":["required",""],"children":[
+            {"nodeName":"OPTION","attributes":["value","","label","Choose","hidden",""]},
+            {"nodeName":"OPTION","attributes":["label","North","hidden",""]},
+            {"nodeName":"OPTION","attributes":["label","East","inert",""]},
+            {"nodeName":"OPTGROUP","attributes":["aria-hidden","TRUE"],"children":[
+                {"nodeName":"OPTION","attributes":["label","West"]}]},
+            {"nodeName":"OPTGROUP","attributes":["disabled",""],"children":[
+                {"nodeName":"OPTION","attributes":["label","Central"]}]},
+            {"nodeName":"OPTGROUP","attributes":["aria-hidden","false"],"children":[
+                {"nodeName":"OPTION","attributes":["label","South"]}]}
+        ]});
+        let scan = scan(&root, false);
+        assert_eq!(scan.controls.len(), 1);
+        assert_eq!(scan.controls[0].select_prompt.as_deref(), Some("Choose"));
+        assert_eq!(scan.controls[0].options, ["South"]);
+    }
+
+    #[test]
     fn static_inventory_retains_document_order_and_unresolved_observations() {
         let root = json!({"nodeName":"BODY","nodeId":1,"children":[
             {"nodeName":"LABEL","nodeId":2,"attributes":["for","email"],"children":[{"nodeName":"#text","nodeId":3,"nodeValue":"Email"}]},

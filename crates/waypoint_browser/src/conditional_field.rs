@@ -197,16 +197,13 @@ impl CdpDriver {
             .pointer("/object/objectId")
             .and_then(Value::as_str)
             .ok_or_else(|| DriverError("Choice state is unavailable".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
-            if (!(this instanceof HTMLSelectElement) || !this.isConnected || this.multiple ||
-                this.matches(':disabled') || !this.getClientRects().length ||
-                getComputedStyle(this).visibility !== 'visible' ||
-                this.closest('[inert],[aria-disabled="true" i],[aria-readonly="true" i],[aria-hidden="true" i]')) return null;
-            if (this.selectedIndex !== -1 && !(this.required && this.validity.valueMissing)) return null;
-            return Array.from(this.options).some(option =>
-                option.value !== '' && option.label.trim() && !option.matches(':disabled') &&
-                !option.closest('[hidden],[inert],[aria-disabled="true" i],[aria-readonly="true" i],[aria-hidden="true" i]'));
-        }"#,"returnByValue":true}));
+        let result = self.cdp.call(
+            "Runtime.callFunctionOn",
+            json!({
+                "objectId": object, "functionDeclaration": include_str!("single_choice.js"),
+                "arguments": [{"value":null}, {"value":"catalog"}], "returnByValue": true
+            }),
+        );
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));

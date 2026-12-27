@@ -419,6 +419,18 @@ fn recorded_text_waits_for_the_same_unchanged_control_to_become_valid() {
     assert_eq!(replay["external_delivery"], "not_performed_by_replay");
 }
 
+fn evaluate(driver: &mut CdpDriver, expression: &str) -> Value {
+    let result = driver
+        .cdp
+        .call(
+            "Runtime.evaluate",
+            json!({"expression":expression, "returnByValue":true}),
+        )
+        .unwrap();
+    assert!(result.get("exceptionDetails").is_none(), "{result}");
+    result["result"]["value"].clone()
+}
+
 #[test]
 #[ignore = "explicit isolated engine with changing fictional option codes"]
 fn reviewed_select_rejects_stale_codes_before_dispatch_and_after_readback() {
@@ -445,21 +457,10 @@ fn reviewed_select_rejects_stale_codes_before_dispatch_and_after_readback() {
         None,
     );
     let form = driver.open(url).unwrap();
-    let evaluate = |driver: &mut CdpDriver, expression: &str| {
-        let result = driver
-            .cdp
-            .call(
-                "Runtime.evaluate",
-                json!({"expression":expression, "returnByValue":true}),
-            )
-            .unwrap();
-        assert!(result.get("exceptionDetails").is_none(), "{result}");
-        result["result"]["value"].clone()
-    };
     let selector = "#region";
     let label = "Κρήτη";
     let reviewed = driver
-        .select_option(selector, label, SingleChoice::Preview)
+        .select_option(selector, label, ChoiceAction::Preview)
         .unwrap()
         .unwrap();
     assert_eq!((reviewed.index, reviewed.value.as_str()), (2, "B"));
@@ -479,7 +480,7 @@ fn reviewed_select_rejects_stale_codes_before_dispatch_and_after_readback() {
         );
         assert!(
             driver
-                .select_option(selector, label, SingleChoice::Apply(Some(&reviewed)))
+                .select_option(selector, label, ChoiceAction::Apply(Some(&reviewed)))
                 .is_err(),
             "accepted stale choice after {mutation}"
         );
@@ -500,6 +501,153 @@ fn reviewed_select_rejects_stale_codes_before_dispatch_and_after_readback() {
     );
     evaluate(&mut driver, "menu.options[2].value = 'C'");
     assert!(driver.verify_recorded_field(&entered).is_err());
+    let replay = driver.rehearsal_replay_report().unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
+#[ignore = "isolated fictional page with hidden and changing native dropdown choices"]
+fn native_choices_require_an_available_option_at_every_stage() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/changing-choices";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <style>.unavailable { display:none }</style>
+        <form><label for="region">Περιφέρεια</label>
+        <select id="region" required><option disabled hidden selected value="">Επιλογή</option>
+        <optgroup label="Regions"><option value="A">Αττική</option>
+        <option value="B">Κρήτη</option></optgroup></select>
+        <label for="languages">Languages</label>
+        <select id="languages" multiple><option value="en">English</option>
+        <optgroup label="Local"><option value="el">Ελληνικά</option></optgroup></select></form>
+        <script>
+        const region = document.querySelector('#region'), languages = document.querySelector('#languages');
+        const original = [region.innerHTML, languages.innerHTML];
+        let writes = 0;
+        for (const menu of [region, languages]) {
+            menu.addEventListener('input', () => writes++);
+            menu.addEventListener('change', () => writes++);
+        }
+        </script>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("changing-choices"),
+        url,
+        html,
+        None,
+        None,
+    );
+    let form = driver.open(url).unwrap();
+    let label = "Κρήτη";
+    let labels = vec!["English".to_owned(), "Ελληνικά".to_owned()];
+    let reviewed = driver
+        .select_option("#region", label, ChoiceAction::Preview)
+        .unwrap()
+        .unwrap();
+    let reset = "region.innerHTML = original[0]; languages.innerHTML = original[1]; writes = 0;";
+    for mutation in [
+        "option.hidden = true",
+        "option.setAttribute('aria-hidden', 'TRUE')",
+        "option.parentElement.inert = true",
+        "option.parentElement.hidden = true",
+        "option.parentElement.setAttribute('aria-hidden', 'true')",
+        "option.classList.add('unavailable')",
+        "option.parentElement.style.visibility = 'hidden'",
+        "option.style.opacity = '0'",
+    ] {
+        evaluate(&mut driver, &format!(
+            "{reset} for (const option of [region.options[2], languages.options[1]]) {{ {mutation}; }} true"
+        ));
+        assert!(
+            driver
+                .select_option("#region", label, ChoiceAction::Preview)
+                .is_err(),
+            "{mutation}"
+        );
+        assert!(
+            driver
+                .select_option("#region", label, ChoiceAction::Apply(Some(&reviewed)))
+                .is_err(),
+            "{mutation}"
+        );
+        assert!(
+            driver.select_options("#languages", &labels, true).is_err(),
+            "{mutation}"
+        );
+        assert_eq!(
+            evaluate(
+                &mut driver,
+                "[writes,region.value,languages.selectedOptions.length]"
+            ),
+            json!([0, "", 0]),
+            "{mutation}"
+        );
+    }
+    evaluate(&mut driver, reset);
+    // A hidden alias with the same submission code must not shadow the visible choice.
+    evaluate(
+        &mut driver,
+        "region.options[1].hidden = true; region.options[1].value = 'B'; true",
+    );
+    assert!(driver
+        .select_option("#region", label, ChoiceAction::Apply(Some(&reviewed)))
+        .is_err());
+    assert!(driver
+        .select_options("#languages", &["English".into(), "english".into()], true)
+        .is_err());
+    assert_eq!(evaluate(&mut driver, "writes"), json!(0));
+    evaluate(&mut driver, reset);
+    // The label in the DOM can change before the new choices become usable.
+    let choices = driver.recorded_choice_state(&form, "#languages");
+    evaluate(
+        &mut driver,
+        "region.options[1].text = 'Changed'; region.querySelector('optgroup').className = 'unavailable'; true",
+    );
+    let after = driver.inspect_current().unwrap();
+    let pending = driver
+        .recorded_required_choice_progress(&form, &after, &choices)
+        .unwrap();
+    assert!(pending.awaiting_refresh && !pending.refreshed);
+    evaluate(
+        &mut driver,
+        "region.querySelector('optgroup').className = ''; true",
+    );
+    let ready = driver
+        .recorded_required_choice_progress(&form, &after, &choices)
+        .unwrap();
+    assert!(ready.refreshed && !ready.awaiting_refresh);
+    assert_eq!(evaluate(&mut driver, "writes"), json!(0));
+    evaluate(&mut driver, reset);
+    let entry = driver
+        .rehearse_recorded_field_progressive(&form, "#region", label, &[], |_| Ok(()))
+        .unwrap();
+    driver.verify_recorded_field(&entry).unwrap();
+    driver.select_options("#languages", &labels, true).unwrap();
+    driver.select_options("#languages", &labels, false).unwrap();
+    assert_eq!(
+        evaluate(
+            &mut driver,
+            "[writes,region.value,languages.selectedOptions.length]"
+        ),
+        json!([4, "B", 2])
+    );
+    evaluate(
+        &mut driver,
+        "region.options[2].hidden = true; languages.options[1].parentElement.inert = true;",
+    );
+    assert!(driver.verify_recorded_field(&entry).is_err());
+    assert!(driver.select_options("#languages", &labels, false).is_err());
+    // A site may retire a choice synchronously in its own change handler.
+    evaluate(
+        &mut driver,
+        &format!("{reset} region.onchange = () => {{region.options[2].hidden = true}}; true"),
+    );
+    assert!(driver
+        .select_option("#region", label, ChoiceAction::Apply(Some(&reviewed)))
+        .is_err());
+    assert_eq!(evaluate(&mut driver, "writes"), json!(2));
     let replay = driver.rehearsal_replay_report().unwrap();
     assert_eq!(replay["blocked"], 0);
     assert_eq!(replay["cached_non_read_replies"], 0);

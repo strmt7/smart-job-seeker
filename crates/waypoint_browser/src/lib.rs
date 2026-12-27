@@ -57,7 +57,7 @@ enum TextReadback {
     Invalid { reason: &'static str, custom: bool },
 }
 
-enum SingleChoice<'a> {
+enum ChoiceAction<'a> {
     Preview,
     Apply(Option<&'a SelectSnapshot>),
     Verify,
@@ -5466,12 +5466,45 @@ impl CdpDriver {
         &mut self,
         selector: &str,
         label: &str,
-        action: SingleChoice<'_>,
+        action: ChoiceAction<'_>,
+    ) -> Result<Option<SelectSnapshot>, DriverError> {
+        self.native_choice(selector, json!(label), action)
+    }
+
+    fn select_options(
+        &mut self,
+        selector: &str,
+        labels: &[String],
+        apply: bool,
+    ) -> Result<(), DriverError> {
+        if labels.is_empty() || labels.len() > 100 {
+            return Err(DriverError("Choose between one and 100 options".into()));
+        }
+        let action = if apply {
+            ChoiceAction::Apply(None)
+        } else {
+            ChoiceAction::Verify
+        };
+        self.native_choice(selector, json!(labels), action)
+            .map(drop)
+    }
+
+    /// Resolve `selector` once and check `label` (one caption or an array)
+    /// against current options in the same browser call as `action`.
+    /// Only a single-select preview returns a snapshot. Applying dispatches
+    /// input and change events, so failed readback requires reinspection.
+    /// # Errors
+    /// Rejects missing controls, unavailable choices and failed readback.
+    fn native_choice(
+        &mut self,
+        selector: &str,
+        label: Value,
+        action: ChoiceAction<'_>,
     ) -> Result<Option<SelectSnapshot>, DriverError> {
         let node = self
             .node_id(selector)?
             .ok_or_else(|| DriverError("Select field not found".into()))?;
-        if matches!(action, SingleChoice::Apply(_)) && !self.control_visibility_and_path(node)?.0 {
+        if matches!(action, ChoiceAction::Apply(_)) && !self.control_visibility_and_path(node)?.0 {
             return Err(DriverError(
                 "Field is no longer visibly rendered; review it manually".into(),
             ));
@@ -5486,9 +5519,9 @@ impl CdpDriver {
             .and_then(Value::as_str)
             .ok_or_else(|| DriverError("Cannot inspect select field".into()))?;
         let (mode, reviewed) = match action {
-            SingleChoice::Preview => ("preview", None),
-            SingleChoice::Apply(expected) => ("apply", expected),
-            SingleChoice::Verify => ("verify", None),
+            ChoiceAction::Preview => ("preview", None),
+            ChoiceAction::Apply(expected) => ("apply", expected),
+            ChoiceAction::Verify => ("verify", None),
         };
         let result = self.cdp.call(
             "Runtime.callFunctionOn",
@@ -5503,15 +5536,17 @@ impl CdpDriver {
         let result = result.map_err(derr)?;
         released.map_err(derr)?;
         let invalid = || {
-            DriverError(
-                "Select option is unavailable, ambiguous, changed or was not retained".into(),
-            )
+            DriverError(if label.is_array() {
+                "Multiple-choice options are unavailable, ambiguous, or were not retained".into()
+            } else {
+                "Select option is unavailable, ambiguous, changed or was not retained".into()
+            })
         };
         if result.get("exceptionDetails").is_some() {
             return Err(invalid());
         }
         let observed = result.pointer("/result/value").ok_or_else(invalid)?;
-        if matches!(action, SingleChoice::Preview) {
+        if matches!(action, ChoiceAction::Preview) {
             let snapshot: SelectSnapshot =
                 serde_json::from_value(observed.clone()).map_err(|_| invalid())?;
             if snapshot.index >= 1000
@@ -5529,65 +5564,6 @@ impl CdpDriver {
             return Err(invalid());
         }
         Ok(None)
-    }
-
-    fn select_options(
-        &mut self,
-        selector: &str,
-        labels: &[String],
-        apply: bool,
-    ) -> Result<(), DriverError> {
-        if labels.is_empty() || labels.len() > 100 {
-            return Err(DriverError("Choose between one and 100 options".into()));
-        }
-        let node = self
-            .node_id(selector)?
-            .ok_or_else(|| DriverError("Select field not found".into()))?;
-        if apply && !self.control_visibility_and_path(node)?.0 {
-            return Err(DriverError(
-                "Field is no longer visibly rendered; review it manually".into(),
-            ));
-        }
-        let resolved = self
-            .cdp
-            .call("DOM.resolveNode", json!({"nodeId":node}))
-            .map_err(derr)?;
-        let object = resolved
-            .pointer("/object/objectId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| DriverError("Cannot inspect select field".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(labels, apply) {
-            const visible = node => { if (!node.getClientRects().length) return false; for (let item = node, depth = 0; item; item = item.parentElement) { if (++depth > 64) return false; const style = getComputedStyle(item); if (style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0) return false; } return true; }; if (!apply && !visible(this)) return false;
-            if (!(this instanceof HTMLSelectElement) || !this.multiple || this.matches(':disabled') || (!this.isConnected || this.closest('[aria-disabled="true" i], [aria-readonly="true" i]'))) return false;
-            const norm = s => s.trim().replace(/\s+/g, ' ').toLowerCase();
-            const options = Array.from(this.options);
-            const values = options.map(o => o.value), optionLabels = options.map(o => o.label);
-            const chosen = [];
-            for (const label of labels) {
-                const matches = options.filter(o => norm(o.label) === norm(label) && !o.closest('[aria-disabled="true" i], [aria-readonly="true" i]') && !o.disabled && !(o.parentElement && o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled));
-                if (matches.length !== 1 || chosen.includes(matches[0]) || options.filter(o => o.value === matches[0].value).length !== 1) return false;
-                chosen.push(matches[0]);
-            }
-            if (apply) {
-                for (const option of options) option.selected = chosen.includes(option);
-                this.dispatchEvent(new Event('input', {bubbles:true}));
-                this.dispatchEvent(new Event('change', {bubbles:true}));
-            }
-            return (this.isConnected && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]')) && !this.matches(':disabled') && this.validity.valid && Array.from(this.options).length === options.length && Array.from(this.options).every((o, i) => o === options[i] && o.value === values[i] && o.label === optionLabels[i] && o.selected === chosen.includes(o)) && chosen.every(o => !o.closest('[aria-disabled="true" i], [aria-readonly="true" i]') && !o.disabled && !(o.parentElement && o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled));
-        }"#,"arguments":[{"value":labels},{"value":apply}],"returnByValue":true}));
-        let released = self
-            .cdp
-            .call("Runtime.releaseObject", json!({"objectId":object}));
-        let result = result.map_err(derr)?;
-        released.map_err(derr)?;
-        if result.get("exceptionDetails").is_some()
-            || result.pointer("/result/value").and_then(Value::as_bool) != Some(true)
-        {
-            return Err(DriverError(
-                "Multiple-choice options are unavailable, ambiguous, or were not retained".into(),
-            ));
-        }
-        Ok(())
     }
 
     fn select_radio(
@@ -6734,7 +6710,7 @@ impl BrowserDriver for CdpDriver {
                 self.select_options(selector, labels, false)
             }
             BrowserCommand::SelectOption { selector, label } => self
-                .select_option(selector, label, SingleChoice::Verify)
+                .select_option(selector, label, ChoiceAction::Verify)
                 .map(|_| ()),
             BrowserCommand::SelectRadio { selector, label } => {
                 self.select_radio(selector, label, false)
@@ -6779,7 +6755,7 @@ impl BrowserDriver for CdpDriver {
             }
             BrowserCommand::Fill { selector, value } => self.fill(selector, value),
             BrowserCommand::SelectOption { selector, label } => {
-                self.select_option(selector, label, SingleChoice::Apply(None))?;
+                self.select_option(selector, label, ChoiceAction::Apply(None))?;
                 self.verify_choice(command)
             }
             BrowserCommand::SelectOptions { selector, labels } => {
@@ -7326,12 +7302,15 @@ fn options_of(node: &Value, empty_choice: Option<&Value>) -> Vec<String> {
                 .to_ascii_lowercase();
             let attrs = attributes(child);
             if attrs.contains_key("disabled")
-                || attrs
-                    .get("aria-disabled")
-                    .is_some_and(|value| value.eq_ignore_ascii_case("true"))
-                || attrs
-                    .get("aria-readonly")
-                    .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+                || attrs.contains_key("hidden")
+                || attrs.contains_key("inert")
+                || ["aria-hidden", "aria-disabled", "aria-readonly"]
+                    .iter()
+                    .any(|key| {
+                        attrs
+                            .get(*key)
+                            .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+                    })
             {
                 continue;
             }

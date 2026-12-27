@@ -1955,7 +1955,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Keep the 20 matched pairs and the default address failure in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Test disappearing and disabled choices, refresh and manual outcomes. Restore or independently replace the blind intake, compare against all development corpora with --preflight-held-out, then qualify a separate offline Muse evaluation mode. The developer-only runner remains restricted.",
+      "next_action": "Prepare a separately verified offline Muse evaluation mode for the independent intake. Carry its purpose through launch, resume and independent grading. Reject mismatched profiles, developer overrides, mixed partitions and changed inputs. Retain the development-only runner. Use --preflight-held-out with all recorded development panels. Keep the 20 matched pairs and two rebuilt checks separate. No default promotion.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -2087,7 +2087,7 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Reproduce changing option inventories, hidden choices, detached frames and repeated sections. Check current native ownership and visible context after each dependency change. Separate missing capture resources from model errors.",
+      "next_action": "Follow docs/g1/NATIVE_CHOICE_AVAILABILITY_2026-12-27.md. Keep native choice checks and scripted controls separate. Recheck current group, frame and label identity under remount, delayed changes and stale scripted choices. Distinguish missing capture resources from model errors.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Observed absent-Origin GET Stylesheet binding and strict capture/replay proof; malformed/conflicting/cross-type cases refused.",
@@ -3152,7 +3152,8 @@
       "docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md",
       "docs/g1/MUSE_ADDRESS_ORDER_2026-12-27.md",
       "docs/g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md",
-      "docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md"
+      "docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md",
+      "docs/g1/NATIVE_CHOICE_AVAILABILITY_2026-12-27.md"
     ],
     "whole_workflow_qualification": false,
     "development_replay": {
@@ -3525,7 +3526,7 @@
       "scope": "Same compiled sources and product binary. Only address-reset improved. Only one case used grouped readback. Development only, no promotion or delivery."
     },
     "next": [
-      "Keep the 20 matched pairs and the default address failure in docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md. Test disappearing and disabled choices, refresh and manual outcomes. Restore or independently replace the blind intake, compare against all development corpora with --preflight-held-out, then qualify a separate offline Muse evaluation mode. The developer-only runner remains restricted.",
+      "Prepare a separately verified offline Muse evaluation mode for the independent intake. Carry its purpose through launch, resume and independent grading. Reject mismatched profiles, developer overrides, mixed partitions and changed inputs. Retain the development-only runner. Use --preflight-held-out with all recorded development panels. Keep the 20 matched pairs and two rebuilt checks separate. No default promotion.",
       "Keep the combined settings experimental. Confirm on independent inputs, including changed dependencies and regional variants. Retain the default evaluation unchanged."
     ]
   },
