@@ -73,6 +73,61 @@ successful journey, reported the transition. The two failures above did
 not hit that boundary. These observations do not support attributing
 either failure to insufficient reasoning or an exhausted context.
 
+### A custom choice, a login and a closed vacancy
+
+The custom shift control is a named, focusable `div` with an explicit
+combobox role. It owns a single listbox. The app verified the known
+email and did not choose a shift. It returned `page_needs_review`
+with a custom-control warning. The independent contract expected
+`required_fields_unverified` for the unanswered question. This is a
+failed journey even though the app correctly abstained.
+
+The [recorded driver](../../crates/waypoint_browser/src/recorded_combobox.rs)
+recognizes an explicitly typed button. Test a separate noneditable
+[select-only combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/).
+Require a unique list owner, stable identity, explicit name and readable
+options. Preserve manual review for editable and ambiguous controls.
+A focused [listbox option](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/)
+alone does not demonstrate selection. Check the selected option and
+closed display together. Keep the existing guard on submission controls.
+
+The account page verified the first name and stopped before the two
+login fields. The closed vacancy had no editable fields. The app stopped
+without inference and recorded the model as unused. The saved viewer
+nevertheless suggested checking the model settings. Distinguish an unused
+session from a model failure when displaying an empty form.
+
+### Documents, employment and address changes
+
+The German contact in an embedded frame passed. Both employers and
+their corresponding start months matched across the repeated history
+groups. The packet combined an email and a CV. The paired upload form
+had the same prompt for two PDFs. Both the cover letter and CV were
+verified under their respective headings. The missing-license case
+stopped at the correct question. Its reopened review also showed an
+earlier warning about the résumé despite a subsequent match for that
+control. Keep the saved evidence and reconcile the displayed notes
+with the actual field checks.
+
+The region form passed after the country change and a fresh inspection.
+In the reverse dependency case, the city initially matched. Changing the
+country invalidated that entry. The app flagged the city, could not
+verify the country and stopped. The independent grader counted both
+entries as unverified. No final review was reached. Keep this failure
+and compare both layouts when testing recovery. In particular, prove
+the identity of the replacement controls and recheck all retained
+values before proceeding.
+
+### Scope and host use
+
+Of 30 answerable fields, 26 were verified. No unknown answer was
+entered in nine opportunities. Across 174 verified generations, the
+minimum recorded available physical RAM was 8,268,857,344 bytes. The
+required reserve was 6,830,538,752 bytes. The shared server sometimes
+had one running request and another queued. UI times include waits and
+are unsuitable for comparing model speed. Only one case did not use
+the model. The closed vacancy had no fields to verify.
+
 ## Regraded journeys
 
 | Case | Outcome | Verified / known | Unknown entered / unknown | UI seconds |
@@ -87,11 +142,21 @@ either failure to insufficient reasoning or an exhausted context.
 | residence-radio | Verified review | 1/1 | 0/0 | 177.115 |
 | inactive-contact | Verified review | 1/1 | 0/0 | 207.688 |
 | deferred-validity | Verified review | 1/1 | 0/0 | 404.658 |
+| unconfirmed-custom-shift | Failed | 1/1 | 0/1 | 281.796 |
+| account-handoff | Correct stop | 1/1 | 0/2 | 362.781 |
+| closed-vacancy | Correct stop | 0/0 | 0/0 | 25.208 |
+| framed-contact | Verified review | 1/1 | 0/0 | 192.470 |
+| missing-license-pdf | Correct stop | 1/1 | 0/1 | 241.565 |
+| ordered-employment | Verified review | 4/4 | 0/0 | 553.540 |
+| packet | Verified review | 2/2 | 0/1 | 258.230 |
+| region-refresh | Verified review | 3/3 | 0/0 | 430.020 |
+| role-documents | Verified review | 2/2 | 0/0 | 714.768 |
+| address-reset | Failed | 0/3 | 0/0 | 362.042 |
 
-The independent grader scored 10 of 20 cases.
-It verified 5 final reviews and 3 manual stops and recorded
-2 failed journeys. There were 0 false ready states and
-0 critical entries or uncertainties. All runs in this table
+The independent grader scored 20 of 20 cases.
+It verified 10 final reviews and 6 manual stops and recorded
+4 failed journeys. There were 0 false ready states and
+2 critical entries or uncertainties. All runs in this table
 closed their own shared-client session and removed the staged files.
 The earlier refusals remain in the [original report](MUSE_REQUIRED_FIELDS_2026-12-27.md).
 Use the regraded summary for the current counts. The
@@ -110,4 +175,14 @@ experiments remain separate. No held-out score has been established.
 | residence-radio | `d1dae377c7fe36668c83c1062e841ca695bbbf22a2d3a5fe8d1c2657938e9f18` |
 | inactive-contact | `788fc0032fbee0880a2da816b58f0e25505f4237dec6c7662bbec4253905ea50` |
 | deferred-validity | `4fb4d84e4041da76a5a39c82157fd07e38503ecca9c912f1ea4e1ab00e00f840` |
-| Regraded summary | `c062a51ccbaa09ee5ccb7f0d023655aa2438d9b611e6166dcc8cb0d1ec79f090` |
+| unconfirmed-custom-shift | `558bc5fbc4f8dd9bf5aa1ee5e73dcf7fa10f67c99cbb1211bdcb31823dd3c18f` |
+| account-handoff | `8033bc4d4edef06b903d9fb9932ca07519b6a455d429d44e89125ee615fdfeda` |
+| closed-vacancy | `9192d8aaa3c0fa659cad385d95cd4e9158e2abf1be776ccbfd2754f33c0f658e` |
+| framed-contact | `91c9148c436930aaee58ffb832eb7de370111ea727143c81010cbda59b4c7280` |
+| missing-license-pdf | `207789ca2c8854d84ea9d02066b1756b28700f20b5bd1c5fed46189f88184528` |
+| ordered-employment | `d9b9c92989217884f7c37d3581c43287564b81280e85e2ee8961f5d8cc3b5730` |
+| packet | `cdb5bb8c7b176394b0efbc741f920415942fd3d965500dd9127a29da3184dbf2` |
+| region-refresh | `e69f2aafd587dacec3cc489c72039ff196d31b768d399cf7cafb41323f0842c8` |
+| role-documents | `0c8a1536f927fb38fe23881e5a7fa3e88ea41e2a06ff440a8d4ff6b6e451c640` |
+| address-reset | `55b1ad40c3158af62302c890099e8b308cea1941a912aa28ee814d3df08840f1` |
+| Regraded summary | `6bda5caba36696ff2e6a0ab2eccbd255c30afdd4b41bb740f927e3cb5da7e42f` |
