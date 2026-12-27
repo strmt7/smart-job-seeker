@@ -621,8 +621,10 @@ Model and browser budgets remain separate.
 
 An `admission_refusal` records the unstarted stage and the available
 and required bytes at the failed check. The grader retains earlier
-stages and counts a harness failure with no model score. An interruption
-instead records the started stage and its teardown. Keep the receipt
+stages and counts a harness failure with no model score. When present,
+`counts.refused_launches` breaks those failures down by the stage that
+could not start. Do not add these counts to `harness_failures` a second
+time. Interruptions record a started stage and its teardown. Keep the receipt
 and retry the refused case in a fresh directory when capacity returns.
 
 For scored Strata sessions, divide total timed output tokens by total

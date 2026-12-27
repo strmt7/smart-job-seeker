@@ -1840,6 +1840,22 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different effective runtime settings'):
             panel.summarize(path, receipts, 'held_out', self.root)
 
+    def test_refused_launch_counts_are_a_breakdown_of_harness_failures_only(self):
+        failed = dict(expected='manual_review', outcome='harness_failure')
+        stopped = dict(failed, interruption_reason='host_ram_reserve')
+        refused = [dict(failed, admission_refusal=dict(stage=stage, available_bytes=1023, required_bytes=1024))
+                   for stage in ('seed', 'build', 'seed', 'ui')]
+        report = panel.counts([*refused, stopped, failed, dict(failed, outcome='missing_receipt')])
+        self.assertEqual(report['refused_launches'], {'seed': 2, 'build': 1, 'ui': 1})
+        self.assertEqual(report['interruptions'], {'host_ram_reserve': 1})
+        self.assertEqual(report['harness_failures'], 6)
+        self.assertEqual(report['missing_receipts'], 1)
+        self.assertEqual(report['scored'], 0)
+        self.assertNotIn('refused_launches', panel.counts([stopped]))
+        for conflict in (dict(outcome='not_qualified'), dict(interruption_reason='host_ram_reserve')):
+            with self.subTest(conflict=conflict), self.assertRaisesRegex(ValueError, 'refused launch'):
+                panel.counts([dict(refused[0], **conflict)])
+
     def test_build_refusal_is_unscored_and_cannot_mask_an_attempt_or_an_interruption(self):
         seed = dict(name='seed', exit_code=0)
         refused = dict(stage='build', available_bytes=1023, required_bytes=1024)

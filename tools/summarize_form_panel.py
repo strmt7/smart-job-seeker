@@ -353,6 +353,8 @@ def validated_outcome(row):
         raise ValueError('Verified outcome differs from the declared terminal state')
     if outcome in UNSCORED_OUTCOMES and row.get('fields'):
         raise ValueError('Unscored case contains field counts')
+    if 'admission_refusal' in row and (outcome != 'harness_failure' or 'interruption_reason' in row):
+        raise ValueError('A refused launch must be a separate unscored harness failure')
     return outcome
 
 
@@ -368,9 +370,12 @@ def counts(rows):
     """
     outcomes = Counter()
     facts = Counter()
+    refused = Counter()
     for row in rows:
         outcomes[validated_outcome(row)] += 1
         facts.update(row.get('fields', {}))
+        if 'admission_refusal' in row:
+            refused[row['admission_refusal']['stage']] += 1
     received = len(rows) - sum(outcomes[outcome] for outcome in MISSING_RECEIPT_OUTCOMES)
     collected = received + outcomes['collection_without_receipt']
     scored = received - outcomes['harness_failure']
@@ -401,6 +406,7 @@ def counts(rows):
         'manual_review_rates': review_rates('manual', verified_manual, manual, scored - eligible_scored),
         'unqualified_journeys': outcomes['not_qualified'],
         'harness_failures': outcomes['harness_failure'],
+        **({'refused_launches': dict(refused)} if refused else {}),
         'interruptions': dict(Counter(row['interruption_reason'] for row in rows if 'interruption_reason' in row)),
         'missing_receipts': len(rows) - received,
         'false_ready': sum(row.get('false_ready', False) for row in rows),
