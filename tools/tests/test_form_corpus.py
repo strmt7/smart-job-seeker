@@ -710,7 +710,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        self.root = Path(scratch.name)
+        # Match the compiled grader's canonical root even when Windows TEMP uses an 8.3 alias.
+        self.root = Path(scratch.name).resolve(strict=True)
         self.manifest = self.write('manifest.json', '{}')
         self.profile = self.write('profile.json', '{}')
         self.current = 'b' * 64
