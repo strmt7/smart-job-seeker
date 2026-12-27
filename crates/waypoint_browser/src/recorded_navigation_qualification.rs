@@ -1739,6 +1739,41 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
             DETACHED_OFFICE_FORM.replace(">East Yard</li>", ">Harbor Depot</li>"),
         ),
         (
+            "duplicate-code",
+            DETACHED_OFFICE_FORM.replace("east-02", "harbor-01"),
+        ),
+        (
+            "shared-menu",
+            DETACHED_OFFICE_FORM.replace(
+                "</form>",
+                r#"<button type="button" role="combobox" aria-label="Other office"
+                      aria-expanded="false" aria-controls="office-menu">Other</button></form>"#,
+            ),
+        ),
+        (
+            "code-alias-on-open",
+            DETACHED_OFFICE_FORM.replace(
+                "list.hidden = !list.hidden;",
+                "list.lastElementChild.dataset.value = 'harbor-01'; list.hidden = !list.hidden;",
+            ),
+        ),
+        (
+            "code-alias-on-hover",
+            DETACHED_OFFICE_FORM.replace(
+                "</script>",
+                r#"list.firstElementChild.addEventListener('mouseenter', () => {
+                    list.lastElementChild.dataset.value = 'harbor-01';
+                });</script>"#,
+            ),
+        ),
+        (
+            "hidden-option",
+            DETACHED_OFFICE_FORM.replace(
+                r#"data-value="harbor-01""#,
+                r#"data-value="harbor-01" hidden"#,
+            ),
+        ),
+        (
             "replaced",
             DETACHED_OFFICE_FORM.replace("data-mutation=\"none\"", "data-mutation=\"replace\""),
         ),
@@ -1778,7 +1813,10 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
             .fields
             .iter()
             .find(|field| field.label == "Preferred office");
-        if matches!(case, "duplicate" | "two-owners" | "nested-button") {
+        if matches!(
+            case,
+            "duplicate" | "duplicate-code" | "shared-menu" | "two-owners" | "nested-button"
+        ) {
             assert!(office.is_none(), "{case}");
             assert!(
                 form.walls
@@ -1790,6 +1828,7 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
             );
         } else {
             let selector = &office.unwrap().selector;
+            evaluate(&mut driver, "window.optionPresses = 0; document.getElementById('office-menu').addEventListener('mousedown', () => window.optionPresses++);");
             let refused = driver.rehearse_recorded_field_progressive(
                 &form,
                 selector,
@@ -1797,13 +1836,30 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
                 &[],
                 |_| Ok(()),
             );
-            assert!(refused.is_err());
-            assert!(driver
-                .recorded_combobox_at(selector)
-                .unwrap()
-                .unwrap()
-                .selected()
-                .is_none());
+            assert!(refused.is_err(), "{case}");
+            assert_eq!(
+                evaluate(&mut driver, "window.optionPresses"),
+                json!(0),
+                "{case}"
+            );
+            if case.starts_with("code-alias-") {
+                assert_eq!(
+                    evaluate(
+                        &mut driver,
+                        "document.getElementById('office-menu').lastElementChild.dataset.value"
+                    ),
+                    json!("harbor-01"),
+                    "{case}"
+                );
+                assert!(driver.recorded_combobox_at(selector).unwrap().is_none());
+            } else {
+                assert!(driver
+                    .recorded_combobox_at(selector)
+                    .unwrap()
+                    .unwrap()
+                    .selected()
+                    .is_none());
+            }
         }
         let replay = driver.rehearsal_replay_report().unwrap();
         driver.execute(&BrowserCommand::Close).unwrap();

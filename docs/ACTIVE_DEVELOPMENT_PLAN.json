@@ -2038,6 +2038,8 @@
       ],
       "title": "Faithful permitted saved rendering and label context",
       "paths": [
+        "crates/waypoint_browser/src/recorded_combobox.rs",
+        "crates/waypoint_browser/src/recorded_navigation_qualification.rs",
         "crates/waypoint_browser/src/capture_session.rs",
         "crates/waypoint_browser/src/captured_frame.rs",
         "apps/web_app/src/recorded_preview.rs",
@@ -2064,6 +2066,7 @@
         "An incomplete form start or status reply preserves recovery of the exact task and advances a queued job only after its review opens"
       ],
       "evidence": [
+        "docs/g1/SCRIPTED_CHOICE_IDENTITY_2026-12-27.md",
         "docs/g1/FORM_CORPUS_SCOPE_2026-11-11.md",
         "docs/REPO_STATE_REVIEW_2026-11-11.md",
         "docs/g1/ABSENT_ORIGIN_STYLESHEETS_2026-11-11.md",
@@ -2095,9 +2098,10 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Follow docs/g1/NATIVE_CHOICE_AVAILABILITY_2026-12-27.md. Keep native choice checks and scripted controls separate. Recheck current group, frame and label identity under remount, delayed changes and stale scripted choices. Distinguish missing capture resources from model errors.",
+      "next_action": "Verify that an earlier answer stays bound to its own question when a scripted list, repeated group or embedded frame is replaced. Start from the isolated recorded scenarios in docs/g1/SCRIPTED_CHOICE_IDENTITY_2026-12-27.md. Preserve valid rerenders, recheck native and visual evidence and stop on ambiguous ownership. Keep independent Muse inputs untouched.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-27: Scripted select-only dropdowns recheck popup ownership and the complete mounted catalog at dispatch. The duplicate-code control failed before the change. Seven isolated browser scenarios passed afterward, including a ten-variant refusal test. See docs/g1/SCRIPTED_CHOICE_IDENTITY_2026-12-27.md. Independent completion and other custom controls remain open.",
         "Observed absent-Origin GET Stylesheet binding and strict capture/replay proof; malformed/conflicting/cross-type cases refused.",
         "Replay54, browser-unit98/12 ignored, native discovery1; workspace1312/594 ignored, Clippy/fmt/build passed.",
         "Fresh compiled public capture16 resources/two CSS files; inspected styled offline rendering. Local12B vision now recognizes Phone; entry fails native exact-value validation, three fields verify, zero advances.",

@@ -32,8 +32,8 @@ pub(super) fn select_only_combobox(tag: &str, attrs: &HashMap<String, String>) -
         }
 }
 
-// Shared by the observation, trigger click and option click. A non-native trigger has
-// no form-associated backing proof, so require a mounted list with one explicit owner.
+// Shared by observation and both click guards. A button can mount its list on demand.
+// A focusable non-button also needs the list itself to prove the relationship.
 pub(super) const SELECT_OWNER: &str = r#"const selectOwner = owner => {
     if (!owner.isConnected || owner.isContentEditable || owner.matches(':disabled')
         || !owner.matches('[role="combobox" i]')
@@ -41,12 +41,15 @@ pub(super) const SELECT_OWNER: &str = r#"const selectOwner = owner => {
         || owner.closest('[inert], [aria-disabled="true" i], [aria-readonly="true" i]')
         || ![null, 'listbox'].includes(owner.getAttribute('aria-haspopup'))
         || ![null, 'none'].includes(owner.getAttribute('aria-autocomplete'))) return false;
+    const id = singleChoiceListId(owner);
+    if (!id) return false;
+    const root = owner.getRootNode(), ref = CSS.escape(id);
+    const owners = root.querySelectorAll('[aria-controls~="' + ref + '"], [aria-owns~="' + ref + '"]');
+    if (owners.length !== 1 || owners[0] !== owner) return false;
     if (owner.matches('button[type="button" i]')) return true;
     if (!owner.matches('div[tabindex="0"], span[tabindex="0"]') || owner.hasAttribute('disabled')
-        || owner.hasAttribute('contenteditable') || !owner.hasAttribute('aria-controls')) return false;
-    const id = singleChoiceListId(owner);
-    if (!id || owner.getAttribute('aria-controls').trim() !== id) return false;
-    const root = owner.getRootNode(), list = resolveChoiceList(owner);
+        || owner.hasAttribute('contenteditable') || owner.getAttribute('aria-controls')?.trim() !== id) return false;
+    const list = resolveChoiceList(owner);
     if (!list || list.contains(owner) || owner.contains(list) || !list.querySelector('[role="option"]')
         || list.matches('[aria-multiselectable="true" i]')) return false;
     const labelled = owner.getAttribute('aria-labelledby');
@@ -60,12 +63,33 @@ pub(super) const SELECT_OWNER: &str = r#"const selectOwner = owner => {
             if (labels.length !== 1 || owner.contains(labels[0]) || !labels[0].textContent.trim()) return false;
         }
     }
-    const ref = CSS.escape(id);
-    const owners = root.querySelectorAll('[aria-controls~="' + ref + '"], [aria-owns~="' + ref + '"]');
-    if (owners.length !== 1 || owners[0] !== owner) return false;
     const interactive = 'a[href], button, input, textarea, select, summary, label, [contenteditable], [role="button" i], [role="link" i], [role="combobox" i]';
     return !owner.parentElement?.closest(interactive) && !owner.querySelector(interactive + ', [tabindex]')
         && !list.closest(interactive) && !list.querySelector(interactive);
+};
+// A second row can acquire the requested code while the original row stays unchanged.
+// Resolve the entire mounted catalog again at dispatch, including disabled aliases.
+const recordedOptions = (list, expanded) => {
+    if (list.closest('select') || list.matches('[aria-multiselectable="true" i]')) return null;
+    const items = list.querySelectorAll('[role="option"]');
+    if (items.length > 300) return null;
+    const normalize = value => (value || '').trim().replace(/\s+/g, ' ');
+    const options = [], labels = new Set(), values = new Set();
+    for (const [index, option] of items.entries()) {
+        const text = normalize(expanded ? option.innerText : option.textContent);
+        const label = normalize(option.getAttribute('aria-label') || text);
+        const value = option.getAttribute('data-value') ?? option.getAttribute('value') ?? label;
+        if (option.closest('[role="listbox"]') !== list || !label || label !== text || label.length > 200
+            || !value || value.length > 500 || labels.has(label.toLowerCase()) || values.has(value)) return null;
+        labels.add(label.toLowerCase());
+        values.add(value);
+        const hidden = option.closest('[hidden],[inert],[aria-hidden="true" i]');
+        options.push({selection:{index,label,value},
+            disabled:option.matches(':disabled') || !!option.closest('[aria-disabled="true" i]')
+                || (hidden !== list && list.contains(hidden)),
+            selected:option.matches('[aria-selected="true" i]')});
+    }
+    return options;
 };"#;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -218,21 +242,8 @@ impl CdpDriver {
                     if (!related || this.getRootNode().querySelectorAll('#' + CSS.escape(related)).length) return null;
                     return {popup:related, expanded, display, busy, list_visible:false, backing, options:[]};
                 }
-                if (list.closest('select') || list.matches('[aria-multiselectable="true" i]')) return null;
-                const items = list.querySelectorAll('[role="option"]');
-                if (items.length > 300 || (!items.length && related !== list.id)) return null;
-                const options = [], labels = new Set();
-                for (const [index, option] of items.entries()) {
-                    const text = normalize(state === 'false' ? option.textContent : option.innerText);
-                    const label = normalize(option.getAttribute('aria-label') || text);
-                    const value = option.getAttribute('data-value') ?? option.getAttribute('value') ?? label;
-                    if (option.closest('[role="listbox"]') !== list || !label || label !== text || label.length > 200
-                        || !value || value.length > 500 || labels.has(label.toLowerCase())) return null;
-                    labels.add(label.toLowerCase());
-                    options.push({selection:{index,label,value},
-                        disabled:option.matches(':disabled') || !!option.closest('[aria-disabled="true" i]'),
-                        selected:option.matches('[aria-selected="true" i]')});
-                }
+                const options = recordedOptions(list, expanded);
+                if (!options || (!options.length && related !== list.id)) return null;
                 const bounds = list.getBoundingClientRect(), style = getComputedStyle(list);
                 const list_visible = bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible'
                     && Number(style.opacity) > 0 && !list.closest('[aria-hidden="true" i],[hidden],[inert]');

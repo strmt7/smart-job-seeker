@@ -5918,17 +5918,19 @@ impl CdpDriver {
                 const label = (this.getAttribute('aria-label') || this.innerText || '').trim().replace(/\s+/g,' ');
                 const owners = root.querySelectorAll(guard.owner_selector), lists = root.querySelectorAll('#' + CSS.escape(guard.list_id));
                 if ((this.getAttribute('role') || '').toLowerCase() !== 'option' || label !== guard.label || !list || list.id !== guard.list_id || lists.length !== 1 || owners.length !== 1 || (owners[0].getAttribute('role') || '').toLowerCase() !== 'combobox' || (owners[0].getAttribute('aria-expanded') || '').toLowerCase() !== 'true' || resolveChoiceList(owners[0]) !== list) return false;
-                const options = list.querySelectorAll('[role="option"]');
-                if (options.length > 500) return false;
-                let matches = 0;
-                for (const option of options) if ((option.getAttribute('aria-label') || option.innerText || '').trim().replace(/\s+/g,' ') === guard.label) matches++;
-                if (matches !== 1) return false;
                 if (guard.recorded_selection) {
                     const expected = guard.recorded_selection, owner = owners[0];
-                    const value = this.getAttribute('data-value') ?? this.getAttribute('value') ?? label;
+                    const actual = recordedOptions(list, true)?.[expected.index];
                     if (!selectOwner(owner) || owner.closest('[aria-busy="true" i]') || list.closest('[aria-busy="true" i]')
-                        || (this.innerText || '').trim().replace(/\s+/g, ' ') !== expected.label
-                        || options[expected.index] !== this || value !== expected.value) return false;
+                        || !actual || actual.disabled || actual.selection.label !== expected.label
+                        || actual.selection.value !== expected.value
+                        || list.querySelectorAll('[role="option"]')[expected.index] !== this) return false;
+                } else {
+                    const options = list.querySelectorAll('[role="option"]');
+                    if (options.length > 500) return false;
+                    let matches = 0;
+                    for (const option of options) if ((option.getAttribute('aria-label') || option.innerText || '').trim().replace(/\s+/g,' ') === guard.label) matches++;
+                    if (matches !== 1) return false;
                 }
             }
             const rect = this.getBoundingClientRect();
