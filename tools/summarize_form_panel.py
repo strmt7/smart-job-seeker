@@ -528,7 +528,7 @@ def compare_panels(baseline, candidate):
                      'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready', 'entry_order', 'model_unused',
                      'critical_entry_or_uncertainty', 'stages', 'strata', 'enlarged_text_details',
-                     'enlarged_readbacks', 'matched_text_readbacks')
+                     'enlarged_readbacks', 'matched_text_readbacks', 'receipt_version')
     comparisons = []
     for row in candidate['cases']:
         previous = earlier[row['case']]
@@ -560,6 +560,37 @@ def compare_panels(baseline, candidate):
                       for family in candidate['by_family']},
         'cases': comparisons,
     }
+
+
+def grouped_readback_issues(comparison: dict) -> list[str]:
+    """Explain why a regraded compiled comparison cannot isolate grouped readback.
+
+    Both arms may omit the same frozen cases. Every started case needs two
+    scores, including failed journeys, and actual strip use in the trial.
+    """
+    issues = []
+    identity = comparison['identity']
+    if identity['unavailable'] or set(identity['changed']) != {
+            'runtime.grouped_readback_enabled', 'compiled_identity.grouped_readback_requested'}:
+        issues.append('Only the requested and effective grouped readback settings may differ')
+    # The regrader has already checked each requested flag against its native setting.
+    baseline = comparison['baseline'].get('compiled_identity', {})
+    if (baseline.get('model_entry_order_requested') is not True
+            or baseline.get('detail_zoom_requested') is not False
+            or baseline.get('grouped_readback_requested') is not False):
+        issues.append('Use model entry order without zoom and enable grouped readback only in the trial')
+    if not comparison['counts']['paired_scored']:
+        issues.append('No cases were scored in both arms')
+    for pair in comparison['cases']:
+        before, after = pair['baseline'], pair['candidate']
+        if before['outcome'] == after['outcome'] == 'missing_receipt':
+            continue
+        if any(arm['outcome'] in UNSCORED_OUTCOMES or arm.get('receipt_version') != 8
+               or arm.get('model_unused') is not False for arm in (before, after)):
+            issues.append(f"{pair['case']} needs two scored version 8 model runs")
+        elif before['matched_text_readbacks'] != 0 or after['matched_text_readbacks'] <= 0:
+            issues.append(f"{pair['case']} needs strip reads in the trial only")
+    return issues
 
 
 def verify_compiled_source(source, fixture, terminal, recovery, case):
@@ -773,6 +804,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
         result['enlarged_text_details'] = grade.get('enlarged_text_details', 0)
         result['enlarged_readbacks'] = grade.get('enlarged_readbacks', 0)
         if version >= 8:
+            result['receipt_version'] = version
             result['matched_text_readbacks'] = grade.get('matched_text_readbacks', 0)
         if not unused:
             result['strata'] = strata_observations(admission)
@@ -1171,12 +1203,19 @@ def main():
                         help='Collect receipts from a separately executed compiled baseline segment')
     parser.add_argument('--compiled', action='store_true',
                         help='Regrade compiled Windows preparation receipts')
+    parser.add_argument('--compare-grouped-readback', action='store_true',
+                        help='Require a matched compiled development comparison with actual grouped strip reads')
     parser.add_argument('--archive-root', type=Path,
                         help='Verify every frozen archive before accounting for the selected partition')
     parser.add_argument('--release-intake', action='store_true',
                         help='Report the held-out release composition and any reused opening archives')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    if args.compare_grouped_readback and (
+            not args.compiled or args.partition != 'development'
+            or not (args.receipt or args.receipt_directory)
+            or not (args.baseline_receipt or args.baseline_receipt_directory)):
+        parser.error('--compare-grouped-readback requires --compiled --partition development and both receipt sets')
     if args.release_intake and (args.partition != 'held_out' or args.archive_root is None):
         parser.error('--release-intake requires --partition held_out and --archive-root')
     root = (REPO / 'target').resolve(strict=True)
@@ -1199,6 +1238,9 @@ def main():
             baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root,
                                  compiled=args.compiled, receipt_directories=args.baseline_receipt_directory)
             summary['comparison'] = compare_panels(baseline, summary)
+        if args.compare_grouped_readback:
+            issues = grouped_readback_issues(summary['comparison'])
+            summary['comparison']['grouped_readback'] = dict(eligible=not issues, issues=issues)
         publish_panel_summary(output, summary)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f'Panel qualification failed: {error}\n')
@@ -1214,6 +1256,8 @@ def main():
     if 'form_outcome_gate' in summary:
         printed_counts['form_outcome_gate'] = summary['form_outcome_gate']
     print(json.dumps(printed_counts))
+    if args.compare_grouped_readback and not summary['comparison']['grouped_readback']['eligible']:
+        parser.exit(1, 'Inconclusive grouped readback comparison. See comparison.grouped_readback.issues.\n')
 
 
 if __name__ == '__main__':

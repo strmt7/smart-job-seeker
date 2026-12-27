@@ -568,6 +568,37 @@ every pixel, including padding. A failed second read earns no credit
 from the initial match. Missing pixels or generation evidence prevent
 verification. These checks alone establish no live workflow result.
 
+### Nested mailing address development case
+
+The separate `--nested-captions` panel stages one fictional case,
+`nested-address`. Both City fields share the inner legend Locality.
+Only the outer legend distinguishes current from previous. Keep the
+20-case revision 7 panel and the address pairs in their own reports.
+
+Use the [grouped readback interpreter and package](CLOUD_DEVELOPMENT.md#compare-grouped-text-on-the-greek-address-form)
+and the verified headless browser bundle. Freeze once and check the inputs
+before either model run.
+
+```powershell
+$panel = & $python -B tools/freeze_form_development_panel.py --nested-captions
+if ($LASTEXITCODE) { throw 'Could not freeze nested captions' }
+$corpus = Join-Path $panel 'corpus.private.json'
+& $python -B tools/qualify_preparation_ui.py --preflight-panel $panel --corpus $corpus
+if ($LASTEXITCODE) { throw 'Nested input preflight failed' }
+& $python -B tools/qualify_review_ui.py --browser-bundle $browser --playwright $playwright --form-panel $panel
+if ($LASTEXITCODE) { throw 'Nested browser preflight failed' }
+$case = 'nested-address'
+```
+
+Continue the linked comparison from `$folder = Join-Path $panel $case`.
+Keep model ordering enabled and detail zoom disabled in both arms. Only
+the second arm enables grouped readback. Require both current values,
+a blank previous city and two exact review rows after reopening. Check
+that each strip read retains both captions in outer-to-inner order from
+the same post-entry capture. If both City labels compete in the first
+read, that field must use ordinary detail. Zero strip reads in the
+trial leave the layout comparison inconclusive even on a complete journey.
+
 ### Measuring elapsed time and memory
 
 The compiled summary includes `counts.resources` when measurements exist.

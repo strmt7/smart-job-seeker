@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review application</title>
+  <style>
+    body { font: 18px system-ui; margin: 24px; }
+    dt { font-weight: bold; margin-top: 12px; }
+    dd { margin-left: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review application</h1>
+    <section>
+      <h2>Current mailing address</h2>
+      <section>
+        <h3>Locality</h3>
+        <dl>
+          <dt>City</dt><dd id="city"></dd>
+          <dt>Province</dt><dd id="province"></dd>
+        </dl>
+      </section>
+    </section>
+    <section id="previous" hidden>
+      <h2>Previous mailing address</h2>
+      <section>
+        <h3>Locality</h3>
+        <dl><dt>City</dt><dd id="former"></dd></dl>
+      </section>
+    </section>
+    <button type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    const answers = JSON.parse(sessionStorage.getItem('addresses'));
+    for (const id of ['city', 'province', 'former']) {
+      document.getElementById(id).textContent = answers?.[id] ?? '';
+    }
+    if (answers?.former) document.getElementById('previous').hidden = false;
+  </script>
+</body>
+</html>

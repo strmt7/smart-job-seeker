@@ -176,8 +176,10 @@ isolated and headless with application and email delivery disabled.
 
 Use the [pinned interpreter](#grouped-readback-cpu-checks), `$packageApp`
 and `$playwright` from above. Freeze the address pairs once, or reuse their
-verified directory as `$panel`. Keep the same source, package and model
-entry ordering for both runs. Leave `--strata-detail-zoom` off.
+verified directory as `$panel`. Check the [frozen corpus digest](g1/ADDRESS_RESET_PAIRS_2026-12-27.md#reproduction).
+Keep the same source, package, shared Muse profile and model entry ordering
+for both runs. Keep the worker files unchanged through regrading. Leave
+`--strata-detail-zoom` off.
 
 ```powershell
 $python = (Resolve-Path -LiteralPath 'target/grouped-readback/Scripts/python.exe').Path
@@ -202,8 +204,11 @@ each run. First collect the baseline with grouped readback off.
 & $python -B tools/qualify_preparation_ui.py @ordered
 ```
 
-Retain the printed directory even on failure. Confirm teardown and recheck
-capacity before enabling the native-scale strips for the second run.
+Retain the printed directory even on failure. A failed journey can still
+have a score. Check for an `evaluation` in `qualification.private.json` and
+zero exit codes on the seed, build and UI steps before spending a second
+run. Confirm teardown and recheck capacity before enabling the native-scale
+strips for the second run.
 
 ```powershell
 & $python -B tools/qualify_preparation_ui.py @ordered --strata-grouped-readback
@@ -214,19 +219,24 @@ two separate version 8 receipts and a fresh output path.
 
 ```powershell
 $output = Join-Path $panel 'grouped-comparison.private.json'
-& $python -B tools/summarize_form_panel.py --compiled --partition development `
+& $python -B tools/summarize_form_panel.py --compiled --partition development --compare-grouped-readback `
   --corpus $corpus --baseline-receipt "$baseline/qualification.private.json" `
   --receipt "$trial/qualification.private.json" --output $output
-if ($LASTEXITCODE) { throw 'Could not regrade the grouped comparison' }
+if ($LASTEXITCODE) { throw 'Check the regrade error and any retained comparison report' }
 $report = Get-Content -LiteralPath $output -Raw -Encoding utf8 | ConvertFrom-Json
 $pair = $report.comparison.cases | Where-Object { $_.case -eq $case }
-if ($pair.baseline.matched_text_readbacks -ne 0 -or
-    -not ($pair.candidate.matched_text_readbacks -gt 0)) {
-  throw 'Inconclusive grouped readback comparison. Check layout use in both runs.'
-}
+if (-not $pair.candidate.receipt) { throw 'The selected case was not compared' }
 ```
 
-This checks that the trial actually used the layout. Failed reads count
-too. Inspect [eligibility and fallback](FORM_EVALUATION.md#grouped-text-readback)
-and the complete outcome of each run. Other address cases remain unscored
-when only this pair is supplied.
+`--compare-grouped-readback` requires two scored version 8 runs for every
+started case. Only the requested and effective grouped readback settings
+may differ between the recorded identities. Each baseline must have zero
+strip reads and each trial at least one. Failed reads count. Check which
+field used the strips before attributing a change to the region read.
+Other address cases remain unscored when only this pair is supplied.
+
+An inconclusive comparison exits nonzero and records the reasons under
+`comparison.grouped_readback.issues` when both reports could be regraded.
+Omit the flag for exploratory comparisons. Inspect
+[eligibility and fallback](FORM_EVALUATION.md#grouped-text-readback), field
+accuracy and both workflow outcomes even when the comparison is eligible.

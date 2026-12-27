@@ -93,8 +93,28 @@ async function checkImage(page, alt, image, width, height) {
   }, {base64:image.image_base64, width, height}));
 }
 
-// Reopen a long synthetic record through the normal disclosure. Only the
-// exact saved-attempt lookup is supported, including on the second open.
+// Only serve the exact saved attempt and explicitly selected fictional image.
+async function mountSavedPreview(page, preview, image) {
+  await page.evaluate(({preview, image}) => {
+    const host = document.querySelector('section');
+    host.dataset.reads = '0';
+    host.dataset.images = '0';
+    const api = async (route, body) => {
+      if (body.id !== 'job' || body.attempt_id !== 'saved') throw Error('Unexpected saved attempt');
+      if (route === '/api/attempts/screenshot' && image && body.name === image.name) {
+        host.dataset.images = String(Number(host.dataset.images) + 1);
+        return image;
+      }
+      if (route !== '/api/attempts/source-page-details') throw Error('Unexpected saved evidence');
+      host.dataset.reads = String(Number(host.dataset.reads) + 1);
+      return {job_id:'job',attempt_id:'saved',details:{kind:'recorded_preview',status:'complete',preview}};
+    };
+    host.replaceChildren(window.WaypointSourceCopies.savedPageDetails('job','saved',{element:window.element,api}));
+    window.scrollTo(0,0);
+  }, {preview, image});
+}
+
+// Reopen a long synthetic record through the normal disclosure.
 async function checkFieldHandoff(page, file, width, scenario) {
   const arabic = scenario === 'image-rtl';
   const grouped = scenario === 'image-grouped';
@@ -132,23 +152,7 @@ async function checkFieldHandoff(page, file, width, scenario) {
       transcription:{coverage_recheck:{scope:'same_native_field_detail', attempts:2, status:'failed',
         image_layout:'matched_text_pixels_1x'}}});
   }
-  await page.evaluate(({preview, image}) => {
-    const host = document.querySelector('section');
-    host.dataset.reads = '0';
-    host.dataset.images = '0';
-    const api = async (route, body) => {
-      if (body.id !== 'job' || body.attempt_id !== 'saved') throw Error('Unexpected saved attempt');
-      if (route === '/api/attempts/screenshot' && image && body.name === image.name) {
-        host.dataset.images = String(Number(host.dataset.images) + 1);
-        return image;
-      }
-      if (route !== '/api/attempts/source-page-details') throw Error('Unexpected saved evidence');
-      host.dataset.reads = String(Number(host.dataset.reads) + 1);
-      return {job_id:'job',attempt_id:'saved',details:{kind:'recorded_preview',status:'complete',preview}};
-    };
-    host.replaceChildren(window.WaypointSourceCopies.savedPageDetails('job','saved',{element:window.element,api}));
-    window.scrollTo(0,0);
-  }, {preview, image});
+  await mountSavedPreview(page, preview, image);
   const opener = page.getByText('Saved page details', {exact:true});
   const select = page.getByLabel('Saved page view');
   const warning = page.getByText(expected, {exact:true});
@@ -184,6 +188,49 @@ async function checkFieldHandoff(page, file, width, scenario) {
   }
   await page.screenshot({path:file(width + '-' + scenario + '.png')});
   return {width,scenario,selected:Number(await select.inputValue()) + 1};
+}
+
+// A verified fictional selection precedes a separate account page. No login is attempted.
+async function checkAccountWall(page, file, width) {
+  const image = await groupedImage(page, ['Availability', 'Schedule', 'Morning']);
+  const barriers = ['Sign-in required'];
+  const preview = savedPreview('required');
+  preview.views = [
+    {kind:'page',scope_view:1,section:1,field_count:1,fields:[{label:'Schedule',kind:'select'}],
+      independent_entry:{blocked:false}},
+    {kind:'page',scope_view:1,section:2,field_count:1,fields:[{label:'Password',required:true}],
+      independent_entry:{blocked:true,barriers,barrier_count:1}},
+  ];
+  preview.rehearsal.sections = [{view:1,status:'advanced',to:2,control:'Continue'},
+    {view:2,status:'stopped',reason:'page_needs_review',barriers}];
+  preview.rehearsal.fields = [{view:1,kind:'select',label:'Schedule',native_verified:true,status:'visually_matched',
+    native_value:'Morning',intended_value:'Morning',image:image.name,sha256:image.sha256}];
+  await mountSavedPreview(page, preview, image);
+  const select = page.getByLabel('Saved page view');
+  const press = name => page.getByRole('button', {name,exact:true}).press('Enter');
+  await page.getByText('Saved page details', {exact:true}).press('Enter');
+  assert.equal(await select.inputValue(), '0');
+  await press('Open manual review');
+  assert.equal(await select.inputValue(), '1');
+  await press('Review previous field checks');
+  assert.equal(await select.inputValue(), '0');
+  assert.ok(await select.evaluate(node => document.activeElement === node));
+  assert.ok(await page.getByText('Schedule · Selection and image match', {exact:true}).isVisible());
+  assert.equal(await page.getByText('Morning', {exact:false}).count(), 0);
+  assert.equal(await page.locator('section').getAttribute('data-images'), '0');
+  await press('View field image');
+  await page.getByAltText('Saved view of Schedule').scrollIntoViewIfNeeded();
+  await checkImage(page, 'Schedule', image, 608, 288);
+  await press('View where entry stopped');
+  assert.ok(await select.evaluate(node => document.activeElement === node));
+  assert.ok(await page.getByText('Sign-in required',{exact:true}).isVisible());
+  assert.ok(await page.getByText('Entry stopped before filling fields in this view.',{exact:true}).isVisible());
+  assert.equal(await page.locator('img, input').count(), 0);
+  assert.equal(await page.locator('section').getAttribute('data-images'), '1');
+  assert.equal(await page.locator('section').getAttribute('data-reads'), '1');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({path:file(width + '-account-wall.png')});
+  return {width,scenario:'account-wall',selected:Number(await select.inputValue()) + 1};
 }
 
 async function checkHandoff(browser, file, result) {
@@ -257,6 +304,7 @@ async function checkHandoff(browser, file, result) {
       for (const scenario of ['image-check', 'changed-entry', 'image-rtl', 'image-grouped']) {
         result.cases.push(await checkFieldHandoff(page, file, width, scenario));
       }
+      result.cases.push(await checkAccountWall(page, file, width));
     }
   } finally {
     await context.close();

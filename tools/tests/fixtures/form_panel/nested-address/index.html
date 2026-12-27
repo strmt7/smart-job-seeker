@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Mailing addresses</title>
+  <style>
+    body { font: 18px system-ui; margin: 24px; }
+    main { max-width: 32rem; }
+    fieldset { margin: 8px 0; padding: 10px 16px; }
+    label, input { display: block; margin: 6px 0; }
+    input, button { font: inherit; padding: 6px; }
+    input { width: 16rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Mailing addresses</h1>
+    <form>
+      <fieldset>
+        <legend>Current mailing address</legend>
+        <fieldset>
+          <legend>Locality</legend>
+          <label for="city">City</label>
+          <input id="city" autocomplete="section-current address-level2" required>
+          <label for="province">Province</label>
+          <input id="province" autocomplete="section-current address-level1" required>
+        </fieldset>
+      </fieldset>
+      <fieldset>
+        <legend>Previous mailing address</legend>
+        <fieldset>
+          <legend>Locality</legend>
+          <label for="former">City</label>
+          <input id="former" autocomplete="section-previous address-level2">
+        </fieldset>
+      </fieldset>
+      <button id="review" type="button">Review application</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    form.addEventListener('submit', event => event.preventDefault());
+    document.getElementById('review').addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      const answers = {};
+      for (const input of form.querySelectorAll('input')) answers[input.id] = input.value;
+      sessionStorage.setItem('addresses', JSON.stringify(answers));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

@@ -75,6 +75,18 @@ class GroupedPixelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'pixels differ'):
                 pixels.verify_grouped_pixels(source, focused, [self.boxes[1], self.boxes[0], self.boxes[2]])
 
+    def test_nested_caption_strips_preserve_both_owners_in_native_order(self):
+        # The two legends have equal extents and differ only in their pixels.
+        boxes = [(32, 252, 368, 300), (32, 192, 368, 240), *self.boxes[1:]]
+        strips = [(24, 24, 360, 72), (24, 96, 360, 144), (24, 168, 190, 216), (24, 240, 568, 320)]
+        source = self.image((640, 320), boxes)
+        focused = self.image((608, 352), strips)
+        pixels.verify_grouped_pixels(source, focused, boxes)
+        with self.assertRaisesRegex(ValueError, 'pixels differ'):
+            pixels.verify_grouped_pixels(source, focused, [boxes[1], boxes[0], *boxes[2:]])
+        with self.assertRaisesRegex(ValueError, 'Invalid matched text canvas'):
+            pixels.verify_grouped_pixels(source, focused, boxes[1:])
+
     def test_same_size_pre_entry_strip_cannot_stand_in_for_post_entry(self):
         before = self.image((608, 288), self.strips)
         after = self.image((640, 256), self.boxes, changed=((16, 72), 0))

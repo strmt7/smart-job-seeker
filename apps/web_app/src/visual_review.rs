@@ -2018,13 +2018,19 @@ fn crowded_text_detail(
         "matches_transcription" if grouped_readback => (CrowdedTextDetail::Matched, path),
         _ => return None,
     };
-    let suffix = format!(" — {leaf}");
+    // A competing owner can differ in OCR case or spacing. Normalize only
+    // the grouped veto. The selected row must still match the exact path.
+    let veto_key = |name: &str| match layout {
+        CrowdedTextDetail::Matched => normalized_label(name),
+        CrowdedTextDetail::Bare => name.to_owned(),
+    };
+    let leaf_key = veto_key(leaf);
+    let suffix = format!(" — {leaf_key}");
     let mut matching = rows.iter().filter(|row| {
-        row["label"] == leaf
-            || row["label"]
-                .as_str()
-                .is_some_and(|label| label.ends_with(&suffix))
-            || (layout == CrowdedTextDetail::Matched && row["visible_value"] == item["expected"])
+        row["label"].as_str().is_some_and(|label| {
+            let key = veto_key(label);
+            key == leaf_key || key.ends_with(&suffix)
+        }) || (layout == CrowdedTextDetail::Matched && row["visible_value"] == item["expected"])
     });
     let row = matching.next()?;
     (row["label"] == required_label
@@ -4188,6 +4194,19 @@ mod tests {
         let mut capped = initial.clone();
         capped["observation_limit_reached"] = json!(true);
         assert!(crowded_text_detail(&capped, &sections, true).is_none());
+        for competitor in [
+            "Applicant — Previous — REGION",
+            "Applicant — Previous—Region",
+            "Applicant — Previous —\u{a0}Region ",
+        ] {
+            let overview =
+                compare(&json!({"observations":[full,{"label":competitor,"visible_value":""}]}));
+            assert_eq!(
+                overview["comparisons"][0]["status"],
+                "matches_transcription"
+            );
+            assert!(crowded_text_detail(&overview, &sections, true).is_none());
+        }
         for rows in [
             json!([full]),
             json!([full, full]),

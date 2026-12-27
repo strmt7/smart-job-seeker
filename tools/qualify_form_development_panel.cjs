@@ -82,8 +82,20 @@ async function verifyReview(page, testCase) {
     const displayed = await page.locator('main section:visible').evaluateAll(async groups => {
         const rows = [];
         for (const group of groups) {
-            const section = group.querySelector(':scope > h2').innerText;
+            const sections = [];
+            for (let node = group; node; node = node.parentElement?.closest('section')) {
+                const headings = node.querySelectorAll(':scope > :is(h2,h3)');
+                const level = node.parentElement?.closest('section') ? 'h3' : 'h2';
+                if (headings.length !== 1 || headings[0].localName !== level ||
+                    !headings[0].getClientRects().length ||
+                    getComputedStyle(headings[0]).visibility !== 'visible') {
+                    throw new Error('Review section has no unique visible heading');
+                }
+                sections.unshift(headings[0].innerText);
+            }
             for (const label of group.querySelectorAll('dt, th[scope="row"]')) {
+                // A nested answer belongs to its innermost section exactly once.
+                if (label.closest('section') !== group) continue;
                 const cell = label.nextElementSibling;
                 const link = cell.querySelector('a');
                 let attachment = null;
@@ -95,7 +107,7 @@ async function verifyReview(page, testCase) {
                     }
                     attachment = Array.from(new Uint8Array(await response.arrayBuffer()));
                 }
-                rows.push({ key: { label: label.innerText, sections: [section] },
+                rows.push({ key: { label: label.innerText, sections },
                             value: cell.innerText, attachment });
             }
         }
@@ -252,6 +264,16 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
     const before = conditional ? fields.filter(field => conditional.before.includes(field.id)) : fields;
     const initial = await observeControls(root, before, recordedLabels);
     const observation = { initial: initial.active };
+    const nestedUnknowns = before.filter(field => field.answerability === 'unknown'
+        && field.kind === 'text' && field.control.sections.length > 1);
+    async function checkNestedBlanks(after) {
+        for (const field of nestedUnknowns) {
+            const value = await root.locator(field.control.logical.selector).inputValue();
+            assert.equal(value, '', `${field.id} must remain blank after ${after}`);
+            (observation.blank_checks ??= []).push({ field: field.id, after, value });
+        }
+    }
+    await checkNestedBlanks('initial load');
     const checkReset = addressPair && await probeAddressReset(root, fields, observation);
     // This independent preflight knows the authored prerequisite. The model
     // receives only the browser view and the candidate, never this order.
@@ -298,6 +320,7 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
             const pending = await fillAndWaitForValidity(root, input, field);
             if (pending) (observation.pending_validation ??= []).push({ field: field.id, ...pending });
         }
+        await checkNestedBlanks(field.id);
     }
     const after = await observeControls(root, fields, recordedLabels);
     assert.deepEqual(after.inactive, initial.inactive);
@@ -479,9 +502,11 @@ async function checkPanel(browser, panelDir, outputDir) {
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
     const addressPair = corpus.corpus_id === 'fictional-address-pairs';
-    if (addressPair) assert.equal(corpus.revision, 1);
+    const nested = corpus.corpus_id === 'fictional-nested-captions';
+    if (addressPair || nested) assert.equal(corpus.revision, 1);
     const expectedCases = addressPair ? ['address-el-a', 'address-el-b', 'address-ar-a', 'address-ar-b']
-                                     : developmentCases(corpus);
+        : nested ? ['nested-address'] : developmentCases(corpus);
+    const recordedLabels = addressPair || nested || corpus.revision >= 5;
     assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
     const receipt = { schema: 1, corpus_sha256: digest(corpusBytes), chromium_version: browser.version(), cases: [] };
     for (const testCase of corpus.cases) {
@@ -490,7 +515,7 @@ async function checkPanel(browser, panelDir, outputDir) {
         const screenshot = outputDir ? path.join(outputDir, testCase.id + '.png')
             : path.join(panel, testCase.id, 'preflight-terminal.png');
         try {
-            await checkCase(browser, panel, testCase, result, addressPair || corpus.revision >= 5, screenshot, addressPair);
+            await checkCase(browser, panel, testCase, result, recordedLabels, screenshot, addressPair);
             result.passed = true;
         } catch (error) {
             result.error = String(error.message).slice(0, 4000);

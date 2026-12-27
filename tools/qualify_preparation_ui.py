@@ -854,14 +854,18 @@ def panel_segment_selection(directory, root, cases, partition, corpus_digest):
 def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
     """Return the build inputs and qualification tools used by a preparation case."""
     sources = source_snapshot(REPO)
-    qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
+    qualifier = {}
+    for path in (
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
         REPO / "tools/strata_cancel_case.py", REPO / "tools/qualify_headless.py",
         REPO / "apps/web_app/scripts/isolated-playwright.cjs",
         REPO / "apps/web_app/scripts/isolated-preparation.cjs",
         REPO / "tools/form_corpus.py", REPO / "tools/verify_grouped_pixels.py",
         REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
-    )}
+    ):
+        # A file in both manifests must have one identity within this snapshot.
+        key = str(path.relative_to(REPO))
+        qualifier[key] = sources[key] if key in sources else digest(path)
     return sources, qualifier
 
 

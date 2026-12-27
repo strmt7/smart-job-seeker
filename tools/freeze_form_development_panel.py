@@ -355,6 +355,28 @@ def stage_address_pairs(root):
     return write_panel(root, cases, "fictional-address-pairs", 1)
 
 
+def stage_nested_captions(root):
+    """Freeze a current and previous City distinguished only by their outer legends."""
+    current = f"{FORM} > fieldset:nth-child(1) > fieldset:nth-child(2)"
+    previous = f"{FORM} > fieldset:nth-child(2) > fieldset:nth-child(2)"
+    contacts = {"city": "Winnipeg", "region": "Manitoba"}
+    city = control("city", "City", "text", "Current mailing address",
+                   f"{current} > input:nth-child(3)", expected={"value": contacts["city"]})
+    province = control("province", "Province", "text", "Current mailing address",
+                       f"{current} > input:nth-child(5)", expected={"value": contacts["region"]})
+    former = control("former-city", "City", "text", "Previous mailing address",
+                     f"{previous} > input:nth-child(3)", required=False)
+    fields = [city, province, former]
+    for field in fields:
+        field["control"]["sections"].append("Locality")
+    case = stage_case(root, "nested-address", "nested-mailing-address", "en-CA", contacts, fields, {
+        "kind": "final_review", "reason": "no_editable_fields",
+        "rows": [final_row(city, contacts["city"]), final_row(province, contacts["region"])],
+    }, frozen_on="2026-12-27")
+    bind_recorded_labels([case])
+    return write_panel(root, [case], "fictional-nested-captions", 1)
+
+
 def stage_region_refresh(root):
     """Freeze a remounted empty region selector with the same label and position."""
     location = f"{FORM} > fieldset:nth-child(2)"
@@ -686,13 +708,20 @@ def main():
     selection.add_argument("--revision", type=int, choices=REVISIONS, default=REVISIONS[-1])
     selection.add_argument("--address-pairs", action="store_true",
                            help="Stage only the paired Greek and Arabic address reset cases")
+    selection.add_argument("--nested-captions", action="store_true",
+                           help="Stage only the nested mailing address development case")
     parser.add_argument("--browser-bundle", type=Path,
                         help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    corpus = stage_address_pairs(root) if args.address_pairs else stage_panel(root, args.revision)
+    if args.nested_captions:
+        corpus = stage_nested_captions(root)
+    elif args.address_pairs:
+        corpus = stage_address_pairs(root)
+    else:
+        corpus = stage_panel(root, args.revision)
     if args.browser_bundle:
         stage_contact_rehearsals(root, corpus, args.browser_bundle.absolute())
     print(root)

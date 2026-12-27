@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
-    from form_corpus import check_conditional_steps, control_key, sha, validate_corpus
+    from form_corpus import check_conditional_steps, check_final_rows, control_key, sha, validate_corpus
     from freeze_form_development_panel import (
-        REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_panel,
+        REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_nested_captions, stage_panel,
     )
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
@@ -188,6 +188,54 @@ class FormDevelopmentPanelTests(unittest.TestCase):
                     self.assertIn(f'<html lang="{locale}" dir="{direction}">', body)
                     for key in ("city", "region"):
                         self.assertNotIn(fields[key]["expected"]["value"], body)
+
+    def test_nested_captions_require_the_outer_address_and_ordered_review_path(self):
+        directory = self.root / "nested"
+        directory.mkdir()
+        panel = stage_nested_captions(directory)
+        corpus = directory / "corpus.private.json"
+        self.assertEqual(sha(corpus), "93b6bca365a141991b1a9c289233fc1880794d643de124301314b34cb78c36c3")
+        self.assertEqual(verify_archive_intake(corpus, directory, self.root)["distinct_entry_bodies"], 1)
+        case, = panel["cases"]
+        self.assertEqual((case["id"], case["partition"]), ("nested-address", "development"))
+        with patch.object(self, "root", directory):
+            self.assertEqual(self.stage(case["id"]), "final_review")
+        fields = case["expected_fields"]
+        city, province, former = fields
+        current = ["Current mailing address", "Locality"]
+        previous = ["Previous mailing address", "Locality"]
+        self.assertEqual([field["control"]["sections"] for field in fields], [current, current, previous])
+        self.assertEqual(city["label"], "Current mailing address — Locality — City")
+        self.assertEqual(former["label"], "Previous mailing address — Locality — City")
+        self.assertEqual((former["answerability"], former["required"]), ("unknown", False))
+        terminal = case["workflow"]["terminal"]
+        rows = terminal["rows"]
+        self.assertEqual([row["key"] for row in rows],
+                         [dict(sections=current, label=leaf) for leaf in ("City", "Province")])
+        for page in ("index.html", "review.html"):
+            body = (directory / case["id"] / "source-page/archive" / page).read_text(encoding="utf-8")
+            for row in rows:
+                self.assertNotIn(row["value"], body)
+
+        # Keep the leaf and both values correct while testing the owner and order.
+        entries = [dict(control=field["control"], status="visually_matched", summary_key=row["key"])
+                   for field, row in zip((city, province), rows, strict=True)]
+        visual = [dict(row["key"], visible_value=row["value"]) for row in rows]
+        summary = dict(status="answers_verified", native_revalidated=True, native_incomplete=False,
+                       native_rows=[dict(answer=dict(key=row["key"], value=row["value"]), in_image=True) for row in rows],
+                       comparisons=[dict(key=row["key"], status="matched") for row in rows],
+                       visual=dict(phase="final_review", observations=visual),
+                       expected_count=2, matched_count=2, attachment_matched_count=0,
+                       extra_native_count=0, extra_visual_count=0)
+        review = dict(final_review=True, final_summary=summary)
+        check_final_rows(terminal, fields, entries, review, directory)
+        for path in (previous, current[::-1], current[1:]):
+            with (self.subTest(path=path), patch.dict(visual[0], sections=path),
+                  self.assertRaisesRegex(ValueError, "visual overview row")):
+                check_final_rows(terminal, fields, entries, review, directory)
+        with (patch.dict(entries[0], control=former["control"]),
+              self.assertRaisesRegex(ValueError, "exact entered control")):
+            check_final_rows(terminal, fields, entries, review, directory)
 
     def test_scoped_recorded_labels_preserve_independent_terminal_rows(self):
         cases = {case["id"]: case for case in self.corpus["cases"]}

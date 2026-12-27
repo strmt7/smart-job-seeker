@@ -843,6 +843,11 @@ def check_entry_orders(rehearsal, views, consume):
                 verified_plan_entries=verified, discarded_after_refresh=discarded)
 
 
+def grouped_label_key(label):
+    """Mirror Rust's normalized_label only to veto a competing grouped read."""
+    return ' — '.join(' '.join(part.split()).lower() for part in label.split('—'))
+
+
 def check_neighbor_readback(field, transcription, check):
     """Reconstruct a scoped text read from the native key and both observations."""
     initial = transcription['initial_review']
@@ -871,6 +876,12 @@ def check_neighbor_readback(field, transcription, check):
     if matched:
         # The second pass confirms an exact, uniquely scoped initial match.
         control = field.get('control')
+        leaf = grouped_label_key(key['label'])
+
+        def competes(row):
+            name = grouped_label_key(row['label'])
+            return name == leaf or name.endswith(' — ' + leaf)
+
         if ('same_value_neighbor' in check or field.get('value_comparison') != 'exact'
                 or field.get('intended_value') != value or field.get('native_verified') is not True
                 or not isinstance(control, dict) or control.get('sections') != sections
@@ -879,7 +890,7 @@ def check_neighbor_readback(field, transcription, check):
                 or any(not isinstance(r, dict) or set(r) != {'label', 'visible_value'}
                        or not isinstance(r['label'], str) or not r['label'].strip() or len(r['label'].encode()) > 1000
                        or not isinstance(r['visible_value'], str) or len(r['visible_value'].encode()) > 1000 for r in rows)
-                or [r for r in rows if r['label'] == key['label'] or r['label'].endswith(' — ' + key['label'])] != [full]
+                or [r for r in rows if competes(r)] != [full]
                 or sum(r['visible_value'] == value for r in rows) != 1):
             raise ValueError('Ambiguous matched text overview')
     elif single:
@@ -922,6 +933,14 @@ def check_neighbor_readback(field, transcription, check):
         raise ValueError('Invalid scoped neighbor readback')
 
 
+def screenshot_name(name):
+    """Match the Windows recorder's positive u32 sequence, padded to at least four digits."""
+    if not isinstance(name, str) or not re.fullmatch(r'[0-9]{4,10}\.png', name):
+        return False
+    number = int(name[:-4])
+    return 0 < number <= 0xffffffff and name == f'{number:04}.png'
+
+
 def check_grouped_capture_names(fields, views):
     """Match verify_review_images' distinct screenshot numbers, even for identical pixels."""
     seen = set()
@@ -932,8 +951,7 @@ def check_grouped_capture_names(fields, views):
         if not isinstance(row, dict) or key not in row:
             return
         name = row[key]
-        if (not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name)
-                or name == '0000.png' or name in seen):
+        if not screenshot_name(name) or name in seen:
             raise ValueError('Invalid or repeated grouped review screenshot')
         seen.add(name)
 
@@ -1362,7 +1380,7 @@ def image_bound(row, root):
 def retained_image(row, root):
     """Return only the exact bytes that passed the retained screenshot checks."""
     name, digest = row.get('image'), row.get('sha256')
-    if not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name) or not isinstance(digest, str) or not SHA.fullmatch(digest):
+    if not screenshot_name(name) or not isinstance(digest, str) or not SHA.fullmatch(digest):
         return None
     path = root / name
     if not path.is_file() or path.is_symlink() or path.is_junction():

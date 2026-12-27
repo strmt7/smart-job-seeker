@@ -1,5 +1,5 @@
 """Prevent corpus leakage, stale bindings and inflated form-coverage accounting."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 import base64
@@ -96,13 +96,73 @@ class PanelOutputTests(unittest.TestCase):
         self.output = self.root / 'summary.json'
         self.report = {'counts': {'planned': 2, 'scored': 0}}
 
-    def run_grader(self):
+    def run_grader(self, *options, partition='held_out', reports=None):
         argv = ['summarize_form_panel.py', '--corpus', str(self.root / 'corpus.json'),
-                '--partition', 'held_out', '--compiled', '--output', str(self.output)]
+                '--partition', partition, '--compiled', '--output', str(self.output), *options]
         with (patch.object(panel, 'REPO', self.repo), patch.object(sys, 'argv', argv),
-              patch.object(panel, 'summarize', return_value=self.report),
+              patch.object(panel, 'summarize', return_value=self.report, side_effect=reports),
               redirect_stdout(StringIO()), redirect_stderr(StringIO())):
             panel.main()
+
+    def grouped_arm(self, enabled):
+        case = dict(case='address', family='form', expected='final_review', outcome='not_qualified',
+                    receipt_version=8, matched_text_readbacks=int(enabled), model_unused=False)
+        missing = dict(case='other', family='form', expected='final_review', outcome='missing_receipt')
+        report = panel.panel_result({'corpus_id': 'example'}, 'a' * 64, 'development',
+                                    {'address': case, 'other': missing}, dict(model=corpus.MUSE_MODEL),
+                                    dict(grouped_readback_enabled=enabled))
+        return dict(report, execution='compiled_windows_preparation', package_manifest_sha256='b' * 64,
+                    binary_identity=dict(app_sha256='c' * 64),
+                    compiled_identity=dict(model_entry_order_requested=True, detail_zoom_requested=False,
+                                           grouped_readback_requested=enabled))
+
+    def test_grouped_comparison_retains_failed_reads_and_inconclusive_reports(self):
+        options = ('--receipt', 'trial', '--baseline-receipt', 'baseline')
+        for reads, strict in ((1, True), (0, True), (0, False)):
+            trial = self.grouped_arm(True)
+            trial['cases'][0]['matched_text_readbacks'] = reads
+            with self.subTest(reads=reads, strict=strict):
+                rejected = strict and not reads
+                with (self.assertRaises(SystemExit) if rejected else nullcontext()) as error:
+                    self.run_grader(*options, *(['--compare-grouped-readback'] if strict else []),
+                                    partition='development', reports=[trial, self.grouped_arm(False)])
+                if rejected:
+                    self.assertEqual(error.exception.code, 1)
+                comparison = json.loads(self.output.read_bytes())['comparison']
+                self.output.unlink()
+                self.assertEqual(comparison['counts']['neither_verified'], 1)
+                self.assertEqual(comparison['counts']['neither_scored'], 1)
+                if strict:
+                    self.assertEqual(comparison['grouped_readback']['eligible'], bool(reads))
+                    self.assertEqual(bool(comparison['grouped_readback']['issues']), not reads)
+                else:
+                    self.assertNotIn('grouped_readback', comparison)
+
+    def test_grouped_comparison_rejects_unmatched_inputs_controls_and_starts(self):
+        baseline, trial = self.grouped_arm(False), self.grouped_arm(True)
+        for obj, change in (
+                (trial['binary_identity'], dict(app_sha256='e' * 64)),
+                (trial, dict(package_manifest_sha256=None)),
+                (trial['runtime'], dict(grouped_readback_enabled=False)),
+                (baseline['cases'][0], dict(receipt_version=7)),
+                (baseline['cases'][0], dict(matched_text_readbacks=1)),
+                (baseline['cases'][0], dict(model_unused=True)),
+                (trial['cases'][0], dict(outcome='missing_receipt')),
+                (baseline['cases'][1], dict(outcome='harness_failure')),
+                (trial['cases'][1], dict(outcome='collection_without_receipt'))):
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertTrue(panel.grouped_readback_issues(panel.compare_panels(baseline, trial)))
+        for change in (dict(model_entry_order_requested=False), dict(detail_zoom_requested=True)):
+            with (self.subTest(change=change), patch.dict(baseline['compiled_identity'], change),
+                  patch.dict(trial['compiled_identity'], change)):
+                self.assertTrue(panel.grouped_readback_issues(panel.compare_panels(baseline, trial)))
+        with (patch.dict(baseline['cases'][0], outcome='missing_receipt'),
+              patch.dict(trial['cases'][0], outcome='missing_receipt')):
+            self.assertTrue(panel.grouped_readback_issues(panel.compare_panels(baseline, trial)))
+        self.assertTrue(panel.grouped_readback_issues(panel.compare_panels(trial, baseline)))
+        with self.assertRaises(SystemExit) as error:
+            self.run_grader('--compare-grouped-readback', '--receipt', 'trial', partition='development')
+        self.assertEqual(error.exception.code, 2)
 
     def test_interrupted_write_leaves_the_destination_available_for_retry(self):
         def partial_write(_report, stream, **_kwargs):
@@ -1222,6 +1282,20 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         admission['decode_timing']['reasoning_tokens'] += 10
         return field, proof, check, image
 
+    def test_grouped_and_retained_screenshot_names_follow_the_recorders_sequence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('0001.png', '9999.png', '10000.png', '4294967295.png'):
+                data = name.encode()
+                (root / name).write_bytes(data)
+                row = dict(image=name, sha256=hashlib.sha256(data).hexdigest())
+                corpus.check_grouped_capture_names([], [row])
+                self.assertEqual(corpus.retained_image(row, root), data)
+            for name in (None, '0000.png', '123.png', '00001.png', '4294967296.png',
+                         '٠٠٠١.png', '0012.png\n', '../0001.png'):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    corpus.check_grouped_capture_names([], [dict(image=name)])
+
     @unittest.skipUnless(grouped_pixels_available(), 'Requires pinned Pillow for grouped readback')
     def test_grouped_capture_numbers_are_unique_even_with_identical_pixels(self):
         field, _, _, _ = self.grouped_text_readback()
@@ -1273,6 +1347,10 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 (initial, dict(observations=[full])), (initial, dict(observations=[full, dict(other, label='Πόλη')])),
                 (initial, dict(observations=[full, dict(other, visible_value=value)])),
                 (initial, dict(observations=[full, dict(other, label='Άλλη — Πόλη')])),
+                (initial, dict(observations=[full, dict(other, label='Άλλη — ΠΌΛΗ')])),
+                (initial, dict(observations=[full, dict(other, label='Άλλη—Πόλη')])),
+                (initial, dict(observations=[full, dict(other, label='Άλλη —\u00a0Πόλη ')])),
+                (initial, dict(observations=[dict(full, label=full['label'].lower()), other])),
                 (regions, dict(captions=[])), (regions, dict(control=[0, .5, True, .75])),
                 (regions, dict(control=[0, .499, 1, .75])), (focused, dict(label_bounds=[0, -1, 1, .5])),
                 (field, dict(detail_sha256='0' * 64)), (focused, dict(sha256='0' * 64)),
@@ -2382,6 +2460,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             receipt['sources']['tools\\verify_grouped_pixels.py'] = '8' * 64
             trial = summarize()
             self.assertTrue(trial['compiled_identity']['grouped_readback_requested'])
+            self.assertEqual(trial['cases'][0]['receipt_version'], 8)
             self.assertEqual(trial['cases'][0]['matched_text_readbacks'], 0)
             self.assertIsNone(trial['runtime'])
         other_url = hashlib.sha256(b'https://fixture.invalid/other').hexdigest()

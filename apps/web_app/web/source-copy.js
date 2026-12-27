@@ -481,7 +481,8 @@
       section.append(el('p', missing === 1 ? 'One embedded page could not be inspected.'
         : `${missing} embedded pages could not be inspected.`, 'review-label'));
     }
-    if (preview.truncated || (!missing && preview.uninspected_frames) || preview.replay?.blocked || hasUnsupported) {
+    const partial = preview.truncated || (!missing && preview.uninspected_frames) || preview.replay?.blocked || hasUnsupported;
+    if (partial) {
       section.append(el('p', 'Some frames or resources were unavailable in this copy.', 'review-label'));
     }
     for (const notice of (Array.isArray(preview.notices) ? preview.notices.slice(0, 5) : [])) {
@@ -496,6 +497,33 @@
       const number = Number(view.image.slice(0, -4));
       return /^(?:\d{4}|[1-9]\d{4,9})\.png$/.test(view.image) && number > 0 && number <= 0xffffffff
         && /^[0-9a-f]{64}$/.test(view.sha256);
+    }
+    /** Walk only connected sections of this same page or frame to its last field checks. */
+    function previousChecks() {
+      if (!lastStop || options.recordComplete === false || missing > 0 || partial) return -1;
+      const to = count(lastStop.view), wall = captures[to - 1];
+      if (!supportedView(wall) || wall.review_observation || !count(wall.scope_view)
+          || captures[wall.scope_view - 1]?.kind !== wall.kind
+          || rehearsal?.halted !== true || lastStop !== transitions.at(-1)
+          || !['page_needs_review','required_fields_unverified'].includes(lastStop.reason)
+          || (rehearsal.visual_gate?.required && rehearsal.visual_gate.available !== true)
+          || preview.model_admission?.mode === 'unavailable' || !Array.isArray(rehearsal.fields)
+          || preparationArchiveIssue(preview) || reviewInputIssues(preview, options).length) return -1;
+      // A read-only list or a dropdown inspection can advance without a new field check.
+      const from = rehearsal.fields.findLast(item => count(item?.view) && item.view < to)?.view;
+      if (!from || from < wall.scope_view) return -1;
+      for (let view = to - 1, i = transitions.length - 2; view >= from; --view, --i) {
+        const step = transitions[i], prior = captures[view - 1], next = captures[view];
+        if (step?.view !== view || prior?.kind !== wall.kind || prior.scope_view !== wall.scope_view
+            || prior.review_observation || prior.independent_entry?.blocked !== false || !count(prior.section)
+            || !(step.status === 'advanced' && step.to === view + 1 && prior.section + 1 === next.section
+              || step.status === 'conditional_reinspection' && step.next_view === view + 1
+                && prior.section === next.section)) return -1;
+      }
+      const checks = rehearsal.fields.filter(item => item?.view === from);
+      return checks.every(item => item.status === 'visually_matched' && item.native_verified === true
+        && !item.sensitive && !item.attachment && ['text','number','month','select','radio'].includes(item.kind)
+        && savedImageReference(item)) ? from - 1 : -1;
     }
     /** Offer the saved combined image only for a grouped post-entry read. */
     function appendRecheckedField(field) {
@@ -578,8 +606,12 @@
       }
       if (affected?.field.view === selectedView + 1) appendRecheckedField(affected.field);
       if (view.origin) details.append(el('p', view.origin, 'footnote'));
-      if (supportedView(captures[blockedView]) && selectedView !== blockedView) {
-        details.append(savedViewButton('View where entry stopped', blockedView));
+      const previous = previousChecks();
+      const returnView = selectedView === previous ? lastStop.view - 1 : blockedView;
+      if (previous >= 0 && selectedView === lastStop.view - 1) {
+        details.append(savedViewButton('Review previous field checks', previous));
+      } else if (supportedView(captures[returnView]) && selectedView !== returnView) {
+        details.append(savedViewButton('View where entry stopped', returnView));
       } else if (view.kind === 'page' && !reviewOnly && count(view.field_count) === 0
           && !view.fields?.length && verifiedReview < 0 && !stopNotice && formFrames.size) {
         if (formFrames.size === 1) {
@@ -1646,7 +1678,7 @@
         if (['interrupted', 'failed', 'cancelled'].includes(saved.status) && saved.retained_preparation) {
           body.replaceChildren(el('p', description(saved), 'review-label'));
         } else if (saved.kind === 'recorded_preview' && saved.preview) {
-          body.replaceChildren(previewView(saved.preview, el, options));
+          body.replaceChildren(previewView(saved.preview, el, {...options, recordComplete:saved.status === 'complete'}));
         } else if (saved.archive_written === true) {
           body.replaceChildren(
             outlineView(saved.form_outline, el, options),

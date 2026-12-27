@@ -600,6 +600,20 @@ class PreparationPanelTests(unittest.TestCase):
         self.assertFalse(receipt["complete"])
         self.assertNotIn("evaluation", receipt)
 
+    def test_overlapping_build_and_grader_inputs_are_read_once_per_snapshot(self):
+        common = str(Path('tools/form_corpus.py'))
+        extra = str(Path('tools/verify_grouped_pixels.py'))
+        with (patch.object(preparation, 'source_snapshot', side_effect=[{common: 'first'}, {common: 'next'}]),
+              patch.object(preparation, 'digest', return_value='separate') as read):
+            for version in ('first', 'next'):
+                sources, qualifier = preparation.preparation_source_state()
+                self.assertEqual(sources[common], version)
+                self.assertEqual(qualifier[common], version)
+                self.assertEqual(qualifier[extra], 'separate')
+            files = [call.args[0] for call in read.call_args_list]
+            self.assertNotIn(preparation.REPO / common, files)
+            self.assertEqual(files.count(preparation.REPO / extra), 2)
+
     def test_panel_executable_drift_is_detected_before_starting_ui(self):
         args = argparse.Namespace(fixture=None, interrupt=False)
         state = ({"tracked": "same"}, {})

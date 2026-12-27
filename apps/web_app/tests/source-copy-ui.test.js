@@ -565,6 +565,95 @@ function harness(api, onFinished, latest = () => null) {
   handoffSelect.value='0';
   handoffSelect.listeners.change();
   assert(find(handoff,node => node.textContent==='Email · Text and image match'));
+  {
+    const page = {kind:'page', section:1, scope_view:1, independent_entry:{blocked:false},
+      field_count:1, fields:[{label:'Schedule',kind:'select'}]};
+    const checked = {view:1, label:'Schedule', kind:'select', image:'0005.png', sha256:digest,
+      native_verified:true, status:'visually_matched', native_value:'Morning', intended_value:'Morning'};
+    const back = root => button(root,'Review previous field checks');
+    const saved = (views,steps,fields=[checked],reason='required_fields_unverified') =>
+      ({views,rehearsal:{scope:'fictional_saved_form',halted:true,fields,
+        sections:[...steps,{view:views.length,status:'stopped',reason}]}});
+    const advance = view => ({view,status:'advanced',to:view+1,control:'Continue'});
+    const update = view => ({view,status:'conditional_reinspection',next_view:view+1});
+    const required = saved([page,page],[update(1)]);
+    const blocked = saved([page,{...page,section:2,independent_entry:{blocked:true}}],
+      [advance(1)],[checked],'page_needs_review');
+    for (const record of [required,blocked]) {
+      const calls = [];
+      let finishImage;
+      const panel = harness(async (route,body) => {
+        calls.push({route,...body});
+        if (route === '/api/attempts/screenshot') return new Promise(resolve => { finishImage = resolve; });
+        return {job_id:'job',attempt_id:'saved',details:{kind:'recorded_preview',status:'complete',preview:record}};
+      }).saved('job','saved');
+      panel.open = true;
+      await panel.listeners.toggle();
+      const select = find(panel,node => node.tag==='select');
+      if (record === blocked) button(panel,'Open manual review').listeners.click();
+      assert.equal(select.value,'1');
+      back(panel).listeners.click();
+      assert.equal(select.value,'0');
+      assert(select.focused && !find(panel,node => node.textContent.includes('Morning')));
+      assert.deepEqual(calls,[{route:'/api/attempts/source-page-details',id:'job',attempt_id:'saved'}]);
+      const pending = button(panel,'View field image').listeners.click();
+      button(panel,'View where entry stopped').listeners.click();
+      finishImage({name:checked.image,sha256:digest,image_base64:'fixture'});
+      await pending;
+      assert.equal(select.value,'1');
+      assert(back(panel) && !find(panel,node => node.tag==='img'));
+      assert.equal(calls.length,2);
+      assert.deepEqual(calls[1],{route:'/api/attempts/screenshot',id:'job',attempt_id:'saved',name:checked.image});
+    }
+    const render = (record, options={}) => harness(async () => {}).preview(record,options);
+    const list = {...page,section:2,field_count:0,fields:[]};
+    const frame = {...page,kind:'frame',scope_view:2};
+    const secondCheck = {...checked,view:2};
+    for (const [record,index] of [
+      [saved([page,list,{...page,section:3}],[advance(1),advance(2)]),'0'],
+      [saved([page,page,page],[update(1),update(2)]),'0'],
+      [saved([page,frame,frame],[{view:1,status:'stopped',reason:'no_forward_control'},update(2)],
+        [checked,secondCheck]),'1'],
+    ]) {
+      const panel = render(record);
+      back(panel).listeners.click();
+      assert.equal(find(panel,node => node.tag==='select').value,index);
+      button(panel,'View where entry stopped').listeners.click();
+      assert.equal(find(panel,node => node.tag==='select').value,'2');
+    }
+    for (const change of [{kind:'file'},{sensitive:true},{native_verified:false},{status:'changed_after_entry'},{image:null}]) {
+      assert(!back(render(saved([page,page,page],[update(1),update(2)],[checked,{...secondCheck,...change}]))));
+    }
+    for (const invalid of [
+      saved([page,list,{...page,section:3}],[{...advance(1),to:3},advance(2)]),
+      saved([page,frame,{...frame,scope_view:3}],[update(2)],[secondCheck]),
+      saved([page,{...page,section:2}],[update(1)]),
+      {...required,truncated:true},
+      {...required,uninspected_frames:1},
+      {...required,replay:{blocked:1}},
+      {...required,rehearsal:{...required.rehearsal,visual_gate:{required:true,available:false}}},
+      {...required,model_admission:{mode:'unavailable'}},
+    ]) assert(!back(render(invalid)));
+    const lowMemory = render({...required,model_admission:{memory:{stop_reason:'host_memory'}}});
+    const wall = find(lowMemory,node => node.tag==='select');
+    wall.value='1';
+    wall.listeners.change();
+    assert(!back(lowMemory) && find(lowMemory,node => node.textContent.includes('system memory ran low')));
+    const partial = harness(async () => ({job_id:'job',attempt_id:'saved',
+      details:{kind:'recorded_preview',status:'interrupted',preview:required}})).saved('job','saved');
+    partial.open=true;
+    await partial.listeners.toggle();
+    assert.equal(find(partial,node => node.tag==='select').value,'1');
+    assert(!back(partial));
+    const source = {scope:'saved_candidate_materials',facts_selected:true,snapshot_sha256:digest};
+    const candidate = {...required,verified_candidate_inputs:source,candidate_profile_current:true,candidate_facts_current:true,
+      preparation_archive:{status:'saved',name:'preparation-manifest.json',bytes:660,files:5,sha256:digest},
+      rehearsal:{...required.rehearsal,scope:source.scope,candidate_source:source}};
+    assert(back(render(candidate)));
+    assert(!back(render({...candidate,candidate_profile_current:false})));
+    assert(!back(render(candidate,{currentCandidateFacts:null})));
+    assert(!back(render({...candidate,verified_candidate_inputs:null})));
+  }
   const summaryRecord = {scope:'offline_saved_summary',status:'pending_manual_review',
     expected_count:2,matched_count:1,
     comparisons:[{key:{sections:['Contact'],label:'Email'},status:'native_value_differs'}]};
