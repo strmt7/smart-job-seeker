@@ -572,6 +572,15 @@ impl From<DriverError> for ClickFailure {
     }
 }
 
+/// The inspected trigger remains the question even when its popup is
+/// rendered elsewhere. Pointer movement can reassign it before the press.
+#[derive(Clone, Copy)]
+struct RecordedChoiceTarget<'a> {
+    selector: &'a str,
+    question: &'a waypoint_applications::driver::NativeQuestion,
+    non_read_before: u64,
+}
+
 enum ClickGuard<'a> {
     Ordinary,
     NonSubmit,
@@ -592,7 +601,7 @@ enum ClickGuard<'a> {
     RecordedCombobox {
         popup: &'a str,
         expanded: bool,
-        non_read_before: u64,
+        target: RecordedChoiceTarget<'a>,
     },
     RadioOption {
         label: &'a str,
@@ -602,7 +611,10 @@ enum ClickGuard<'a> {
         label: &'a str,
         list_id: &'a str,
         owner_selector: &'a str,
-        recorded_selection: Option<&'a waypoint_applications::driver::SelectSnapshot>,
+        recorded_selection: Option<(
+            &'a waypoint_applications::driver::SelectSnapshot,
+            RecordedChoiceTarget<'a>,
+        )>,
     },
 }
 
@@ -3499,12 +3511,11 @@ impl CdpDriver {
         } else {
             scope_identity
         };
-        Ok(LiveForm::from_scoped_inspection(
-            schema,
-            walls,
-            reviews,
-            scope_identity,
-        ))
+        let form = LiveForm::from_scoped_inspection(schema, walls, reviews, scope_identity);
+        Ok(match self.review_identity.latest.as_ref() {
+            Some(snapshot) => form.with_native_questions(snapshot.questions()),
+            None => form,
+        })
     }
 
     /// Inspect rendered visibility and derive a structural selector without changing the page.
@@ -3602,7 +3613,7 @@ impl CdpDriver {
             // including when all members have no owner. Keep other trees separate.
             const tree = this.getRootNode();
             let formIndex = null;
-            if (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement) {
+            if (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement || this instanceof HTMLButtonElement) {
                 const owner = this.form;
                 if (owner !== null) {
                     const forms = tree === this.ownerDocument ? tree.forms : tree.querySelectorAll('form');
@@ -4336,15 +4347,15 @@ impl CdpDriver {
                         reviews: mut embedded_reviews,
                         pending_frames: child_pending,
                     } = self.read_form_document(url, &child)?;
-                    if !embedded.fields.is_empty() {
-                        native_documents.push(native);
-                    }
                     pending_frames |= child_pending;
                     if schema.fields.len().saturating_add(embedded.fields.len()) > 160 {
                         return Err(DriverError("Form has too many controls for one inspection; manual review is needed".into()));
                     }
                     let child_prefix =
                         format!("{prefix}waypoint-shadow:{host_backend}:{root_backend}:");
+                    if !embedded.fields.is_empty() {
+                        native_documents.push(native.map(|doc| doc.in_scope(&child_prefix)));
+                    }
                     for field in &mut embedded.fields {
                         field.selector = format!("{child_prefix}{}", field.selector);
                         for section in &mut field.context.sections {
@@ -4465,9 +4476,6 @@ impl CdpDriver {
                         reviews: mut embedded_reviews,
                         pending_frames: child_pending,
                     } = self.read_form_document(url, &child)?;
-                    if !embedded.fields.is_empty() {
-                        native_documents.push(native);
-                    }
                     pending_frames |= child_pending;
                     inline_inspections.inspected(frame_backend, document_backend);
                     if schema.fields.len().saturating_add(embedded.fields.len()) > 160 {
@@ -4475,6 +4483,9 @@ impl CdpDriver {
                     }
                     let child_prefix =
                         format!("{prefix}waypoint-frame:{frame_backend}:{document_backend}:");
+                    if !embedded.fields.is_empty() {
+                        native_documents.push(native.map(|doc| doc.in_scope(&child_prefix)));
+                    }
                     for field in &mut embedded.fields {
                         field.selector = format!("{child_prefix}{}", field.selector);
                         for section in &mut field.context.sections {
@@ -5707,7 +5718,21 @@ impl CdpDriver {
         selector: &str,
         guard: ClickGuard<'_>,
     ) -> Result<(), ClickFailure> {
-        let locator = self.control_dom_locator(node)?;
+        let choice_target = match guard {
+            ClickGuard::RecordedCombobox { target, .. }
+            | ClickGuard::ChoiceOption {
+                recorded_selection: Some((_, target)),
+                ..
+            } => Some(target),
+            _ => None,
+        };
+        // Reinspection after hover refreshes CDP frontend ids. Keep the
+        // original option or trigger through that read.
+        let locator = if choice_target.is_some() {
+            json!({"backendNodeId":self.backend_node_id(node)?})
+        } else {
+            self.control_dom_locator(node)?
+        };
         #[cfg(windows)]
         let locator = if let ClickGuard::RecordedSection { navigation, .. } = guard {
             let backend = self.backend_node_id(node)?;
@@ -5803,6 +5828,15 @@ impl CdpDriver {
         if let ClickGuard::RecordedSection { navigation, .. } = guard {
             navigation.recheck(self, selector)?;
         }
+        if let Some(target) = choice_target {
+            let current = self.inspect_current()?;
+            if current.native_question(target.selector) != Some(target.question) {
+                return Err(DriverError(
+                    "The saved dropdown changed ownership. Inspect it again.".into(),
+                )
+                .into());
+            }
+        }
         let resolved = self
             .cdp
             .call("DOM.resolveNode", locator.clone())
@@ -5842,7 +5876,7 @@ impl CdpDriver {
                 recorded_selection,
             } => {
                 json!({"kind":"option","label":label,"list_id":list_id,"owner_selector":owner_selector,
-                    "recorded_selection":recorded_selection})
+                    "recorded_selection":recorded_selection.map(|(selection, _)| selection)})
             }
         };
         let mut guard_value = guard_value;
@@ -6018,11 +6052,8 @@ impl CdpDriver {
         {
             self.stop_if_non_read_request_observed(non_read_before)?;
         }
-        if let ClickGuard::RecordedCombobox {
-            non_read_before, ..
-        } = guard
-        {
-            self.stop_if_non_read_request_observed(non_read_before)?;
+        if let Some(target) = choice_target {
+            self.stop_if_non_read_request_observed(target.non_read_before)?;
         }
         self.cdp
             .call_session(

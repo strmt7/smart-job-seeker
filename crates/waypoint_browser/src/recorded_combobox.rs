@@ -1,5 +1,5 @@
 //! A select-only control in a recorded form, with a same-document listbox.
-use super::{derr, CdpDriver, ClickGuard, DriverError, CHOICE_LIST_RESOLVER};
+use super::{derr, CdpDriver, ClickGuard, DriverError, RecordedChoiceTarget, CHOICE_LIST_RESOLVER};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -283,13 +283,13 @@ impl CdpDriver {
     /// unstable observation or load timeout. May leave the list open on failure.
     pub(super) fn load_recorded_combobox_options(
         &mut self,
-        selector: &str,
-        backend: u64,
+        target: RecordedChoiceTarget<'_>,
         original: &RecordedCombobox,
-        non_read_before: u64,
         mut stable: impl FnMut(&mut Self) -> Result<bool, DriverError>,
     ) -> Result<(Vec<String>, bool), DriverError> {
         self.require_recorded_frames()?;
+        let selector = target.selector;
+        let backend = target.question.control;
         let owner = |driver: &mut Self| {
             let node = driver.node_id(selector)?.ok_or_else(review_combobox)?;
             (driver.backend_node_id(node)? == backend)
@@ -312,7 +312,7 @@ impl CdpDriver {
                     ClickGuard::RecordedCombobox {
                         popup: &original.popup,
                         expanded: !expanded,
-                        non_read_before,
+                        target,
                     },
                 )?;
                 let deadline = Instant::now() + driver.load_wait;
@@ -377,13 +377,13 @@ impl CdpDriver {
     /// readback timeout. An error does not establish that no selection occurred.
     pub(super) fn enter_recorded_combobox(
         &mut self,
-        selector: &str,
+        target: RecordedChoiceTarget<'_>,
         label: &str,
         original: &RecordedCombobox,
-        non_read_before: u64,
         mut check: impl FnMut(&mut Self, bool) -> Result<(), DriverError>,
     ) -> Result<RecordedComboboxSelection, DriverError> {
         self.require_recorded_frames()?;
+        let selector = target.selector;
         let wanted = original
             .options
             .iter()
@@ -412,13 +412,16 @@ impl CdpDriver {
             return Err(review_combobox());
         }
         let backend = self.recorded_field_backend(selector)?;
+        if backend != target.question.control {
+            return Err(review_combobox());
+        }
         if !original.expanded {
             self.open_choice_guarded(
                 selector,
                 ClickGuard::RecordedCombobox {
                     popup: &original.popup,
                     expanded: false,
-                    non_read_before,
+                    target,
                 },
             )?;
         }
@@ -448,7 +451,7 @@ impl CdpDriver {
                 label,
                 list_id: &popup,
                 owner_selector: selector,
-                recorded_selection: Some(wanted),
+                recorded_selection: Some((wanted, target)),
             },
         )?;
         let proof = RecordedComboboxSelection {

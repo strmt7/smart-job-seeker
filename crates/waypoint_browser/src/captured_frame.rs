@@ -394,7 +394,7 @@ pub struct RecordedFieldCapture {
     value_comparison: &'static str,
     file_group_label: Option<String>,
     file_group_context: Option<waypoint_applications::form_mapping::FormFieldContext>,
-    binding: Option<RecordedFieldBinding>,
+    binding: RecordedFieldBinding,
     continuation: Option<LiveForm>,
 }
 
@@ -814,7 +814,10 @@ impl RecordedViewDocument {
 pub struct RecordedReviewBinding {
     document: RecordedViewDocument,
     form: LiveForm,
-    controls: std::collections::HashMap<String, (FormField, u64)>,
+    controls: std::collections::HashMap<
+        String,
+        (FormField, waypoint_applications::driver::NativeQuestion),
+    >,
 }
 
 #[cfg(windows)]
@@ -860,9 +863,7 @@ impl RecordedFieldCapture {
 
     /// Use only after current native verification, to avoid reentering a field.
     pub fn matches_field(&self, field: &FormField) -> bool {
-        self.binding
-            .as_ref()
-            .is_some_and(|binding| binding.field == *field)
+        self.binding.field == *field
     }
 
     /// Selector recorded by the entry command. Native binding checks still
@@ -2123,7 +2124,7 @@ impl CdpDriver {
             document.container.frame.as_str(),
             InlineRecordedScope::frame,
         );
-        let backend = self.recorded_field_backend(selector)?;
+        let question = form.native_question(selector).ok_or_else(review_combobox)?;
         let non_read_before = self.observed_non_read_requests()?;
         let transport_before = self.verify_recorded_transport_activity(None)?;
         let stable = |driver: &mut Self| -> Result<bool, DriverError> {
@@ -2172,10 +2173,12 @@ impl CdpDriver {
             self.verify_recorded_field(capture)?;
         }
         let (options, open) = self.load_recorded_combobox_options(
-            selector,
-            backend,
+            RecordedChoiceTarget {
+                selector,
+                question,
+                non_read_before,
+            },
             &original,
-            non_read_before,
             stable,
         )?;
         let current = self.inspect_current()?;
@@ -2184,7 +2187,8 @@ impl CdpDriver {
         if current.schema != expected
             || current.walls != form.walls
             || current.independent_field_entry_blocked()
-            || self.recorded_field_backend(selector)? != backend
+            || current.native_question(selector) != Some(question)
+            || self.recorded_field_backend(selector)? != question.control
             || self.recorded_control_identity(&current, selector)? != control
         {
             return Err(review_combobox());
@@ -2506,15 +2510,13 @@ impl CdpDriver {
         } else {
             None
         };
-        // A child can replace the parent's controls while preserving their
-        // values. Retain the native binding even for non-progressive entry.
-        #[cfg(windows)]
-        let mixed = self.mixed_frame.is_some();
-        #[cfg(not(windows))]
-        let mixed = false;
-        let backend = (progressive || mixed || matches!(kind, RecordedFieldKind::Select))
-            .then(|| self.recorded_field_backend(selector))
-            .transpose()?;
+        // A matching label, value and node can survive transfer to a different
+        // form. Bind the original question even for single-field rehearsals.
+        let question = form.native_question(selector).ok_or_else(review)?;
+        let backend = self.recorded_field_backend(selector)?;
+        if question.control != backend {
+            return Err(review());
+        }
         let network_before = self.observed_non_read_requests()?;
         #[cfg(windows)]
         let transport_before = self.verify_recorded_transport_activity(None)?;
@@ -2553,10 +2555,8 @@ impl CdpDriver {
             kind: kind.visual_target(),
         })?;
         check_scope(self, "after the field image review")?;
-        if let Some(backend) = backend {
-            if self.recorded_field_backend(selector)? != backend {
-                return Err(review());
-            }
+        if self.recorded_field_backend(selector)? != backend {
+            return Err(review());
         }
         self.stop_if_non_read_request_observed(network_before)?;
         for capture in verified_fields {
@@ -2587,11 +2587,7 @@ impl CdpDriver {
                     {
                         return Err(review());
                     }
-                    self.finish_recorded_text(
-                        selector,
-                        backend.ok_or_else(review)?,
-                        network_before,
-                    )?;
+                    self.finish_recorded_text(selector, backend, network_before)?;
                     if self.recorded_document()? != document {
                         return Err(review());
                     }
@@ -2607,7 +2603,7 @@ impl CdpDriver {
             RecordedFieldKind::Select | RecordedFieldKind::Radio => {
                 let before_choice = if progressive {
                     let observed = self.recorded_choice_state(form, selector);
-                    if Some(self.recorded_field_backend(selector)?) != backend {
+                    if self.recorded_field_backend(selector)? != backend {
                         return Err(review());
                     }
                     self.stop_if_non_read_request_observed(network_before)?;
@@ -2644,7 +2640,7 @@ impl CdpDriver {
                 };
                 if !selected {
                     #[cfg(windows)]
-                    if progressive && self.recorded_choice_loading(backend.ok_or_else(review)?)? {
+                    if progressive && self.recorded_choice_loading(backend)? {
                         return Err(DriverError(
                             "The saved form is still loading before choice entry; inspect it again"
                                 .into(),
@@ -2681,10 +2677,15 @@ impl CdpDriver {
                             },
                         )?;
                     } else if let Some(choice) = combobox.as_ref() {
-                        let proof = self.enter_recorded_combobox(selector, value, choice, network_before, |driver, before_selection| {
+                        let target = RecordedChoiceTarget {
+                            selector,
+                            question,
+                            non_read_before: network_before,
+                        };
+                        let proof = self.enter_recorded_combobox(target, value, choice, |driver, before_selection| {
                             driver.stop_if_non_read_request_observed(network_before)?;
                             if driver.recorded_document()? != document
-                                || Some(driver.recorded_field_backend(selector)?) != backend
+                                || driver.recorded_field_backend(selector)? != backend
                             {
                                 return Err(review());
                             }
@@ -2718,7 +2719,7 @@ impl CdpDriver {
                     #[cfg(windows)]
                     if let Some(choice_document) = choice_document.as_ref() {
                         self.wait_recorded_choice_ready(
-                            backend.ok_or_else(review)?,
+                            backend,
                             choice_document,
                             network_before,
                             choice_transport,
@@ -2810,7 +2811,9 @@ impl CdpDriver {
                     current.walls != form.walls, form.shares_inspected_native_scope(&current),
                 )));
             }
-            if self.recorded_field_backend(selector)? != backend.ok_or_else(review)? {
+            if current.native_question(selector) != Some(question)
+                || self.recorded_field_backend(selector)? != backend
+            {
                 return Err(DriverError(
                     "The edited control changed its native identity during entry".into(),
                 ));
@@ -2818,13 +2821,13 @@ impl CdpDriver {
             for capture in verified_fields {
                 self.verify_recorded_field(capture)?;
             }
-            Some(current)
+            current
         } else {
             check_scope(self, "after field entry")?;
-            if mixed && self.recorded_field_backend(selector)? != backend.ok_or_else(review)? {
+            if self.recorded_field_backend(selector)? != backend {
                 return Err(review());
             }
-            mixed.then(|| form.clone())
+            form.clone()
         };
         self.verify_recorded_command(&command, selection.as_ref())?;
         self.observed_non_read_requests()?;
@@ -2834,23 +2837,17 @@ impl CdpDriver {
             self.verify_recorded_transport_activity(Some(transport_before))?;
         }
         let file_group_label = unique_file_group_label(form, field);
-        let continuation = post_form
-            .as_ref()
-            .filter(|current| *current != form)
-            .cloned();
-        let binding = match (backend, post_form) {
-            (Some(backend), Some(form)) => Some(RecordedFieldBinding {
-                field: form
-                    .schema
-                    .fields
-                    .iter()
-                    .find(|field| field.selector == selector)
-                    .ok_or_else(review)?
-                    .clone(),
-                backend,
-                form,
-            }),
-            _ => None,
+        let continuation = (post_form != *form).then(|| post_form.clone());
+        let binding = RecordedFieldBinding {
+            field: post_form
+                .schema
+                .fields
+                .iter()
+                .find(|field| field.selector == selector)
+                .ok_or_else(review)?
+                .clone(),
+            backend,
+            form: post_form,
         };
         Ok(RecordedFieldCapture {
             detail,
@@ -3222,16 +3219,11 @@ impl CdpDriver {
                     && binding.form.walls == form.walls
             })
             .map_or_else(std::collections::HashMap::new, |binding| binding.controls);
-        for selector in selectors {
-            let mut matches = form
-                .schema
-                .fields
-                .iter()
-                .filter(|field| &field.selector == selector);
-            if let Some(field) = matches.next().filter(|_| matches.next().is_none()) {
-                if let Ok(backend) = self.recorded_field_backend(selector) {
-                    controls.insert(selector.clone(), (field.clone(), backend));
-                }
+        for (field, question) in form.inspected_questions() {
+            if selectors.contains(&field.selector)
+                && self.recorded_field_backend(&field.selector).ok() == Some(question.control)
+            {
+                controls.insert(field.selector.clone(), (field.clone(), question.clone()));
             }
         }
         self.verify_recorded_view_document(&document)?;
@@ -3263,19 +3255,13 @@ impl CdpDriver {
                 .inspect_current()
                 .is_ok_and(|observed| observed == *current)
         {
-            binding.controls.retain(|selector, (previous, backend)| {
-                let mut matches = current
-                    .schema
-                    .fields
-                    .iter()
-                    .filter(|field| &field.selector == selector);
-                matches.next().is_some_and(|field| {
-                    field == previous
-                        && matches.next().is_none()
-                        && self
-                            .recorded_field_backend(selector)
-                            .is_ok_and(|id| id == *backend)
-                })
+            let observed: HashMap<_, _> = current
+                .inspected_questions()
+                .map(|(field, question)| (&field.selector, (field, question)))
+                .collect();
+            binding.controls.retain(|selector, (previous, question)| {
+                observed.get(selector) == Some(&(&*previous, &*question))
+                    && self.recorded_field_backend(selector).ok() == Some(question.control)
             });
             if same_document(self) {
                 return binding.controls.keys().cloned().collect();
@@ -3315,19 +3301,17 @@ impl CdpDriver {
         if self.recorded_document()? != capture.document {
             return Err(review());
         }
-        if let Some(binding) = &capture.binding {
-            let current = self.inspect_current()?;
-            if !binding.form.shares_inspected_native_scope(&current)
-                || current.walls != binding.form.walls
-                || !current
-                    .schema
-                    .fields
-                    .iter()
-                    .any(|field| field == &binding.field)
-                || self.recorded_field_backend(&binding.field.selector)? != binding.backend
-            {
-                return Err(review());
-            }
+        let binding = &capture.binding;
+        let current = self.inspect_current()?;
+        let selector = &binding.field.selector;
+        let question = binding.form.native_question(selector).ok_or_else(review)?;
+        if !binding.form.shares_inspected_native_scope(&current)
+            || current.walls != binding.form.walls
+            || !current.schema.fields.contains(&binding.field)
+            || current.native_question(selector) != Some(question)
+            || self.recorded_field_backend(selector)? != binding.backend
+        {
+            return Err(review());
         }
         if let Some(context) = &capture.file_group_context {
             let BrowserCommand::UploadFile { selector, .. } = &capture.command else {
@@ -3366,7 +3350,7 @@ impl CdpDriver {
         capture: &RecordedFieldCapture,
     ) -> Result<bool, DriverError> {
         self.require_recorded_frames()?;
-        let binding = capture.binding.as_ref().ok_or_else(review)?;
+        let binding = &capture.binding;
         if self.inspect_current()? != binding.form {
             return Err(review());
         }
@@ -3380,7 +3364,7 @@ impl CdpDriver {
         capture: &mut RecordedFieldCapture,
     ) -> Result<(), DriverError> {
         let text_before = self.verify_recorded_observation_state(capture)?;
-        let selector = &capture.binding.as_ref().ok_or_else(review)?.field.selector;
+        let selector = &capture.binding.field.selector;
         let image = if matches!(capture.kind, RecordedFieldKind::Radio) {
             self.screenshot_recorded_radio(selector, &capture.observed_value, true, false)?
         } else {

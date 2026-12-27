@@ -3,6 +3,7 @@
 //! themselves and stay out of the model prompt and portable form schema.
 use super::{CdpDriver, Control, LiveForm};
 use serde_json::Value;
+use waypoint_applications::driver::NativeQuestion;
 
 /// Fixed mutation targets in the offline embedded review fixture.
 #[cfg(all(windows, feature = "paired-ui-test"))]
@@ -217,7 +218,7 @@ pub(super) struct Document {
     root: u64,
     pub(super) step: Option<waypoint_domain::Sha256Digest>,
     controls: Vec<u64>,
-    owners: Vec<(u64, Option<u64>)>,
+    owners: Vec<NativeQuestion>,
     fields: Vec<(String, u64, bool)>,
     pub(super) hidden_required: Vec<u64>,
 }
@@ -248,15 +249,24 @@ impl Document {
         }
         let root = root["backendNodeId"].as_u64().filter(|id| *id != 0)?;
         let mut owners = Vec::with_capacity(controls.len());
+        let mut seen = std::collections::HashSet::new();
         for control in controls {
-            let id = control.backend.filter(|id| *id != 0)?;
+            let id = control.backend.filter(|id| *id != 0 && seen.insert(*id))?;
             let owner = match form_indices.get(&control.node_id) {
                 Some(index) => Some((*forms.get(*index)?)?),
                 None => None,
             };
-            owners.push((id, owner));
+            owners.push(NativeQuestion {
+                root,
+                control: id,
+                form: owner,
+                name_digest: control
+                    .attrs
+                    .get("name")
+                    .map(|name| waypoint_domain::Sha256Digest::of(name)),
+            });
         }
-        let controls = owners.iter().map(|(id, _)| *id).collect();
+        let controls = owners.iter().map(|question| question.control).collect();
         Some(Self {
             root,
             step: None,
@@ -269,6 +279,13 @@ impl Document {
 
     pub(super) fn bind_field(&mut self, selector: &str, backend: u64, required: bool) {
         self.fields.push((selector.to_owned(), backend, required));
+    }
+
+    pub(super) fn in_scope(mut self, prefix: &str) -> Self {
+        for (selector, _, _) in &mut self.fields {
+            selector.insert_str(0, prefix);
+        }
+        self
     }
 
     /// Account for every original hidden input exactly once. A remaining
@@ -330,6 +347,21 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Project only actual questions, in the same order as the form schema.
+    /// Several visible controls can represent one question (e.g. radios).
+    pub(super) fn questions(&self) -> impl Iterator<Item = (&str, &NativeQuestion)> {
+        self.documents.iter().flat_map(|doc| {
+            // Fields are emitted in control order. Skip non-projected
+            // controls without rescanning the entire document per field.
+            let mut owners = doc.owners.iter();
+            doc.fields.iter().filter_map(move |(selector, backend, _)| {
+                owners
+                    .find(|q| q.control == *backend)
+                    .map(|question| (selector.as_str(), question))
+            })
+        })
+    }
+
     fn retained_in(&self, next: &Self) -> bool {
         self.route == next.route
             && self.frame == next.frame

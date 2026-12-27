@@ -65,6 +65,17 @@ impl CompletionReview {
     }
 }
 
+/// Process-local evidence for one projected question. The name that would
+/// receive the value can change without changing an input's id or label.
+/// Keep it out of portable schemas, prompts and saved answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeQuestion {
+    pub root: u64,
+    pub control: u64,
+    pub form: Option<u64>,
+    pub name_digest: Option<waypoint_domain::Sha256Digest>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndependentFieldAccess {
     schema_identity: Option<String>,
@@ -77,6 +88,7 @@ pub struct IndependentFieldAccess {
     /// Equality with a fresh inspection must reject an old embedded scope even
     /// when its supported fields and human-readable walls are unchanged.
     native_scope_identity: Option<String>,
+    questions: Option<std::sync::Arc<[NativeQuestion]>>,
 }
 
 impl LiveForm {
@@ -126,6 +138,7 @@ impl LiveForm {
                 .then_some(completion_reviews.len()),
             page_barriers,
             native_scope_identity,
+            questions: None,
         };
         Self {
             origin: schema.origin.clone(),
@@ -133,6 +146,63 @@ impl LiveForm {
             walls,
             independent_fields: Some(Box::new(evidence)),
         }
+    }
+
+    /// Attach native evidence in schema order only when the entire inspection
+    /// agrees. A later control-scope prefix preserves that order.
+    pub fn with_native_questions<'a>(
+        mut self,
+        questions: impl IntoIterator<Item = (&'a str, &'a NativeQuestion)>,
+    ) -> Self {
+        let Some(access) = self.independent_fields.as_mut() else {
+            return self;
+        };
+        if access.questions.is_some() {
+            return self;
+        }
+        let mut questions = questions.into_iter();
+        let mut selectors = std::collections::HashSet::new();
+        let mut controls = std::collections::HashSet::new();
+        let mut bound = Vec::with_capacity(self.schema.fields.len());
+        for field in &self.schema.fields {
+            let Some((selector, question)) = questions.next() else {
+                return self;
+            };
+            if field.selector != selector
+                || !selectors.insert(selector)
+                || !controls.insert((question.root, question.control))
+                || question.control == 0
+                || question.root == 0
+                || question.form == Some(0)
+            {
+                return self;
+            }
+            bound.push(question.clone());
+        }
+        if questions.next().is_none() {
+            access.questions = Some(bound.into());
+        }
+        self
+    }
+
+    /// Validate the inspection once for a batch of review decisions. Incomplete
+    /// or ambiguous evidence yields no reusable questions.
+    pub fn inspected_questions(
+        &self,
+    ) -> impl Iterator<Item = (&crate::form_mapping::FormField, &NativeQuestion)> {
+        let questions = self
+            .independent_fields
+            .as_ref()
+            .filter(|_| !self.independent_field_entry_blocked())
+            .and_then(|access| access.questions.as_deref())
+            .unwrap_or_default();
+        self.schema.fields.iter().zip(questions)
+    }
+
+    /// Look up native evidence for a unique selector on an eligible inspection.
+    pub fn native_question(&self, selector: &str) -> Option<&NativeQuestion> {
+        self.inspected_questions()
+            .find_map(|(field, question)| (field.selector == selector).then_some(question))
     }
 
     /// Number of hidden required controls if these are the only outstanding
@@ -273,6 +343,43 @@ mod independent_field_tests {
             "context":{"sections":[{"id":"history","label":"History","inferred":false}]}
         })).unwrap());
         schema
+    }
+
+    #[test]
+    fn native_questions_require_a_complete_unique_inspection_and_follow_scoped_selectors() {
+        let first = NativeQuestion {
+            root: 1,
+            control: 2,
+            form: None,
+            name_digest: None,
+        };
+        let next = NativeQuestion {
+            control: 3,
+            ..first.clone()
+        };
+        let mut schema = field_schema("#name");
+        schema.fields.extend(field_schema("#city").fields);
+        let form = LiveForm::from_inspection(schema.clone(), vec![], vec![]);
+        for invalid in [
+            vec![("#name", &first)],
+            vec![("#city", &next), ("#name", &first)],
+            vec![("#name", &first), ("#city", &first)],
+            vec![("#name", &first), ("#city", &next), ("#other", &next)],
+        ] {
+            assert_eq!(form.clone().with_native_questions(invalid), form);
+        }
+        let questions = [("#name", &first), ("#city", &next)];
+        let bound = form.with_native_questions(questions);
+        assert_eq!(bound.native_question("#name"), Some(&first));
+        let mut scoped = bound.with_control_scope("captured:");
+        assert_eq!(scoped.native_question("captured:#city"), Some(&next));
+        assert_eq!(scoped.native_question("#city"), None);
+        scoped.schema.fields.reverse();
+        assert_eq!(scoped.native_question("captured:#name"), None);
+        schema.fields[1].selector = "#name".into();
+        let duplicate = LiveForm::from_inspection(schema, vec![], vec![])
+            .with_native_questions([("#name", &first), ("#name", &next)]);
+        assert_eq!(duplicate.native_question("#name"), None);
     }
 
     #[test]

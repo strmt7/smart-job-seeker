@@ -332,7 +332,7 @@ impl CdpDriver {
                 "The recorded control does not hold an attachment".into(),
             ));
         };
-        let binding = capture.binding.as_ref().ok_or_else(summary_changed)?;
+        let binding = &capture.binding;
         self.verify_recorded_field(capture)?;
         let (path, admitted_sha256) = self.recorded_attachment(file_name)?;
         if admitted_sha256 != prepared_sha256 {

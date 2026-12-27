@@ -833,6 +833,145 @@ fn archived_review_reuse_requires_the_same_document_and_question() {
     }
 }
 
+#[test]
+#[ignore = "explicit isolated archive with reassigned fictional questions"]
+fn recorded_answers_require_the_original_native_question() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/assigned-contact";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <form id="first"></form><form id="second"></form>
+        <fieldset id="primary"><legend>Contact</legend>
+        <label for="contact">Full name</label>
+        <input id="contact" name="applicant" form="first" required>
+        </fieldset>
+        <fieldset id="alternate"><legend>Contact</legend>
+        <label for="other">City</label><input id="other" form="second">
+        </fieldset>"#;
+    for (case, host) in [
+        ("top", None),
+        ("inline", Some("https://fictional.invalid/contact-shell")),
+    ] {
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(format!("question-{case}")),
+            url,
+            html,
+            None,
+            host,
+        );
+        let form = driver.open(host.unwrap_or(url)).unwrap();
+        assert_eq!(form.schema.fields.len(), 2, "{:?}", form.walls);
+        let selector = &form
+            .schema
+            .fields
+            .iter()
+            .find(|f| f.selector.ends_with("#contact"))
+            .unwrap()
+            .selector;
+        let capture = driver
+            .rehearse_recorded_field_progressive(&form, selector, "Jordan Sample", &[], |_| Ok(()))
+            .unwrap();
+        let all: HashSet<_> = form
+            .schema
+            .fields
+            .iter()
+            .map(|f| f.selector.clone())
+            .collect();
+        let other: HashSet<_> = all.iter().filter(|s| *s != selector).cloned().collect();
+        let mutate = |driver: &mut CdpDriver, code: &str| {
+            assert_eq!(
+                evaluate(
+                    driver,
+                    &format!(
+                        r#"(() => {{
+                const doc = document.querySelector('iframe')?.contentDocument || document;
+                const field = doc.querySelector('#contact');
+                {code}
+                return field.isConnected && field.value === 'Jordan Sample';
+            }})()"#
+                    )
+                ),
+                true
+            );
+        };
+        mutate(
+            &mut driver,
+            "doc.body.prepend(doc.createElement('form')); field.before(doc.createElement('span'));",
+        );
+        driver.verify_recorded_field(&capture).unwrap();
+        // Moving the input between identically titled groups keeps the same
+        // form, name, native node, value and displayed question.
+        let document = driver.recorded_view_document(&form).unwrap();
+        let mut binding = driver
+            .bind_recorded_review(&form, document, &all, None)
+            .unwrap();
+        mutate(
+            &mut driver,
+            "doc.querySelector('#alternate').append(field);",
+        );
+        let moved = driver.inspect_current().unwrap();
+        let question = |view: &LiveForm| {
+            view.schema
+                .fields
+                .iter()
+                .find(|f| f.selector == *selector)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(question(&form).label, question(&moved).label);
+        assert_ne!(
+            question(&form).context.sections,
+            question(&moved).context.sections
+        );
+        assert!(driver.verify_recorded_field(&capture).is_err());
+        assert_eq!(driver.retain_recorded_review(&mut binding, &moved), other);
+        mutate(&mut driver, "doc.querySelector('#primary').append(field);");
+        driver.verify_recorded_field(&capture).unwrap();
+        for (change, undo) in [
+            (
+                "field.setAttribute('form', 'second');",
+                "field.setAttribute('form', 'first');",
+            ),
+            ("field.name = 'reference';", "field.name = 'applicant';"),
+            (
+                "field.removeAttribute('form');",
+                "field.setAttribute('form', 'first');",
+            ),
+            ("field.form.replaceWith(field.form.cloneNode());", ""),
+        ] {
+            let document = driver.recorded_view_document(&form).unwrap();
+            let mut binding = driver
+                .bind_recorded_review(&form, document, &all, None)
+                .unwrap();
+            assert_eq!(driver.retain_recorded_review(&mut binding, &form), all);
+            mutate(&mut driver, change);
+            let current = driver.inspect_current().unwrap();
+            assert_eq!(current.schema, form.schema);
+            assert_ne!(current, form, "{case} stale plan accepted {change}");
+            assert!(
+                driver.verify_recorded_field(&capture).is_err(),
+                "{case} accepted {change}"
+            );
+            assert!(driver.verify_recorded_field_observation(&capture).is_err());
+            assert_eq!(
+                driver.retain_recorded_review(&mut binding, &current),
+                other,
+                "{case} {change}"
+            );
+            if !undo.is_empty() {
+                mutate(&mut driver, undo);
+                driver.verify_recorded_field(&capture).unwrap();
+            }
+        }
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["cached_non_read_replies"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
 fn qualify_archived_choice_readiness(previous_options: bool) {
     let (config, root, python) = crate::capture_session::qualification::qualification_config();
     let folder = root.join(if previous_options {
@@ -1735,6 +1874,18 @@ fn verify_office_review(html: &str, case: &str, evidence: &str) {
 fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
     for (case, html) in [
         (
+            "form-switch-on-hover",
+            DETACHED_OFFICE_FORM.replace(
+                "</script>",
+                r#"list.firstElementChild.addEventListener('mouseenter', () => {
+                    const other = document.createElement('form');
+                    other.id = 'other';
+                    document.body.append(other);
+                    office.setAttribute('form', other.id);
+                });</script>"#,
+            ),
+        ),
+        (
             "duplicate",
             DETACHED_OFFICE_FORM.replace(">East Yard</li>", ">Harbor Depot</li>"),
         ),
@@ -1837,6 +1988,12 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
                 |_| Ok(()),
             );
             assert!(refused.is_err(), "{case}");
+            if case == "form-switch-on-hover" {
+                assert_eq!(
+                    evaluate(&mut driver, "document.getElementById('office').form.id"),
+                    json!("other")
+                );
+            }
             assert_eq!(
                 evaluate(&mut driver, "window.optionPresses"),
                 json!(0),
