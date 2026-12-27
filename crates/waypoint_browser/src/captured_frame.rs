@@ -2596,7 +2596,7 @@ impl CdpDriver {
                             },
                         )?;
                     } else if let Some(choice) = combobox.as_ref() {
-                        let proof = self.enter_recorded_combobox(selector, value, choice, |driver, before_selection| {
+                        let proof = self.enter_recorded_combobox(selector, value, choice, network_before, |driver, before_selection| {
                             driver.stop_if_non_read_request_observed(network_before)?;
                             if driver.recorded_document()? != document
                                 || Some(driver.recorded_field_backend(selector)?) != backend

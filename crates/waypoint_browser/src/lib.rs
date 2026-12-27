@@ -589,7 +589,6 @@ enum ClickGuard<'a> {
         non_read_before: u64,
     },
     ClosedCombobox,
-    #[cfg(windows)]
     RecordedCombobox {
         popup: &'a str,
         expanded: bool,
@@ -1586,6 +1585,14 @@ impl CdpDriver {
     /// Open one already identified, closed ARIA combobox. The caller is
     /// responsible for policy, explicit review, and recording the action.
     pub fn open_custom_choice(&mut self, selector: &str) -> Result<CustomChoice, DriverError> {
+        self.open_choice_guarded(selector, ClickGuard::ClosedCombobox)
+    }
+
+    fn open_choice_guarded(
+        &mut self,
+        selector: &str,
+        guard: ClickGuard<'_>,
+    ) -> Result<CustomChoice, DriverError> {
         let inventory = self.page_custom_choices()?;
         let matching: Vec<_> = inventory
             .choices
@@ -1600,7 +1607,7 @@ impl CdpDriver {
         let node = self
             .node_id(selector)?
             .ok_or_else(|| DriverError("Choice disappeared; review it manually".into()))?;
-        self.click_node_guarded(node, selector, ClickGuard::ClosedCombobox)?;
+        self.click_node_guarded(node, selector, guard)?;
         for _ in 0..4 {
             self.cdp.pump(Duration::from_millis(200));
             let fresh = self.page_custom_choices()?;
@@ -5845,7 +5852,6 @@ impl CdpDriver {
                 json!({"kind":"recorded-dialog","label":label,"dialog_selector":dialog_selector,"dialog_text":dialog_text})
             }
             ClickGuard::ClosedCombobox => json!({"kind":"combobox"}),
-            #[cfg(windows)]
             ClickGuard::RecordedCombobox {
                 popup, expanded, ..
             } => json!({"kind":"recorded-combobox","popup":popup,"expanded":expanded}),
@@ -5905,9 +5911,10 @@ impl CdpDriver {
                 if (!recordedSectionButton(this, guard.label, guard.inventory_limit)) return 'unsafe';
             }
             if (guard.kind === 'combobox' && ((this.getAttribute('role') || '').toLowerCase() !== 'combobox' || (this.getAttribute('aria-expanded') || '').toLowerCase() !== 'false')) return false;
+            /*CHOICE_LIST_RESOLVER*/
+            /*RECORDED_SELECT_OWNER*/
             if (guard.kind === 'recorded-combobox') {
-                /*CHOICE_LIST_RESOLVER*/
-                if (!this.matches('button[type="button" i][role="combobox" i]') || this.isContentEditable
+                if (!selectOwner(this)
                     || this.closest('[inert],[aria-busy="true" i],[aria-readonly="true" i]')
                     || this.hasAttribute('formaction') || this.hasAttribute('formmethod') || this.hasAttribute('formtarget')
                     || this.getAttribute('aria-expanded') !== String(guard.expanded)
@@ -5930,7 +5937,6 @@ impl CdpDriver {
                 if(new Set(labels).size!==labels.length || optionName(this)!==guard.label) return false;
             }
             if (guard.kind === 'option') {
-                /*CHOICE_LIST_RESOLVER*/
                 if (this.closest('[aria-hidden="true" i]')) return false;
                 const root = this.getRootNode(), list = this.closest('[role="listbox"]');
                 const label = (this.getAttribute('aria-label') || this.innerText || '').trim().replace(/\s+/g,' ');
@@ -5944,8 +5950,7 @@ impl CdpDriver {
                 if (guard.recorded_selection) {
                     const expected = guard.recorded_selection, owner = owners[0];
                     const value = this.getAttribute('data-value') ?? this.getAttribute('value') ?? label;
-                    if (!owner.matches('button[type="button" i]') || owner.isContentEditable
-                        || owner.matches(':disabled') || owner.closest('[aria-disabled="true" i], [aria-readonly="true" i]')
+                    if (!selectOwner(owner) || owner.closest('[aria-busy="true" i]') || list.closest('[aria-busy="true" i]')
                         || (this.innerText || '').trim().replace(/\s+/g, ' ') !== expected.label
                         || options[expected.index] !== this || value !== expected.value) return false;
                 }
@@ -5976,6 +5981,7 @@ impl CdpDriver {
             }
             return false;
         }"#.replace("/*CHOICE_LIST_RESOLVER*/", CHOICE_LIST_RESOLVER)
+            .replace("/*RECORDED_SELECT_OWNER*/", recorded_combobox::SELECT_OWNER)
             .replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE)
             .replace("/*RECORDED_SECTION_BUTTON*/", RECORDED_SECTION_BUTTON),
             "arguments":[{"value":guard_value}], "returnByValue":true}));
@@ -6030,8 +6036,11 @@ impl CdpDriver {
         }
         | ClickGuard::RecordedDialog {
             non_read_before, ..
+        } = guard
+        {
+            self.stop_if_non_read_request_observed(non_read_before)?;
         }
-        | ClickGuard::RecordedCombobox {
+        if let ClickGuard::RecordedCombobox {
             non_read_before, ..
         } = guard
         {

@@ -8,19 +8,65 @@ use std::{
 };
 use waypoint_applications::driver::SelectSnapshot;
 
-/// Returns whether the static tag and attributes describe an explicitly named button-based
-/// combobox. Does not verify its rendered list or selection.
+/// Recognizes candidates in an owned replay. The rendered owner and list still need validation.
 pub(super) fn select_only_combobox(tag: &str, attrs: &HashMap<String, String>) -> bool {
     let attr_eq = |key, value: &str| {
         attrs
             .get(key)
             .is_some_and(|attr| attr.eq_ignore_ascii_case(value))
     };
-    tag == "button"
-        && attr_eq("type", "button")
-        && attr_eq("role", "combobox")
-        && (attrs.contains_key("aria-labelledby") || attrs.contains_key("aria-label"))
+    let present = |key| attrs.get(key).is_some_and(|s| !s.trim().is_empty());
+    attr_eq("role", "combobox")
+        && (present("aria-labelledby") || present("aria-label"))
+        && match tag {
+            "button" => attr_eq("type", "button"),
+            "div" | "span" => {
+                attr_eq("tabindex", "0")
+                    && present("aria-controls")
+                    && matches!(
+                        attrs.get("aria-expanded").map(String::as_str),
+                        Some("true" | "false")
+                    )
+            }
+            _ => false,
+        }
 }
+
+// Shared by the observation, trigger click and option click. A non-native trigger has
+// no form-associated backing proof, so require a mounted list with one explicit owner.
+pub(super) const SELECT_OWNER: &str = r#"const selectOwner = owner => {
+    if (!owner.isConnected || owner.isContentEditable || owner.matches(':disabled')
+        || !owner.matches('[role="combobox" i]')
+        || !(owner.getAttribute('aria-labelledby') || owner.getAttribute('aria-label') || '').trim()
+        || owner.closest('[inert], [aria-disabled="true" i], [aria-readonly="true" i]')
+        || ![null, 'listbox'].includes(owner.getAttribute('aria-haspopup'))
+        || ![null, 'none'].includes(owner.getAttribute('aria-autocomplete'))) return false;
+    if (owner.matches('button[type="button" i]')) return true;
+    if (!owner.matches('div[tabindex="0"], span[tabindex="0"]') || owner.hasAttribute('disabled')
+        || owner.hasAttribute('contenteditable') || !owner.hasAttribute('aria-controls')) return false;
+    const id = singleChoiceListId(owner);
+    if (!id || owner.getAttribute('aria-controls').trim() !== id) return false;
+    const root = owner.getRootNode(), list = resolveChoiceList(owner);
+    if (!list || list.contains(owner) || owner.contains(list) || !list.querySelector('[role="option"]')
+        || list.matches('[aria-multiselectable="true" i]')) return false;
+    const labelled = owner.getAttribute('aria-labelledby');
+    if (labelled !== null) {
+        if (labelled.length > 512) return false;
+        const refs = labelled.trim().split(/\s+/);
+        if (refs.length > 16 || new Set(refs).size !== refs.length) return false;
+        for (const id of refs) {
+            if (!id) return false;
+            const labels = root.querySelectorAll('#' + CSS.escape(id));
+            if (labels.length !== 1 || owner.contains(labels[0]) || !labels[0].textContent.trim()) return false;
+        }
+    }
+    const ref = CSS.escape(id);
+    const owners = root.querySelectorAll('[aria-controls~="' + ref + '"], [aria-owns~="' + ref + '"]');
+    if (owners.length !== 1 || owners[0] !== owner) return false;
+    const interactive = 'a[href], button, input, textarea, select, summary, label, [contenteditable], [role="button" i], [role="link" i], [role="combobox" i]';
+    return !owner.parentElement?.closest(interactive) && !owner.querySelector(interactive + ', [tabindex]')
+        && !list.closest(interactive) && !list.querySelector(interactive);
+};"#;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub(super) struct RecordedCombobox {
@@ -146,11 +192,8 @@ impl CdpDriver {
             "returnByValue":true,
             "functionDeclaration":r#"function() {
                 /*CHOICE_LIST_RESOLVER*/
-                if (!this.isConnected || !this.matches('button[type="button" i][role="combobox" i]')
-                    || this.isContentEditable || this.matches(':disabled')
-                    || this.closest('[aria-disabled="true" i], [aria-readonly="true" i]')
-                    || ![null, 'listbox'].includes(this.getAttribute('aria-haspopup'))
-                    || ![null, 'none'].includes(this.getAttribute('aria-autocomplete'))) return null;
+                /*RECORDED_SELECT_OWNER*/
+                if (!selectOwner(this)) return null;
                 const state = this.getAttribute('aria-expanded');
                 if (!['true', 'false'].includes(state)) return null;
                 const expanded = state === 'true', list = resolveChoiceList(this);
@@ -160,7 +203,7 @@ impl CdpDriver {
                 // A same-form name explicitly links the select-only button
                 // to one successful hidden input. A label match alone could
                 // bind an unrelated value, especially with repeated questions.
-                const owner = this.form, name = this.name;
+                const owner = this instanceof HTMLButtonElement ? this.form : null, name = this.name;
                 const named = owner && name && name.length <= 160 ? owner.elements.namedItem(name) : null;
                 const peers = named instanceof RadioNodeList
                     ? Array.from(named).filter(peer => peer !== this && peer.name === name) : [];
@@ -195,6 +238,7 @@ impl CdpDriver {
                     && Number(style.opacity) > 0 && !list.closest('[aria-hidden="true" i],[hidden],[inert]');
                 return {popup:list.id, expanded, display, busy, list_visible, backing, options};
             }"#.replace("/*CHOICE_LIST_RESOLVER*/", CHOICE_LIST_RESOLVER)
+                .replace("/*RECORDED_SELECT_OWNER*/", SELECT_OWNER)
         }));
         let released = self
             .cdp
@@ -325,6 +369,7 @@ impl CdpDriver {
         selector: &str,
         label: &str,
         original: &RecordedCombobox,
+        non_read_before: u64,
         mut check: impl FnMut(&mut Self, bool) -> Result<(), DriverError>,
     ) -> Result<RecordedComboboxSelection, DriverError> {
         self.require_recorded_frames()?;
@@ -357,7 +402,14 @@ impl CdpDriver {
         }
         let backend = self.recorded_field_backend(selector)?;
         if !original.expanded {
-            self.open_custom_choice(selector)?;
+            self.open_choice_guarded(
+                selector,
+                ClickGuard::RecordedCombobox {
+                    popup: &original.popup,
+                    expanded: false,
+                    non_read_before,
+                },
+            )?;
         }
         check(self, true)?;
         let opened = self
@@ -439,5 +491,43 @@ impl CdpDriver {
         } else {
             Err(review_combobox())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recorded_select_only_candidates_need_a_name_and_a_non_submit_trigger() {
+        let attrs = HashMap::from([
+            ("role".into(), "combobox".into()),
+            ("aria-label".into(), "Περιοχή".into()),
+            ("aria-expanded".into(), "false".into()),
+            ("aria-controls".into(), "regions".into()),
+            ("tabindex".into(), "0".into()),
+        ]);
+        for tag in ["div", "span"] {
+            assert!(select_only_combobox(tag, &attrs));
+            for key in [
+                "aria-label",
+                "aria-expanded",
+                "aria-controls",
+                "tabindex",
+                "role",
+            ] {
+                let mut missing = attrs.clone();
+                missing.remove(key);
+                assert!(!select_only_combobox(tag, &missing));
+            }
+        }
+        for tag in ["button", "input", "select", "a", "label", "textarea"] {
+            assert!(!select_only_combobox(tag, &attrs));
+        }
+        let mut button = attrs;
+        button.insert("type".into(), "submit".into());
+        assert!(!select_only_combobox("button", &button));
+        button.insert("type".into(), "button".into());
+        assert!(select_only_combobox("button", &button));
     }
 }

@@ -1440,13 +1440,40 @@ fn recorded_unmounted_dropdown_requires_the_exact_named_form_value() {
 #[test]
 #[ignore = "explicit isolated archive with a detached select-only popup"]
 fn recorded_select_only_portal_reaches_verified_review() {
+    verify_office_review(
+        DETACHED_OFFICE_FORM,
+        "office-choice",
+        "office-review.base64.private.txt",
+    );
+}
+
+fn non_native_office() -> String {
+    DETACHED_OFFICE_FORM
+        .replace(
+            r#"<button type="button" id="office""#,
+            r#"<div tabindex="0" id="office""#,
+        )
+        .replace("Choose an office</button>", "Choose an office</div>")
+}
+
+#[test]
+#[ignore = "explicit isolated archive with a focusable select-only owner"]
+fn recorded_select_only_div_reaches_verified_review() {
+    verify_office_review(
+        &non_native_office(),
+        "div-office",
+        "div-office-review.base64.private.txt",
+    );
+}
+
+fn verify_office_review(html: &str, case: &str, evidence: &str) {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
     let mut driver = launch_conditional_archive(
         config,
         &python,
-        &folder.join("office-choice"),
+        &folder.join(case),
         DETACHED_OFFICE_URL,
-        DETACHED_OFFICE_FORM,
+        html,
         None,
         None,
     );
@@ -1543,12 +1570,8 @@ fn recorded_select_only_portal_reaches_verified_review() {
             ]
         );
         assert_eq!(reviewer.visual_checks, 1);
-        crate::rehearsal_capture::write_new(
-            &folder,
-            "office-review.base64.private.txt",
-            image.as_bytes(),
-        )
-        .map_err(DriverError)?;
+        crate::rehearsal_capture::write_new(&folder, evidence, image.as_bytes())
+            .map_err(DriverError)?;
         Ok(())
     })();
     let replay = driver.rehearsal_replay_report().unwrap();
@@ -1571,6 +1594,24 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
             "replaced",
             DETACHED_OFFICE_FORM.replace("data-mutation=\"none\"", "data-mutation=\"replace\""),
         ),
+        (
+            "two-owners",
+            non_native_office().replace(
+                "</form>",
+                r#"<div aria-controls="office-menu"></div></form>"#,
+            ),
+        ),
+        (
+            "nested-button",
+            non_native_office().replace(
+                "Choose an office",
+                "<button type=\"submit\">Choose an office</button>",
+            ),
+        ),
+        (
+            "div-replaced",
+            non_native_office().replace("data-mutation=\"none\"", "data-mutation=\"replace\""),
+        ),
     ] {
         let (config, folder, python) =
             crate::capture_session::qualification::qualification_config();
@@ -1589,8 +1630,8 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
             .fields
             .iter()
             .find(|field| field.label == "Preferred office");
-        if case == "duplicate" {
-            assert!(office.is_none());
+        if matches!(case, "duplicate" | "two-owners" | "nested-button") {
+            assert!(office.is_none(), "{case}");
             assert!(
                 form.walls
                     .iter()

@@ -119,11 +119,21 @@ impl CdpDriver {
                 wanted_next.insert(id.to_owned());
             }
         }
-        for (_, _, references, _) in &custom_nodes {
-            if let Some(ids) = references.as_ref().filter(|ids| ids.len() <= 512) {
-                for id in ids.split_whitespace().take(16) {
-                    wanted_next.insert(id.to_owned());
-                }
+        // A recorded choice can fall back to manual review after its rendered
+        // list is inspected. Resolve its name in this same bounded document pass.
+        let choice_names = controls
+            .iter()
+            .filter(|control| recorded_comboboxes.contains(&control.node_id))
+            .take(FORM_CONTROL_INSPECTION_LIMIT)
+            .filter_map(|control| control.attrs.get("aria-labelledby"));
+        for ids in custom_nodes
+            .iter()
+            .filter_map(|(_, _, refs, _)| refs.as_ref())
+            .chain(choice_names)
+            .filter(|ids| ids.len() <= 512)
+        {
+            for id in ids.split_whitespace().take(16) {
+                wanted_next.insert(id.to_owned());
             }
         }
         let next_labels = read_document_references(root, &wanted_next, None).names;
