@@ -1840,6 +1840,28 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different effective runtime settings'):
             panel.summarize(path, receipts, 'held_out', self.root)
 
+    def test_build_refusal_is_unscored_and_cannot_mask_an_attempt_or_an_interruption(self):
+        seed = dict(name='seed', exit_code=0)
+        refused = dict(stage='build', available_bytes=1023, required_bytes=1024)
+        receipt = dict(complete=False, steps=[seed], admission_refusal=refused)
+
+        def regrade(**changes):
+            return panel.compiled_case_result(Path('unused'), dict(receipt, **changes), None, {}, {})
+
+        row, model, runtime = regrade()
+        self.assertEqual(row, dict(outcome='harness_failure', collection_complete=False, admission_refusal=refused))
+        self.assertIsNone(model)
+        self.assertIsNone(runtime)
+        for changes in (dict(steps=[]), dict(complete=True, app_sha256='a' * 64, browser_sha256='b' * 64),
+                        dict(evaluation={}),
+                        dict(steps=[dict(seed, exit_code=1)]), dict(steps=[dict(seed, interruption={})]),
+                        dict(steps=[seed, dict(name='build'), dict(name='ui')]),
+                        *(dict(admission_refusal=dict(refused, **altered)) for altered in (
+                            dict(stage='ui'), dict(available_bytes=True), dict(available_bytes=-1),
+                            dict(available_bytes=1024), dict(required_bytes=2**64), dict(unexpected='raw')))):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'admission refusal'):
+                regrade(**changes)
+
     def test_compiled_panel_counts_an_unqualified_run_separately_from_an_interruption(self):
         attempt = '1' * 32
         copy = '2' * 32

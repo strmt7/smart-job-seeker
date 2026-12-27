@@ -127,6 +127,12 @@ def ensure_host_reserve(required_bytes: int | None = None):
 class AdmissionRefused(RuntimeError):
     """The supervisor declined a run before launching any child."""
 
+    def __init__(self, available_bytes: int, required_bytes: int):
+        """Retain the actual admission sample and minimum free RAM for this launch."""
+        self.details = dict(available_bytes=available_bytes, required_bytes=required_bytes)
+        super().__init__(f'Insufficient host RAM before launch ({available_bytes} bytes available, '
+                         f'{required_bytes} required including reserve)')
+
 
 def run(command: list[str], environment: dict[str, str], log: Path, seconds: int = 240,
         memory_limit_bytes: int = 4 * 1024**3, *,
@@ -161,8 +167,9 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
             raise ValueError('Invalid production-profile RAM budget')
         reserve = max(host_reserve_bytes, physical_reserve_bytes())
         budget = memory_limit_bytes
-    if budget + reserve > available_physical_bytes():
-        raise AdmissionRefused('Insufficient host RAM for the requested app job and reserve')
+    available = available_physical_bytes()
+    if budget + reserve > available:
+        raise AdmissionRefused(available, budget + reserve)
     if 'CARGO_BUILD_JOBS' in environment and os.environ.get('CARGO_BUILD_JOBS') == '1':
         environment = {**environment, 'CARGO_BUILD_JOBS': '1'}
     if os.name == 'nt' and windows_session_id() != 0:

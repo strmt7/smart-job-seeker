@@ -19,9 +19,9 @@ from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
 from muse_profile import EntryController, installed_directory, qualification_budget
-from owned_process import physical_reserve_bytes
+from owned_process import MIB, physical_reserve_bytes, resolve_memory_budget_mib
 from verify_grouped_pixels import grouped_pixels_available
-from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
+from qualify_rehearsal import (INTERRUPTION_REASONS, AdmissionRefused, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, inventory, run)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -1212,6 +1212,8 @@ def main():
         print(f"Preparation qualification: {root}", flush=True)
         if not run_case(root, args, package, node, playwright, model_directory):
             raise RuntimeError("The fictional journey did not meet its independent outcome checks")
+    except AdmissionRefused as refusal:
+        parser.exit(1, f"{refusal}. No child started for the refused stage. Check the retained receipt.\n")
     except QualificationInterrupted as stop:
         if stop.details['reason'] != 'operator_interrupt':
             raise
@@ -1245,6 +1247,25 @@ def verify_strata_workspace(root, receipt):
             or not exact_count(isolated["starts"], 1) or not exact_count(isolated["stops"], 0)
             or type(isolated["reopenedReads"]) is not int or isolated["reopenedReads"] < 1):
         raise ValueError("Missing isolated Strata preparation or restart evidence")
+
+
+def preparation_build_budget(available: int, reserve: int, ceiling: int) -> int:
+    """Size a seed or build Job in bytes from a fresh physical RAM sample.
+
+    Keep the host reserve and the usual half-free allocation rule. The 4 GiB
+    floor leaves room above the observed single-job link peaks. A refusal
+    starts no child. The supervisor checks free RAM again before launch.
+    """
+    minimum_mib = 4096
+    minimum = minimum_mib * MIB
+    if any(type(n) is not int for n in (available, reserve, ceiling)) or (
+            available < 0 or reserve <= 0 or ceiling < minimum):
+        raise ValueError("Invalid preparation build memory budget")
+    required = max(minimum * 2, reserve + minimum)
+    if available < required:
+        raise AdmissionRefused(available, required)
+    shared = resolve_memory_budget_mib(available // MIB, minimum_mib) * MIB
+    return min(ceiling, shared, available - reserve)
 
 
 def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None,
@@ -1389,8 +1410,14 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 if memory_limit < minimum_gib * 2**30:
                     raise RuntimeError(f"The frozen-case run needs a {minimum_gib} GiB job and 10% host reserve")
             try:
+                if name in {"seed", "build"}:
+                    memory_limit = preparation_build_budget(available_physical_bytes(), reserve, memory_limit)
+                    environment = dict(environment, CARGO_BUILD_JOBS="1")
                 result = owner.supervise(run, command, environment, root / f"{name}.private.log", seconds,
                              memory_limit, host_reserve_bytes=reserve)
+            except AdmissionRefused as error:
+                receipt["admission_refusal"] = dict(stage=name, **error.details)
+                raise
             except QualificationInterrupted as error:
                 receipt["steps"].append({"name": name, **error.result})
                 raise

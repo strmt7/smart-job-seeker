@@ -592,7 +592,8 @@ def compare_panels(baseline, candidate):
     evidence_keys = ('outcome', 'observed_workflow_completion', 'fields', 'case_directory', 'receipt', 'receipt_sha256',
                      'package_manifest_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
-                     'interruption_reason', 'owned_tree_drained', 'false_ready', 'entry_order', 'model_unused',
+                     'interruption_reason', 'owned_tree_drained', 'admission_refusal', 'false_ready',
+                     'entry_order', 'model_unused',
                      'critical_entry_or_uncertainty', 'stages', 'strata', 'enlarged_text_details',
                      'enlarged_readbacks', 'matched_text_readbacks', 'receipt_version')
     comparisons = []
@@ -765,6 +766,18 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
     if binary is not None:
         unfinished['binary_identity'] = binary
     interruptions = [step['interruption'] for step in steps if 'interruption' in step]
+    if 'admission_refusal' in receipt:
+        refusal = receipt['admission_refusal']
+        if (should_regrade or interruptions or len(steps) == len(planned_steps)
+                or any(not exact_count(step.get('exit_code'), 0) for step in steps)
+                or not isinstance(refusal, dict)
+                or set(refusal) != {'stage', 'available_bytes', 'required_bytes'}
+                or refusal['stage'] != planned_steps[len(steps)]
+                or any(type(refusal[k]) is not int for k in ('available_bytes', 'required_bytes'))
+                or not 0 <= refusal['available_bytes'] < refusal['required_bytes'] < 2**64):
+            raise ValueError('Invalid compiled admission refusal')
+        unfinished['admission_refusal'] = refusal
+        return unfinished, None, None
     if interruptions:
         stop = steps[-1].get('interruption')
         if (receipt['complete'] or evaluation is not None or interruptions != [stop]
