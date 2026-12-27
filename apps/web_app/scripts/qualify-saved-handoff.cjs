@@ -150,6 +150,7 @@ async function mountSavedPreview(page, preview, image) {
 // Reopen a long synthetic record through the normal disclosure.
 async function checkFieldHandoff(page, file, width, scenario) {
   const arabic = scenario === 'image-rtl';
+  const conditional = scenario === 'conditional-change';
   const grouped = scenario === 'image-grouped';
   const visual = arabic || grouped || scenario === 'image-check';
   const city = arabic ? 'المدينة' : visual ? 'Πόλη' : 'City';
@@ -176,8 +177,19 @@ async function checkFieldHandoff(page, file, width, scenario) {
       sections:[visual ? {view:1,status:'conditional_reinspection',next_view:2}
         : {view:1,status:'advanced',to:2,control:'Continue'}]},
   };
-  const image = grouped ? await groupedImage(page, [current, city, 'Θεσσαλονίκη']) : null;
-  if (image) {
+  if (conditional) {
+    preview.views[1].independent_entry = {blocked:false};
+    preview.views.push({...preview.views[1], fields:[{label:country}], field_count:1});
+    choice.view = 3;
+    preview.rehearsal.sections.push(
+      {view:2, status:'conditional_reinspection', next_view:3},
+      {view:3, status:'stopped', reason:'field_changed', changed_entry:1});
+  }
+  const image = grouped || conditional
+    ? await groupedImage(page, [current, city, conditional ? 'Harbor City' : 'Θεσσαλονίκη']) : null;
+  if (conditional) {
+    Object.assign(address, {image:image.name, sha256:image.sha256});
+  } else if (grouped) {
     preview.rehearsal.grouped_readback_enabled = true;
     Object.assign(address, {status:'visual_review_failed', image:'0009.png', sha256:'a'.repeat(64),
       detail_image:'0010.png', detail_sha256:'b'.repeat(64),
@@ -204,6 +216,16 @@ async function checkFieldHandoff(page, file, width, scenario) {
     assert.equal(await page.locator('section').getAttribute('data-reads'), String(reads));
     assert.equal(await page.getByText('Summary answers verified', {exact:true}).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (conditional) {
+      await page.getByRole('button', {name:'View where entry stopped', exact:true}).click();
+      assert.equal(await select.inputValue(), '2');
+      assert.equal(await warning.count(), 0);
+      assert.ok(await page.getByText('Country · Entry could not be verified', {exact:true}).isVisible());
+      await page.getByRole('button', {name:'Return to affected field', exact:true}).click();
+      assert.equal(await select.inputValue(), '1');
+      assert.ok(await warning.isVisible());
+      await page.evaluate(() => window.scrollTo(0,0));
+    }
     if (reads === 1) {
       await select.selectOption('0');
       assert.equal(await warning.count(), 0);
@@ -211,7 +233,14 @@ async function checkFieldHandoff(page, file, width, scenario) {
       await select.waitFor({state:'detached'});
     }
   }
-  if (image) {
+  if (conditional) {
+    assert.equal(await page.locator('section').getAttribute('data-images'), '0');
+    await page.getByRole('button', {name:'View original image', exact:true}).click();
+    await checkImage(page, 'Current address · City', image, 608, 288);
+    assert.equal(await page.locator('section').getAttribute('data-images'), '1');
+    assert.ok(await warning.isVisible());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } else if (grouped) {
     assert.equal(await page.locator('section').getAttribute('data-images'), '0');
     await page.getByRole('button', {name:'View rechecked field', exact:true}).press('Enter');
     await checkImage(page, 'Τρέχουσα διεύθυνση · Πόλη', image, 608, 288);
@@ -365,7 +394,7 @@ async function checkHandoff(browser, file, result) {
         }
         result.cases.push({width, scenario, selected});
       }
-      for (const scenario of ['image-check', 'changed-entry', 'image-rtl', 'image-grouped']) {
+      for (const scenario of ['image-check', 'changed-entry', 'conditional-change', 'image-rtl', 'image-grouped']) {
         result.cases.push(await checkFieldHandoff(page, file, width, scenario));
       }
       result.cases.push(await checkAccountWall(page, file, width));

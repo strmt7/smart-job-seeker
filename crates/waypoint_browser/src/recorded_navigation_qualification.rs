@@ -1870,6 +1870,81 @@ fn verify_office_review(html: &str, case: &str, evidence: &str) {
 }
 
 #[test]
+#[ignore = "explicit isolated archive with a previous answer changed during selection"]
+fn recorded_selection_stops_when_opening_or_hover_changes_an_earlier_value() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    for (event, target) in [
+        ("focus", "office"),
+        ("mouseenter", "list.firstElementChild"),
+    ] {
+        let html = DETACHED_OFFICE_FORM.replace(
+            "</script>",
+            &format!(
+                r#"
+            window.optionPresses = 0;
+            list.addEventListener('mousedown', () => window.optionPresses++);
+            {target}.addEventListener('{event}', () => {{
+                document.getElementById('applicant').value = 'Changed by the form';
+            }});
+            </script>"#
+            ),
+        );
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(format!("prior-{event}")),
+            DETACHED_OFFICE_URL,
+            &html,
+            None,
+            None,
+        );
+        let form = driver.open(DETACHED_OFFICE_URL).unwrap();
+        let office = form
+            .schema
+            .fields
+            .iter()
+            .find(|f| f.label == "Preferred office")
+            .unwrap();
+        let name = driver
+            .rehearse_recorded_field_progressive(&form, "#applicant", "Jordan Sample", &[], |_| {
+                Ok(())
+            })
+            .unwrap();
+        driver.verify_recorded_field_observation(&name).unwrap();
+        let entry = driver.rehearse_recorded_field_progressive(
+            &form,
+            &office.selector,
+            "Harbor Depot",
+            &[&name],
+            |_| Ok(()),
+        );
+        assert!(entry.is_err(), "{event}");
+        assert_eq!(
+            evaluate(&mut driver, "document.getElementById('applicant').value"),
+            "Changed by the form"
+        );
+        assert_eq!(driver.inspect_current().unwrap(), form);
+        assert!(driver.verify_recorded_field(&name).is_err());
+        assert_eq!(
+            evaluate(&mut driver, "window.optionPresses"),
+            json!(0),
+            "{event}"
+        );
+        assert!(driver
+            .recorded_combobox_at(&office.selector)
+            .unwrap()
+            .unwrap()
+            .selected()
+            .is_none());
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["cached_non_read_replies"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
+#[test]
 #[ignore = "explicit isolated archive with ambiguous and replaced select-only options"]
 fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
     for (case, html) in [

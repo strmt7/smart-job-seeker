@@ -1251,6 +1251,51 @@ function harness(api, onFinished, latest = () => null) {
     ], sections:[{view:1, status:'advanced', to:2, control:'Continue'}]},
   };
   const lostAnswer = 'Current address · City · This answer could no longer be verified. Check it again.';
+  // A scripted choice invalidated a saved field two conditional views back.
+  // Only an explicit entry index and a continuous same-section path can select it.
+  const interrupted = {
+    views: Array.from({length:3}, () => ({kind:'page', section:1, scope_view:1,
+      independent_entry:{blocked:false}, fields:[{label:'City'}]})),
+    rehearsal:{scope:'fictional_saved_form', halted:true, fields:[
+      {...changedAddress.rehearsal.fields[1], view:1},
+      {...changedAddress.rehearsal.fields[0], view:2},
+      {...changedAddress.rehearsal.fields[2], view:3},
+    ], sections:[
+      {view:1, status:'conditional_reinspection', next_view:2},
+      {view:2, status:'conditional_reinspection', next_view:3},
+      {view:3, status:'stopped', reason:'field_changed', changed_entry:1},
+    ]},
+  };
+  {
+    const panel = harness(async () => {}).preview(interrupted, {});
+    const views = find(panel, node => node.tag === 'select');
+    assert.equal(views.value, '0');
+    assert(panel.children.some(node => node.textContent === lostAnswer));
+    assert(button(panel,'View original image'));
+    assert(!button(panel,'View field image'));
+    button(panel,'View where entry stopped').listeners.click();
+    assert.equal(views.value, '2');
+    assert(find(panel, node => node.textContent === 'Country · Entry could not be verified'));
+    button(panel,'Return to affected field').listeners.click();
+    assert.equal(views.value, '0');
+  }
+  for (const change of [
+    p => {p.rehearsal.sections[2].changed_entry = 2;},
+    p => {p.rehearsal.sections[2].changed_entry = 99;},
+    p => {p.rehearsal.sections[1].status = 'advanced';},
+    p => {p.views[1].scope_view = 2;},
+    p => {p.views[1].section = 2;},
+    p => {p.views[1].review_observation = true;},
+    p => {p.rehearsal.fields[0].sensitive = true;},
+    p => {p.rehearsal.fields[0].native_verified = true;},
+    p => {p.truncated = true;},
+  ]) {
+    const invalid = structuredClone(interrupted);
+    change(invalid);
+    const panel = harness(async () => {}).preview(invalid, {});
+    assert.equal(find(panel, node => node.tag === 'select').value, '2');
+    assert(!button(panel,'Return to affected field'));
+  }
   const changedFrame = {
     views:[preview.views[0], {kind:'frame', section:1, scope_view:2}],
     rehearsal:{...changedAddress.rehearsal, sections:[{view:1, status:'stopped', reason:'no_forward_control'}]},

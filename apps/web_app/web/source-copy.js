@@ -110,15 +110,37 @@
     const prefix = Math.min(scope.length, Math.max(Math.floor(available / 2), available - caption.length));
     return shorten(scope, prefix) + ' · ' + shorten(caption, available - prefix);
   }
+  /** Follow an explicit one-based entry reference only within one saved section. */
+  function changedEntryHandoff(preview, stop) {
+    const { rehearsal, views } = preview;
+    const end = count(stop.view), position = count(stop.changed_entry);
+    if (!position || end !== views.length || !end || preview.truncated || preview.uninspected_images) return null;
+    const field = rehearsal.fields[position - 1], from = count(field?.view);
+    const terminal = views[end - 1];
+    if (!from || from > end || field.sensitive || field.status !== 'changed_after_entry'
+        || field.native_verified !== false || !supportedView(terminal) || !count(terminal.section)
+        || !count(terminal.scope_view) || terminal.scope_view > from) return null;
+    for (let view = end, i = rehearsal.sections.length - 2; view >= from; --view, --i) {
+      const current = views[view - 1];
+      if (current?.kind !== terminal.kind || current.scope_view !== terminal.scope_view
+          || current.section !== terminal.section || current.review_observation
+          || current.independent_entry?.blocked !== false) return null;
+      if (view === from) break;
+      const step = rehearsal.sections[i];
+      if (step?.status !== 'conditional_reinspection' || step.view !== view - 1 || step.next_view !== view) return null;
+    }
+    return { field, label: handoffLabel(field), stoppedView: end };
+  }
   /** Locate a terminal field check when entry stopped before the section handoff. */
   function fieldHandoff(preview) {
     const { rehearsal, views, model_admission: admission } = preview;
     if (rehearsal?.halted !== true || !Array.isArray(rehearsal.fields) || !Array.isArray(views)
         || admission?.memory?.stop_reason === 'host_memory' || admission?.mode === 'unavailable') return null;
+    const last = Array.isArray(rehearsal.sections) ? rehearsal.sections.at(-1) : null;
+    if (last?.status === 'stopped' && last.reason === 'field_changed') return changedEntryHandoff(preview, last);
     const final = rehearsal.fields.at(-1);
     const view = count(final?.view);
     if (!view || !supportedView(views[view - 1]) || views[view - 1].review_observation === true) return null;
-    const last = Array.isArray(rehearsal.sections) ? rehearsal.sections.at(-1) : null;
     // Preserve explicit section stops, except an earlier frame without a forward control.
     if (last && !(last.status === 'advanced' && last.to === view)
         && !(last.status === 'conditional_reinspection' && last.next_view === view)
@@ -707,8 +729,25 @@
       if (view.origin) details.append(el('p', view.origin, 'footnote'));
       const previous = previousChecks();
       const returnView = selectedView === previous ? lastStop.view - 1 : required?.index ?? blockedView;
+      const original = affected?.stoppedView && selectedView === affected.field.view - 1
+        && imagesIntact && savedImageReference(affected.field) ? affected.field : null;
       if (missingEntry && selectedView !== missingEntry.view - 1) {
         details.append(savedViewButton('Return to affected field', missingEntry.view - 1));
+      } else if (affected?.stoppedView && selectedView !== affected.field.view - 1) {
+        details.append(savedViewButton('Return to affected field', affected.field.view - 1));
+      } else if (affected?.stoppedView && (original || selectedView !== affected.stoppedView - 1)) {
+        const row = el('div', '', 'source-copy-actions'), output = el('div');
+        if (original) {
+          const button = el('button', 'View original image', 'button-secondary');
+          button.type = 'button';
+          const image = {image:original.image, sha256:original.sha256, label:affected.label};
+          button.addEventListener('click', () => showImage(image, button, output));
+          row.append(button);
+        }
+        if (selectedView !== affected.stoppedView - 1) {
+          row.append(savedViewButton('View where entry stopped', affected.stoppedView - 1));
+        }
+        details.append(row, output);
       } else if (previous >= 0 && selectedView === lastStop.view - 1) {
         details.append(savedViewButton('Review previous field checks', previous));
       } else if (supportedView(captures[returnView]) && selectedView !== returnView) {
@@ -936,7 +975,7 @@
           if (check.kind === 'file' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\.pdf$/.test(check.attachment?.name || '')) {
             row.append(el('span', check.attachment.name, 'footnote'));
           }
-          if (check.image) {
+          if (check.image && check !== original) {
             const button = el('button', 'View field image', 'button-secondary');
             button.type = 'button';
             button.addEventListener('click', () => showImage(check, button));

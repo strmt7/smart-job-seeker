@@ -578,6 +578,7 @@ impl From<DriverError> for ClickFailure {
 struct RecordedChoiceTarget<'a> {
     selector: &'a str,
     question: &'a waypoint_applications::driver::NativeQuestion,
+    entries: &'a [&'a RecordedFieldCapture],
     non_read_before: u64,
 }
 
@@ -5829,13 +5830,7 @@ impl CdpDriver {
             navigation.recheck(self, selector)?;
         }
         if let Some(target) = choice_target {
-            let current = self.inspect_current()?;
-            if current.native_question(target.selector) != Some(target.question) {
-                return Err(DriverError(
-                    "The saved dropdown changed ownership. Inspect it again.".into(),
-                )
-                .into());
-            }
+            target.recheck(self)?;
         }
         let resolved = self
             .cdp

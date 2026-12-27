@@ -242,6 +242,27 @@ pub(super) struct RecordedNavigation<'a> {
     controls: &'a PageControls,
 }
 
+impl RecordedChoiceTarget<'_> {
+    /// Opening a menu or hovering over an option can reset earlier answers
+    /// without changing the form schema. Read each answer and share one
+    /// closing inspection across the trigger and the earlier questions.
+    pub(super) fn recheck(self, driver: &mut CdpDriver) -> Result<(), DriverError> {
+        for capture in self.entries {
+            driver.verify_recorded_readback(capture)?;
+        }
+        let current = driver.inspect_current()?;
+        if current.native_question(self.selector) != Some(self.question) {
+            return Err(DriverError(
+                "The saved dropdown changed ownership. Inspect it again.".into(),
+            ));
+        }
+        for capture in self.entries {
+            driver.verify_recorded_binding(capture, &current)?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(windows)]
 impl RecordedNavigation<'_> {
     /// Hover can change an answer without changing the button or form schema.
@@ -2176,6 +2197,7 @@ impl CdpDriver {
             RecordedChoiceTarget {
                 selector,
                 question,
+                entries: verified_fields,
                 non_read_before,
             },
             &original,
@@ -2680,6 +2702,7 @@ impl CdpDriver {
                         let target = RecordedChoiceTarget {
                             selector,
                             question,
+                            entries: verified_fields,
                             non_read_before: network_before,
                         };
                         let proof = self.enter_recorded_combobox(target, value, choice, |driver, before_selection| {
@@ -3285,6 +3308,16 @@ impl CdpDriver {
         &mut self,
         capture: &RecordedFieldCapture,
     ) -> Result<bool, DriverError> {
+        let entered = self.verify_recorded_readback(capture)?;
+        let current = self.inspect_current()?;
+        self.verify_recorded_binding(capture, &current)?;
+        Ok(entered)
+    }
+
+    fn verify_recorded_readback(
+        &mut self,
+        capture: &RecordedFieldCapture,
+    ) -> Result<bool, DriverError> {
         self.verify_recorded_command(&capture.command, capture.selection.as_ref())?;
         let native_text_without_placeholder = if capture.kind.reads_native_input() {
             let BrowserCommand::Fill { selector, .. } = &capture.command else {
@@ -3301,11 +3334,18 @@ impl CdpDriver {
         if self.recorded_document()? != capture.document {
             return Err(review());
         }
+        Ok(native_text_without_placeholder)
+    }
+
+    fn verify_recorded_binding(
+        &mut self,
+        capture: &RecordedFieldCapture,
+        current: &LiveForm,
+    ) -> Result<(), DriverError> {
         let binding = &capture.binding;
-        let current = self.inspect_current()?;
         let selector = &binding.field.selector;
         let question = binding.form.native_question(selector).ok_or_else(review)?;
-        if !binding.form.shares_inspected_native_scope(&current)
+        if !binding.form.shares_inspected_native_scope(current)
             || current.walls != binding.form.walls
             || !current.schema.fields.contains(&binding.field)
             || current.native_question(selector) != Some(question)
@@ -3333,8 +3373,7 @@ impl CdpDriver {
                 return Err(review());
             }
         }
-        self.stop_if_non_read_request_observed(capture.network_before)?;
-        Ok(native_text_without_placeholder)
+        self.stop_if_non_read_request_observed(capture.network_before)
     }
 
     /// Recheck the full inspected form and the entered field without acting.

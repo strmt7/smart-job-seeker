@@ -1976,6 +1976,41 @@ impl<'a> Rehearsal<'a> {
         true
     }
 
+    // Conditional views keep the earlier captures in this scope. A failed
+    // attempt at a later field can invalidate any of them even when the
+    // schema is unchanged. Check every retained answer before naming the
+    // first affected entry in the saved record.
+    fn recheck_active_entries(
+        driver: &mut waypoint_browser::CdpDriver,
+        view: usize,
+        captures: &[FieldEvidence],
+        fields: &mut [Value],
+    ) -> Option<Value> {
+        let changed = captures.iter().filter_map(|(index, capture, _)| {
+            driver
+                .verify_recorded_field(capture)
+                .is_err()
+                .then_some(*index)
+        });
+        Self::changed_entry_stop(view, fields, changed)
+    }
+
+    fn changed_entry_stop(
+        view: usize,
+        fields: &mut [Value],
+        changed: impl Iterator<Item = usize>,
+    ) -> Option<Value> {
+        let mut first = None;
+        for index in changed {
+            invalidate_entry(&mut fields[index]);
+            first.get_or_insert(index + 1);
+        }
+        first.map(|entry| {
+            json!({"view":view, "status":"stopped",
+            "reason":"field_changed", "changed_entry":entry})
+        })
+    }
+
     fn exercise(
         &mut self,
         driver: &mut waypoint_browser::CdpDriver,
@@ -1989,14 +2024,16 @@ impl<'a> Rehearsal<'a> {
         if self.halted || form.independent_field_entry_blocked() {
             return None;
         }
+        if let Some(stop) =
+            Self::recheck_active_entries(driver, view, &self.captures, &mut self.fields)
+        {
+            self.sections.push(stop);
+            self.halted = true;
+            return None;
+        }
         let directory = evidence.directory;
         let mut scope = crate::suggestions::ContactPlanningScope::default();
         for (index, capture, image_saved) in &self.captures {
-            if driver.verify_recorded_field(capture).is_err() {
-                invalidate_entry(&mut self.fields[*index]);
-                self.halted = true;
-                return None;
-            }
             if *image_saved && self.fields[*index]["status"] == "visually_matched" {
                 scope.verified.extend(
                     form.schema
@@ -2598,6 +2635,12 @@ impl<'a> Rehearsal<'a> {
                     captures.push((index, capture, image_saved));
                 }
                 Err(error) => {
+                    self.sections.extend(Self::recheck_active_entries(
+                        driver,
+                        view,
+                        &self.captures,
+                        &mut self.fields,
+                    ));
                     if target_refused {
                         result["status"] = json!("before_entry_review_required");
                     }
@@ -2784,10 +2827,11 @@ impl<'a> Rehearsal<'a> {
                 Ok(None) => {}
                 Err(error) => {
                     self.halted = true;
-                    self.sections.push(json!({
-                        "view":view, "status":"stopped","reason":"dropdown_options_unverified",
-                        "capture_reason":bounded_text(&format!("{}. {}", field.label, error.0))
-                    }));
+                    let reason = bounded_text(&format!("{}. {}", field.label, error.0));
+                    let mut stop = Self::recheck_active_entries(driver, view, &self.captures, &mut self.fields)
+                        .unwrap_or_else(|| json!({"view":view, "status":"stopped","reason":"dropdown_options_unverified"}));
+                    stop["capture_reason"] = json!(reason);
+                    self.sections.push(stop);
                     return None;
                 }
             }
@@ -4345,6 +4389,24 @@ pub(crate) mod tests {
         assert_eq!(result["visual_gate"]["available"], false);
         assert_eq!(result["visual_gate"]["targets"], json!([]));
         assert_eq!(result["fields"], json!([]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn conditional_stop_identifies_the_first_changed_entry_and_retires_all_affected_checks() {
+        let valid = json!({"view":1, "status":"visually_matched", "native_verified":true});
+        let mut entries = vec![valid.clone(); 3];
+        assert!(Rehearsal::changed_entry_stop(2, &mut entries, std::iter::empty()).is_none());
+        let stop = Rehearsal::changed_entry_stop(3, &mut entries, [1, 2].into_iter()).unwrap();
+        assert_eq!(
+            stop,
+            json!({"view":3, "status":"stopped", "reason":"field_changed", "changed_entry":2})
+        );
+        assert_eq!(entries[0], valid);
+        for field in &entries[1..] {
+            assert_eq!(field["status"], "changed_after_entry");
+            assert_eq!(field["native_verified"], false);
+        }
     }
 
     #[cfg(windows)]
