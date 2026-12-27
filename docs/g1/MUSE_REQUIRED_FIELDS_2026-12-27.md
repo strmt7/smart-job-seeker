@@ -107,6 +107,41 @@ panel, family and locale levels. Removing just those new counters from
 the regraded JSON reproduced the entire earlier report. The failed
 launch remains in the harness failure total.
 
+When free RAM recovered, a fresh membership run completed on the same
+build with one generation. The saved view named the unknown French
+membership code once. The field remained empty. The UI stage took
+49.745 seconds and the runner removed all 2,009 staged files. The
+new summary contains two verified final reviews and one verified manual
+stop, four correct answers and one correct abstention. The first
+refused attempt remains in the separate three-attempt report above.
+
+The retention-consent page mixed an answerable email with a decision
+the applicant had not made. The address was wider than the input.
+Overlapping captures showed its two ends. Native and visual readings
+agreed. Muse left the checkbox untouched and requested manual review.
+The UI step took 306.997 seconds with five generations. The minimum
+available RAM recorded by the client was 8,268,857,344 bytes against a
+6,830,538,752-byte reserve. The runner removed all 2,009 staged files.
+
+The reopened record named the consent decision once. It also exposed
+a wording issue. An earlier proposal still says that each entry needs
+verification above a verified email. After the fixed-build series,
+separate the proposal count from the current status in
+[the saved view](../../apps/web_app/web/source-copy.js). Cover unmatched,
+partial, fully verified and later-changed entries in renderer tests.
+Do not infer success from a proposal count.
+
+The four scored cases include two verified final reviews and two correct
+manual stops. All five answerable fields were verified. Both unknowns
+stayed untouched. Sixteen cases remain unscored. No delivery occurred.
+
+The formatted telephone run then stayed unstarted. Available RAM fell
+to 11,908,485,120 bytes against 12,199,247,872 required at the seed.
+No child or inference started and no staged files remained. Adding this
+attempt to the four scored cases yielded one refusal at seed and 15
+missing receipts. Both the membership and telephone refusals remain
+recorded across the separate summaries.
+
 These development runs exercised fictional pages with external delivery
 disabled. They do not establish held-out performance or release readiness.
 
@@ -127,3 +162,9 @@ disabled. They do not establish held-out performance or release readiness.
 | Membership refusal summary | `a7262298b2c04754497c829446a0cfc3e8249640a5222d615017bb10f63f3c0f` |
 | First three attempts, including the refusal | `a2d79c97a352484a06ae8262121d10b36af446352d6eb801d86e84d61d952547` |
 | Same three attempts with refused stages counted | `f83ae741c546230b08cf0cd065bd03c63a94697536a00cbf3910285a119f27a1` |
+| Membership retry | `6606aa752ad52235ff5c692051d98008add1122de7b540b8f86aa79b5bb59026` |
+| Three scored cases after retry | `12c34f9d726177c5f6e22749ea5e0c2dc8b1208d94d3eb6b9704b06e5f76f9cf` |
+| Retention consent | `d8805ea7f890cdd35c79a578366121834bd782e2848205522f9a40917805047b` |
+| Four scored cases | `a829b7ed912332052c0c0cc422a7306ed20a0d236b9086571fdd12caa699d375` |
+| Telephone refusal | `de3dcba33ef2fdf1d0303207548df82ba7149f3942a0525013247cac756524ca` |
+| Four scored cases and refused telephone setup | `c16f66ddfa17dd19b035d0d23f04b1be1fa7b476ea367a22e20f9a66c87b3829` |
