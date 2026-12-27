@@ -198,6 +198,14 @@ subdirectory from the host or set an unverified `OPENSSL_LIB_DIR`; the helper
 checks supported layouts. Set `RUST_TEST_THREADS=4` for a bounded workspace test
 run; ignored live tests still require explicit selection.
 
+For browser library tests use the same helper with `-BrowserLibrary -Test`
+and an optional `-TestFilter`. For example, `-TestFilter paired_text_`
+checks scope identity. A configured isolated replay can select
+`-TestFilter recorded_select_only -Ignored` with its private rehearsal
+configuration, digest and interpreter. Avoid reconstructing the SDK environment
+in a separate shell. Even a trailing path separator in `LIB` can invalidate
+[Cargo build script inputs](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rerun-if-env-changed).
+
 The Windows helper keeps Cargo scratch under `target/build-temp` when
 `TEMP` or `TMP` is missing or points to the standard local profile Temp
 directory. It preserves custom scratch paths, job counts, target locations

@@ -6,6 +6,7 @@ param(
     [switch]$NoRun,
     [switch]$Clippy,
     [switch]$Workspace,
+    [switch]$BrowserLibrary,
     [switch]$StaticCrt,
     [switch]$Ignored,
     [switch]$NoCapture,
@@ -17,6 +18,7 @@ if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { throw 'This helper is for W
 if ($Test -and $Clippy) { throw '-Test and -Clippy cannot be used together.' }
 if ($NoRun -and (-not $Test -or $TestFilter -or $Ignored -or $NoCapture)) { throw '-NoRun requires -Test without a filter or execution options.' }
 if ($Workspace -and -not ($Test -or $Clippy)) { throw '-Workspace requires -Test or -Clippy.' }
+if ($BrowserLibrary -and (-not $Test -or $Workspace)) { throw '-BrowserLibrary requires -Test without -Workspace.' }
 if ($TestFilter -and -not $Test) { throw '-TestFilter requires -Test.' }
 if ($Ignored -and (-not $Test -or -not $TestFilter)) { throw '-Ignored requires -Test and a specific -TestFilter.' }
 if ($NoCapture -and -not $Test) { throw '-NoCapture requires -Test.' }
@@ -158,7 +160,9 @@ try {
     }
     if ($Test) { $env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY = '1' }
     $operation = if ($Test) { 'test' } elseif ($Clippy) { 'clippy' } else { 'build' }
-    $cargoArgs = if ($Workspace) { @($operation,'--workspace') } else { @($operation,'-p','waypoint_web') }
+    $cargoArgs = if ($Workspace) { @($operation,'--workspace') }
+        elseif ($BrowserLibrary) { @($operation,'-p','waypoint_browser','--lib') }
+        else { @($operation,'-p','waypoint_web') }
     if ($Release) { $cargoArgs += '--release' }
     if ($TestFilter) { $cargoArgs += $TestFilter }
     if ($NoRun) { $cargoArgs += '--no-run' }

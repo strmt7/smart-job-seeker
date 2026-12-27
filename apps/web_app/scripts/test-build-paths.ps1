@@ -59,7 +59,15 @@ try { & $script -Workspace -Test -TestFiltre 'fictional-test' } catch {
     if ($_.Exception.Message -notmatch 'Unexpected build arguments') { throw }
     $rejected++
 }
-if ($rejected -ne 6) { throw 'Invalid or unrecognized options were not rejected.' }
+try { & $script -BrowserLibrary } catch {
+    if ($_.Exception.Message -notmatch 'requires -Test without -Workspace') { throw }
+    $rejected++
+}
+try { & $script -Workspace -Test -BrowserLibrary } catch {
+    if ($_.Exception.Message -notmatch 'requires -Test without -Workspace') { throw }
+    $rejected++
+}
+if ($rejected -ne 8) { throw 'Invalid or unrecognized options were not rejected.' }
 $runtimeDefinition = $ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Install-OpenSslRuntime'
@@ -103,6 +111,7 @@ try {
         if ($env:TEMP -ne (Join-Path $target 'build-temp') -or $env:TMP -ne $fixture) { throw 'Incorrect default or explicit build scratch.' }
         if ($env:CARGO_INCREMENTAL -ne $expectedIncremental) { throw 'Incorrect incremental build setting.' }
         if ($env:OPENSSL_DIR -ne $fakeOpenSsl) { throw 'Private SDK unavailable during build.' }
+        if ($env:LIB -cne (Set-PreferredSearchPath $callerLib (Join-Path $fakeOpenSsl 'lib'))) { throw 'Build SDK library path changed.' }
         if ($args[0] -eq 'test' -and $env:WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY -cne '1') { throw 'The build helper test lane did not require an isolated browser.' }
         if ($env:WAYPOINT_TEST_FLAG_MODE -eq 'build') {
             if ($env:WAYPOINT_TEST_EXPECT_CRT -eq 'static' -and $env:CARGO_ENCODED_RUSTFLAGS -cne ('-Copt-level=1' + ([char]0x1f).ToString() + '-Ctarget-feature=+crt-static')) { throw 'Default static CRT flag was not passed to Cargo.' }
@@ -147,6 +156,8 @@ try {
         $env:OPENSSL_DIR -cne 'caller-sdk' -or (Test-Path Env:CARGO_INCREMENTAL)) { throw 'Build environment leaked after success.' }
     $expectedIncremental = $env:CARGO_INCREMENTAL = '1'
     if ($global:WaypointBuildTestCargoArgs -contains '--workspace' -or $global:WaypointBuildTestCargoArgs -notcontains 'waypoint_web') { throw 'Default test package selection changed.' }
+    & $script -OpenSslRoot $fakeOpenSsl -StaticCrt -BrowserLibrary -Test -TestFilter fixture -Ignored
+    if (($global:WaypointBuildTestCargoArgs -join ' ') -cne 'test -p waypoint_browser --lib fixture -- --ignored --test-threads=1') { throw 'Browser library test scope changed.' }
     & $script -OpenSslRoot $fakeOpenSsl -StaticCrt -Test -NoRun
     if ($global:WaypointBuildTestCargoArgs -notcontains '--no-run' -or $global:WaypointBuildTestCargoArgs -contains '--ignored') { throw 'Compile-only tests lost their execution boundary.' }
     $compileOnlyRefused = $false
