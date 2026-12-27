@@ -229,7 +229,11 @@ with the [isolated browser setup](#replay-a-stopped-review-in-the-compiled-works
 The test loads the current saved-form renderer and styles into an isolated
 document without a server or model. Check the initial view, the missing
 field or warning, absence of false verification and switching back to the
-parent page. The receipt binds 18 screenshots across 390 and 1440 pixels.
+parent page. The receipt binds 22 screenshots across 390 and 1440 pixels.
+Check the mixed-document view for a named missing file, a separate verified
+attachment and an unrelated note. On a single saved page with no editable
+fields and an unused model, expect a prompt to check the vacancy. A model
+startup failure must still show its own warning.
 For a required field, verify that the scoped label appears once, unrelated
 warnings remain visible and the control to return to the stopped view works.
 Only a complete inventory with unique, unshortened labels can identify

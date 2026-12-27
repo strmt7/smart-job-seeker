@@ -128,6 +128,26 @@ had one running request and another queued. UI times include waits and
 are unsuitable for comparing model speed. Only one case did not use
 the model. The closed vacancy had no fields to verify.
 
+## Saved review follow-up
+
+The renderer now presents proposal counts separately from the result of
+each entry check. A required question already named in the current handoff
+does not need a second matching note. For other required fields, an earlier
+warning stays visible unless one check matches the saved control identity,
+kind and unique full label in the same view, with both native and image
+agreement. The archived plans remain unchanged. A page with no controls
+and an unused model gets one prompt to check the vacancy. An ambiguous
+image transcription no longer claims the image itself has repeated labels.
+See [WAI error identification](https://www.w3.org/WAI/WCAG22/Understanding/error-identification).
+
+The source-copy UI suite passed, including repeated labels, changed scope,
+changed answers, incomplete evidence and unavailable models. The isolated
+[saved review check](../LOCAL_VISION_QUALIFICATION.md#saved-handoffs-across-frames)
+passed all 22 scenarios at 390 and 1440 pixels with zero browser capabilities,
+no loopback exemption and completed cleanup. The private receipt SHA-256 is
+`523d7641e39c95fc928c36e992ec0c58a3270e064f6609bbbed54e20874b6623`.
+These checks use fictional records and do not change the scores below.
+
 ## Regraded journeys
 
 | Case | Outcome | Verified / known | Unknown entered / unknown | UI seconds |

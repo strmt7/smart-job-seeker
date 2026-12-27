@@ -11,6 +11,27 @@ function savedPreview(scenario) {
     {kind:'frame', label:'References', section:1, scope_view:2, field_count:1,
       fields:[{label:'Supervisor — Full name', label_truncated:false, required:true}]}];
   const sections = [{status:'stopped', view:1, reason:'no_forward_control'}];
+  if (scenario === 'empty') {
+    return {views:[{...views[0],fields:[]}],model_admission:{mode:'unused'},
+      rehearsal:{scope:'fictional_saved_form',halted:true,fields:[],
+        sections:[{status:'stopped',view:1,reason:'no_editable_fields'}],
+        visual_gate:{required:true,available:false,targets:[]}}};
+  }
+  if (scenario === 'documents') {
+    const cv = {label:'Work history — CV',kind:'file',required:true,label_truncated:false,
+      control:{selector:'#cv',logical:{selector:'form > input',scopes:[]}}};
+    const missing = {label:'Credentials — License',kind:'file',required:true,label_truncated:false};
+    const warnings = ['Model flagged a field for manual review: ' + missing.label,
+      '2 required field(s), such as attachments, dates or checkboxes, are not covered by these profile suggestions. Review them separately.',
+      'Required field needs review: ' + cv.label,'Required field needs review: ' + missing.label,
+      'Check the document language.'];
+    return {views:[views[0],{...views[1],label:'Documents',fields:[cv,missing],field_count:2}],
+      rehearsal:{scope:'fictional_saved_form',halted:true,
+        sections:[...sections,{status:'stopped',view:2,reason:'required_fields_unverified',
+          unverified_required_fields:[missing.label]}],
+        fields:[{...cv,view:2,native_verified:true,status:'visually_matched'}],
+        fact_plans:[{view:2,status:'proposed',proposed_fields:0,warnings}]}};
+  }
   if (scenario === 'required') {
     sections.push({status:'stopped', view:2, reason:'required_fields_unverified',
       unverified_required_fields:['Supervisor — Full name']});
@@ -255,7 +276,7 @@ async function checkHandoff(browser, file, result) {
       '<script>' + element + '</script><script>' + asset('source-copy.js') + '</script>');
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height:844});
-      for (const scenario of ['required', 'legacy', 'final', 'incomplete']) {
+      for (const scenario of ['required', 'legacy', 'final', 'incomplete', 'documents', 'empty']) {
         const images = scenario === 'final' ? await overviewImages(page) : [];
         await page.evaluate(({preview, images}) => {
           if (images.length) {
@@ -280,8 +301,17 @@ async function checkHandoff(browser, file, result) {
         const select = page.getByLabel('Saved page view');
         const selected = Number(await select.inputValue()) + 1;
         const expected = {required:'Supervisor — Full name', legacy:'No next step was found in this section.',
+          documents:'Credentials — License', empty:'No editable fields were found. Check whether this position still accepts applications.',
           final:'Summary answers verified', incomplete:'One embedded page could not be inspected.'};
         assert.ok(await page.getByText(expected[scenario], {exact:true}).first().isVisible(), scenario);
+        if (scenario === 'documents') {
+          assert.ok(await page.getByText('Check the document language.', {exact:true}).isVisible());
+          assert.ok(await page.getByText(/Attachment and image match/).isVisible());
+          assert.equal(await page.getByText(/field needs review|Model flagged|required field\(s\)/).count(), 0);
+        }
+        if (scenario === 'empty') {
+          assert.equal(await page.getByText(/model settings|No fields were tested/).count(), 0);
+        }
         if (scenario === 'required') {
           assert.ok(await page.getByText('Check this required field', {exact:true}).isVisible());
           assert.equal(await page.getByText(/Supervisor — Full name/).count(), 1);

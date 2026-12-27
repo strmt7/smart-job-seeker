@@ -453,8 +453,8 @@ function harness(api, onFinished, latest = () => null) {
   }
   for (const [plan,messages] of [
     [{view:1,status:'needs_review',reason:'Local mapping unavailable'},['Contact matching needs review; no contact fields were chosen automatically.','Local mapping unavailable']],
-    [{view:1,status:'proposed',proposed_fields:1,warnings:['Review this question']},['1 contact suggestion prepared. Each entry still needs verification.','Review this question']],
-    [{view:1,status:'proposed',proposed_fields:2,warnings:['One','Two','Three','Four'],omitted_warnings:1},['2 contact suggestions prepared. Each entry still needs verification.','More matching notes are saved in this record.']],
+    [{view:1,status:'proposed',proposed_fields:1,warnings:['Review this question']},['1 contact suggestion prepared.','Review this question']],
+    [{view:1,status:'proposed',proposed_fields:2,warnings:['One','Two','Three','Four'],omitted_warnings:1},['2 contact suggestions prepared.','More matching notes are saved in this record.']],
   ]) {
     const panel=harness(async()=>{}).preview({...preview,rehearsal:{scope:'fictional_saved_form',fields:[],fact_plans:[plan]}},{});
     for(const message of messages)assert(find(panel,node=>node.textContent===message));
@@ -1265,6 +1265,41 @@ function harness(api, onFinished, latest = () => null) {
       rehearsal:{...run,sections:[{...stop,unverified_required_fields:[label,another]}]}});
     assert.equal(status(multiple).textContent,'Preparation needs review. Check 2 required fields in the saved copy.');
     for (const text of [label,another]) assert(find(multiple, node => node.tag === 'li' && node.textContent === text));
+    const control = {selector:'#cv',logical:{selector:'form > input',scopes:[]}};
+    const resume = {...field,kind:'file',label:'Work history — CV',control};
+    const certificate = {...field,kind:'file'};
+    const checked = {view:2,kind:'file',label:resume.label,control,status:'visually_matched',native_verified:true};
+    const summary = '2 required field(s), such as attachments, dates or checkboxes, are not covered by these profile suggestions. Review them separately.';
+    const old = 'Required field needs review: ' + resume.label;
+    const warnings = ['Model flagged a field for manual review: ' + label,summary,old,
+      'Required field needs review: ' + label, 'Check the address type.'];
+    const documents = (fields, controls=[certificate,resume], extra={}) => render({...saved,
+      views:[saved.views[0],{...view,field_count:controls.length,fields:controls}],
+      rehearsal:{...run,fields,fact_plans:[{...run.fact_plans[0],warnings}]},...extra});
+    const ready = await documents([checked]);
+    assert(find(ready,node => node.textContent === 'Check the address type.'));
+    assert(find(ready,node => node.textContent.includes('Attachment and image match')));
+    assert.equal(find(ready,node => warnings.slice(0,4).includes(node.textContent)),undefined);
+    for (const stale of [
+      await documents([]),await documents([{...checked,view:1}]),await documents([checked,checked]),
+      await documents([{...checked,status:'changed_after_entry'}]),await documents([{...checked,native_verified:false}]),
+      await documents([{...checked,control:{...control,logical:{...control.logical,scopes:['other']}}}]),
+      await documents([checked],[certificate,resume,resume]),
+      await documents([checked],[certificate,{...resume,label_truncated:true}]),
+      await documents([checked],undefined,{truncated:true}),
+    ]) {
+      for (const text of [old,summary]) assert(find(stale,node => node.textContent === text),text);
+    }
+    const empty = {views:[{kind:'page',field_count:0,fields:[]}],model_admission:{mode:'unused'},
+      rehearsal:{...run,visual_gate:{required:true,available:false,targets:[]},
+        sections:[{status:'stopped',reason:'no_editable_fields',view:1}]}};
+    const unused = await render(empty);
+    assert(find(unused,node => node.textContent === 'No editable fields were found. Check whether this position still accepts applications.'));
+    assert.equal(find(unused,node => /model settings|No fields were tested/.test(node.textContent)),undefined);
+    for (const changed of [{...empty,uninspected_frames:1},{...empty,model_admission:{mode:'unavailable'}},
+      {...empty,views:[view]},{...empty,rehearsal:{...empty.rehearsal,fields:[checked]}}]) {
+      assert(find(await render(changed),node => node.textContent.includes('Check the model settings.')));
+    }
     for (const changed of [
       {...view,fields:[{...field,required:false}]}, {...view,fields:[{...field,label_truncated:true}]},
       {...view,fields:[{...field,label:another}]}, {...view,field_count:2,fields:[field,field]},

@@ -148,6 +148,52 @@
       : `Check ${labels.length} required fields in the saved copy.`;
     return {index:stop.view - 1, labels:required, message};
   }
+  /** A saved page without controls can stop before the model is ever needed. */
+  function stoppedWithoutFields(preview) {
+    const run = preview?.rehearsal;
+    const stop = Array.isArray(run?.sections) && run.sections.at(-1);
+    const empty = list => Array.isArray(list) && list.length === 0;
+    const view = preview?.views?.[0];
+    return preview?.model_admission?.mode === 'unused' && preview.model_admission.memory?.stop_reason !== 'host_memory'
+      && run?.halted === true && run.sections?.length === 1
+      && stop?.status === 'stopped' && stop.reason === 'no_editable_fields' && stop.view === 1
+      && preview.views?.length === 1 && supportedView(view) && view.field_count === 0 && empty(view.fields)
+      && empty(run.fields) && empty(run.visual_gate?.targets) && !view.review_observation
+      && !preview.truncated && !preview.uninspected_frames && !preview.replay?.blocked;
+  }
+  /** Collapse older plan notes only when this complete view accounts for their exact labels. */
+  function coveredPlanNotes(view, needs, checks) {
+    const covered = new Set();
+    if (!needs) return covered;
+    const counts = new Map(), checked = new Map();
+    for (const field of view.fields) counts.set(field?.label, (counts.get(field?.label) || 0) + 1);
+    for (const check of checks) checked.set(check.label, checked.has(check.label) ? null : check);
+    let other = 0, complete = true;
+    for (const field of view.fields) {
+      if (field?.required !== true) {
+        if (field?.required !== false) complete = false;
+        continue;
+      }
+      const {label, kind} = field;
+      if (!kind) complete = false;
+      if (needs.has(label)) {
+        covered.add(`Model flagged a field for manual review: ${label}`);
+      } else {
+        const check = checked.get(label);
+        if (counts.get(label) !== 1 || field.label_truncated !== false || !label || handoffLabel(field) !== label
+            || !kind || check?.kind !== kind || !field.control?.logical?.selector
+            || JSON.stringify(field.control) !== JSON.stringify(check.control)
+            || check.status !== 'visually_matched' || check.native_verified !== true) {
+          complete = false;
+          continue;
+        }
+      }
+      covered.add(`Required field needs review: ${label}`);
+      if (!['text', 'email', 'textarea', 'select', 'radio'].includes(kind)) other++;
+    }
+    if (complete && other) covered.add(`${other} required field(s), such as attachments, dates or checkboxes, are not covered by these profile suggestions. Review them separately.`);
+    return covered;
+  }
   /** Apply the same input checks to live status responses and reopened records. */
   function reviewInputIssues(preview, options = {}) {
     const source = preview?.rehearsal?.candidate_source;
@@ -399,7 +445,7 @@
    * @param {object} preview Saved archive and review evidence.
    * @param {Function} el Element factory.
    * @param {object} options Display mode and optional current-candidate flags.
-   * @returns {{rehearsal: object|null, verifiedReview: number, modelRefusal: string, memoryStopped: boolean, stopMessage: string, stopNotice: HTMLElement|null}} Retained review state for rendering individual views.
+   * @returns {{rehearsal: object|null, verifiedReview: number, modelRefusal: string, memoryStopped: boolean, emptyPage: boolean, stopMessage: string, stopNotice: HTMLElement|null}} Retained review state for rendering individual views.
    */
   function appendPreviewHeader(section, preview, el, options) {
     const rehearsal = ['fictional_text_only', 'fictional_saved_form', 'saved_candidate_contacts', 'saved_candidate_materials'].includes(preview?.rehearsal?.scope) ? preview.rehearsal : null;
@@ -408,9 +454,12 @@
     const modelRefusal = preview?.model_admission?.mode === 'unavailable' && typeof preview.model_admission.reason === 'string'
       ? preview.model_admission.reason.slice(0, 500) : '';
     const memoryStopped = preview?.model_admission?.memory?.stop_reason === 'host_memory';
+    const emptyPage = stoppedWithoutFields(preview);
     const stopMessage = memoryStopped
       ? 'Preparation stopped because system memory ran low. Check the saved form before retrying.'
-      : modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
+      : modelRefusal ? `Model startup stopped. ${modelRefusal}`
+      : emptyPage ? 'No editable fields were found. Check whether this position still accepts applications.'
+      : 'The rehearsal stopped for review.';
     const stopNotice = needsManualReview(rehearsal) && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
     if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
     if (typeof preview?.source_page?.attempt_id === 'string') {
@@ -439,12 +488,13 @@
         ? 'This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'
         : 'Rehearsal uses fictional details in the saved copy. Other fields, later steps and server validation still need review.', 'footnote'));
       if (stopNotice) section.append(stopNotice);
-      if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal && !memoryStopped) {
+      if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal && !memoryStopped
+          && !emptyPage) {
         section.append(el('p', 'A loaded local vision model is required before autofill. Check the model settings.', 'review-label'));
       }
     }
     appendSavedDocumentInventory(section, preview, rehearsal, el);
-    return {rehearsal, verifiedReview, modelRefusal, memoryStopped, stopMessage, stopNotice};
+    return {rehearsal, verifiedReview, modelRefusal, memoryStopped, emptyPage, stopMessage, stopNotice};
   }
   /**
    * Renders recorded preview and offline rehearsal evidence with scoped saved-image inspection.
@@ -455,7 +505,7 @@
    */
   function previewView(preview, el, options) {
     const section = el(options.inline ? 'div' : 'details', '', 'source-copy-result');
-    const {rehearsal, verifiedReview, modelRefusal, memoryStopped, stopMessage, stopNotice} =
+    const {rehearsal, verifiedReview, modelRefusal, memoryStopped, emptyPage, stopMessage, stopNotice} =
       appendPreviewHeader(section, preview, el, options);
     const captures = Array.isArray(preview?.views) ? preview.views : [];
     const transitions = Array.isArray(rehearsal?.sections) ? rehearsal.sections : [];
@@ -674,7 +724,7 @@
             native_value_differs: 'Summary value differs',
             outside_review_image: 'Outside the saved image',
             missing_from_image_read: 'Unreadable in the saved image',
-            visual_label_ambiguous: 'Repeated label in the image',
+            visual_label_ambiguous: 'Image check found more than one match',
             visual_value_differs: 'Visible value differs',
             attachment_content_unverified: 'Attachment contents need review',
           };
@@ -746,7 +796,7 @@
       const total = count(view.field_count);
       const displayed = fields.length + (needs?.size || 0);
       if (total > displayed) details.append(el('p', `Showing ${displayed} of ${total} fields.`, 'footnote'));
-      else if (!displayed && !reviewOnly) details.append(el('p', 'No form fields were detected in this view.', 'footnote'));
+      else if (!displayed && !reviewOnly && !emptyPage) details.append(el('p', 'No form fields were detected in this view.', 'footnote'));
       if (fields.length) {
         const list = el('ul');
         for (const field of fields) list.append(el('li', `${field.label || 'Unlabelled field'}${field.label_truncated === true ? '…' : ''}${field.required ? ' · Required' : ''}`));
@@ -791,6 +841,7 @@
             const button=el('button','View updated form','button-secondary');button.type='button';button.addEventListener('click',()=>{select.value=String(next-1);describeSelection();});details.append(button);
           }
         }
+        const checks = Array.isArray(rehearsal.fields) ? rehearsal.fields.filter(field => field?.view === viewNumber) : [];
         const factPlan = rehearsal.candidate_source?.contacts_selected !== false && Array.isArray(rehearsal.fact_plans)
           ? rehearsal.fact_plans.find(plan => plan?.view === viewNumber) : null;
         if (factPlan?.status === 'needs_review') {
@@ -798,8 +849,8 @@
           if (typeof factPlan.reason === 'string') details.append(el('p', factPlan.reason.slice(0, 500), 'footnote'));
         } else if (factPlan?.status === 'proposed') {
           const proposed = count(factPlan.proposed_fields);
-          if (proposed > 0) details.append(el('p', `${proposed} contact suggestion${proposed === 1 ? '' : 's'} prepared. Each entry still needs verification.`, 'footnote'));
-          const repeated = new Set(Array.from(needs || [], label => `Required field needs review: ${label}`));
+          if (proposed > 0) details.append(el('p', `${proposed} contact suggestion${proposed === 1 ? '' : 's'} prepared.`, 'footnote'));
+          const repeated = coveredPlanNotes(view, needs, checks);
           const warnings = Array.isArray(factPlan.warnings) ? factPlan.warnings.filter(item =>
             typeof item === 'string' && !repeated.has(item) && (!showReviewNotes || !walls.includes(item))) : [];
           for (const warning of warnings.slice(0, 3)) details.append(el('p', warning.slice(0, 500), 'footnote'));
@@ -808,7 +859,7 @@
         for(const plan of (Array.isArray(rehearsal.history_plans)?rehearsal.history_plans:[]).filter(plan=>plan?.view===viewNumber)) {
           if(plan.status==='proposed'){
             const total=Array.isArray(plan.plan?.proposals)?plan.plan.proposals.length:0;
-            details.append(el('p',`${total} career history suggestion${total===1?'':'s'} prepared. Each entry still needs verification.`,'footnote'));
+            if (total) details.append(el('p',`${total} career history suggestion${total===1?'':'s'} prepared.`,'footnote'));
             if(plan.archive?.file)details.append(el('p','History questions and answers are saved in this application record.','footnote'));
           }else details.append(el('p','Career history matching needs review.','review-label'));
           if(plan.archive_error)details.append(el('p','History answer evidence could not be saved. Further entry stopped.','review-label'));
@@ -836,8 +887,7 @@
           const unresolved = documentPlan.decisions.slice(0, 16).filter(decision => decision?.document_id === null).length;
           if (unresolved) details.append(el('p', `${unresolved} upload control${unresolved === 1 ? ' needs' : 's need'} a document choice.`, 'review-label'));
         }
-        const checks = Array.isArray(rehearsal.fields) ? rehearsal.fields.filter(field => field?.view === viewNumber) : [];
-        if (!checks.length && !needs && !reviewOnly && view.independent_entry?.blocked !== true) details.append(el('p', 'No fields were tested in this view.', 'footnote'));
+        if (!checks.length && !needs && !reviewOnly && !emptyPage && view.independent_entry?.blocked !== true) details.append(el('p', 'No fields were tested in this view.', 'footnote'));
         for (const check of checks) {
           const stateLabel = check.kind === 'file' ? 'Attachment' : ['select', 'radio'].includes(check.kind) ? 'Selection' : 'Text';
           const states = {
@@ -939,7 +989,7 @@
           const reviewIndex = count(transition.review_view) - 1;
           const observed = captures[reviewIndex];
           const reachedReview = verifiedReview >= 0 && reviewIndex === verifiedReview;
-          if (!needs) details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
+          if (!needs && !emptyPage) details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
             : reasons[transition.reason] || 'The next section needs review.',
             reachedReview || (transition.reason === 'no_forward_control' && transition !== lastStop) ? 'footnote' : 'review-label'));
           if (!needs && !reachedReview && transition.reason === 'required_fields_unverified'
