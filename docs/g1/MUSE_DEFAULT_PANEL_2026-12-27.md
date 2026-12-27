@@ -246,6 +246,66 @@ conflicting values before testing the compiled path again.
 | Telephone receipt | `d4c5df2772fd33ddba3b71aab7f7f432a6145afdfe4ff9d6e00590fbdddc3cbd` |
 | Separate compiled summary | `cc8ced8ce4605e16a2ddbdb07676f822a8f512e944ff87f05504bb3e4820622c` |
 
+### Blind layout probe after the compiled runs
+
+The [counting study](https://arxiv.org/abs/2605.17826) tests a different
+task. It motivates checking the reported count against an independent
+reference. Reports about [repetition](https://github.com/deepseek-ai/DeepSeek-OCR-2/issues/28)
+and [omissions or inventions](https://huggingface.co/allenai/olmOCR-2-7B-1025-FP8/discussions/6)
+in other readers do not establish the cause here.
+
+On `fb606d57`, the shared Strata worker read five unchanged fictional
+screenshots at xhigh. It received no candidate values, counts or labels
+outside the images. These are isolated image reads, without browser
+actions or changes to the runtime profile. Each image expanded to 988
+visual tokens. The control images are the final reviews for German
+contact and employment history and the opening editable email form.
+The two failed final reviews are from the paired follow-up.
+
+A standalone layout question requested phase, count and ordered field
+labels under their section headings, omitting answers. It used the worker
+JSON mode without the application transcription schema. Only the employment
+and editable screens matched the phase, count and full keys together.
+The phone screen returned unclear after the 6,144-token reasoning
+transition. The German contact count was correct but the returned path
+included the page title. The email screen repeated both rows and included
+the title. The question did not explicitly exclude page titles. A second
+count from the same model cannot establish independent ground truth.
+The private receipt SHA-256 is
+`6cee3ad3b25e8d9cadfc947bc128e6bdc13e20c160d5ee0dd9d8a4f027670303`.
+
+A second read used the viewport response schema and asked for each
+answer to occupy a distinct position. It provided no example values.
+The model identified all five screen phases. Compare the returned
+observations with the captured native rows, in reading order.
+
+| Image | Visible review rows | Layout count | Second read | Observations on the second read |
+| --- | ---: | ---: | ---: | --- |
+| Confirmation email | 2 | 4 | 4 | Two consecutive copies of each pair |
+| Telephone | 1 | 0 | 2 | Same value under both the label and the section heading |
+| Employment history | 4 | 4 | 4 | All labels, groups and values matched |
+| German contact | 1 | 1 | 1 | Label, group and value matched |
+| Editable form | 0 | 0 | 2 | Correctly identified an editable screen. Both controls had empty values |
+
+The editable control was a negative phase check. The second prompt
+did not require empty observations on an editable screen. The response
+would not qualify as a final review. The private receipt SHA-256 is
+`84c60a9a47d6b047e0798ce8a30d88c8e2009a8f7519a9932b71acdf166798bf`.
+The first admission check for this second experiment deferred while
+Strata was in use. The subsequent attempt started on an idle instance.
+Both probes used a single shared worker at a time. The lowest observed
+available physical RAM across them was 11,698,003,968 bytes.
+
+Neither change resolved the two original discrepancies. Keep them out
+of production. The sample, prompt structure and request order differ
+from a full application run. There is no estimate of a general effect
+on accuracy or speed. The next comparison should vary the image evidence,
+with a full-page phase check and separate native-bound images of each
+heading and answer. Test a genuine duplicate at a different location
+as well as one heading mistaken for a second label. Require the viewport,
+native identities and independently read regions to agree before accepting
+a review. Never trim repeated observations to fit the expected count.
+
 ## Regraded journeys
 
 | Case | Outcome | Verified / known | Unknown entered / unknown | UI seconds |
