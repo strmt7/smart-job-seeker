@@ -579,46 +579,30 @@ class PreparationPanelTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 2)
             runner.assert_not_called()
 
-    def test_build_ceiling_tracks_half_free_ram_and_the_physical_reserve(self):
+    def test_build_refusal_retains_the_exact_unstarted_stage_without_running_ui(self):
         gib = 2**30
-        budget = preparation.preparation_build_budget
-        for free, reserve, expected in [(32, 6, 8), (14, 6, 7), (15, 6, 7.5), (11, 6, 5), (10, 1, 5)]:
-            with self.subTest(free=free):
-                self.assertEqual(budget(free * gib, reserve * gib, 8 * gib), expected * gib)
-        for free, reserve in ((11, 6), (10, 1)):
-            with self.assertRaises(preparation.AdmissionRefused) as refused:
-                budget(free * gib - 1, reserve * gib, 8 * gib)
-            self.assertEqual(refused.exception.details, dict(available_bytes=free * gib - 1,
-                                                             required_bytes=free * gib))
-        for args in ((True, 1, 8 * gib), (-1, 1, 8 * gib), (32 * gib, 0, 8 * gib), (32 * gib, 1, 0)):
-            with self.assertRaises(ValueError):
-                budget(*args)
-
-    def test_build_admission_rechecks_ram_and_retains_refused_stage_without_launching_ui(self):
-        gib = 2**30
-        for drop_at_launch in (False, True):
-            work = self.root / f'build-ram-{drop_at_launch}'
+        for stage in ('seed', 'build'):
+            work = self.root / f'ram-{stage}'
             work.mkdir()
             args = argparse.Namespace(fixture=None, interrupt=False)
-            available = 12 * gib if drop_at_launch else 11 * gib - 1
-            refusal = preparation.AdmissionRefused(11 * gib, 12 * gib)
-            with (self.subTest(drop_at_launch=drop_at_launch),
+            refusal = preparation.AdmissionRefused(11 * gib - 1, 11 * gib)
+            completed = [] if stage == 'seed' else [dict(exit_code=0, seconds=1)]
+            with (self.subTest(stage=stage),
                   patch.object(preparation, "preparation_source_state", return_value=({}, {})),
                   patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
-                  patch.object(preparation, "available_physical_bytes", side_effect=[14 * gib, available]),
-                  patch.object(preparation, "run", side_effect=[dict(exit_code=0, seconds=1), refusal]) as run,
+                  patch.object(preparation, "run", side_effect=[*completed, refusal]) as run,
                   redirect_stdout(StringIO()), self.assertRaises(preparation.AdmissionRefused)):
                 preparation.run_case(work, args, *self.flags[:3], None)
-            self.assertEqual(run.call_count, 2 if drop_at_launch else 1)
-            for i, call in enumerate(run.call_args_list):
+            self.assertEqual(run.call_count, len(completed) + 1)
+            for call in run.call_args_list:
                 self.assertEqual(call.args[1]['CARGO_BUILD_JOBS'], '1')
-                self.assertEqual(call.args[4], (7 - i) * gib)
+                self.assertEqual(call.args[4], 8 * gib)
+                self.assertEqual(call.kwargs['minimum_build_mib'], 5120)
                 self.assertEqual(call.kwargs['host_reserve_bytes'], 6 * gib)
             receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
-            expected = refusal.details if drop_at_launch else dict(available_bytes=available, required_bytes=11 * gib)
-            self.assertEqual(receipt['admission_refusal'], dict(stage='build', **expected))
+            self.assertEqual(receipt['admission_refusal'], dict(stage=stage, **refusal.details))
             self.assertFalse(receipt['complete'])
-            self.assertEqual([s['name'] for s in receipt['steps']], ['seed'])
+            self.assertEqual([s['name'] for s in receipt['steps']], ['seed'] if completed else [])
             self.assertEqual(receipt['staging']['state'], 'removed')
 
     def test_build_source_drift_is_detected_before_starting_ui(self):

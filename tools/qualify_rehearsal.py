@@ -21,7 +21,9 @@ import sys
 import tempfile
 import time
 
-from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory_bytes, resume_owned_child, available_physical_bytes, physical_reserve_bytes, windows_session_id
+from owned_process import (CREATE_SUSPENDED, MIB, ChildContainment, admit_child_memory_bytes,
+                           available_physical_bytes, physical_reserve_bytes, resolve_memory_budget_mib,
+                           resume_owned_child, windows_session_id)
 from internet_canary import InternetCanary
 
 REPO = Path(__file__).resolve().parents[1]
@@ -136,7 +138,8 @@ class AdmissionRefused(RuntimeError):
 
 def run(command: list[str], environment: dict[str, str], log: Path, seconds: int = 240,
         memory_limit_bytes: int = 4 * 1024**3, *,
-        host_reserve_bytes: int | None = None, watched_logs: tuple[Path, ...] = ()) -> dict:
+        host_reserve_bytes: int | None = None, watched_logs: tuple[Path, ...] = (),
+        minimum_build_mib: int | None = None) -> dict:
     """Run an owned qualification command and return its exit and resource observations.
 
     Args:
@@ -148,16 +151,24 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
         memory_limit_bytes: Aggregate commit budget for the owned Windows job.
         host_reserve_bytes: Required available host memory, in bytes.
         watched_logs: Native logs checked against the per-file output budget.
+        minimum_build_mib: For single-worker Cargo builds with an explicit
+            reserve, allow a smaller Job down to this many MiB. Other stages
+            require their full budget.
 
     Returns:
         Exit status, elapsed seconds, process memory observations and log digest.
 
     Raises:
+        AdmissionRefused: Host RAM cannot support the launch. No child was started.
         QualificationInterrupted: The active command stopped at a budget or
             an operator interrupt. Its result includes the owned teardown outcome.
     """
     if type(seconds) is not int or seconds < 1:
         raise ValueError('Command timeout must be a positive integer')
+    if minimum_build_mib is not None and (
+            type(minimum_build_mib) is not int or minimum_build_mib < 2048
+            or host_reserve_bytes is None or environment.get('CARGO_BUILD_JOBS') != '1'):
+        raise ValueError('A flexible build requires one Cargo job, an explicit reserve and at least 2048 MiB')
     if host_reserve_bytes is None:
         budget = admit_child_memory_bytes(memory_limit_bytes)
         reserve = physical_reserve_bytes()
@@ -168,6 +179,16 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
         reserve = max(host_reserve_bytes, physical_reserve_bytes())
         budget = memory_limit_bytes
     available = available_physical_bytes()
+    if minimum_build_mib is not None:
+        # Size and admit from one sample. The live guard stays active for the whole child tree.
+        minimum = minimum_build_mib * MIB
+        if minimum > budget:
+            raise ValueError('Build minimum exceeds the job ceiling')
+        required = max(minimum * 2, reserve + minimum)
+        if available < required:
+            raise AdmissionRefused(available, required)
+        shared = resolve_memory_budget_mib(available // MIB, minimum_build_mib) * MIB
+        budget = min(budget, shared, available - reserve)
     if budget + reserve > available:
         raise AdmissionRefused(available, budget + reserve)
     if 'CARGO_BUILD_JOBS' in environment and os.environ.get('CARGO_BUILD_JOBS') == '1':

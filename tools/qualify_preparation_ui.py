@@ -19,7 +19,7 @@ from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
 from muse_profile import EntryController, installed_directory, qualification_budget
-from owned_process import MIB, physical_reserve_bytes, resolve_memory_budget_mib
+from owned_process import physical_reserve_bytes
 from verify_grouped_pixels import grouped_pixels_available
 from qualify_rehearsal import (INTERRUPTION_REASONS, AdmissionRefused, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, inventory, run)
@@ -1249,25 +1249,6 @@ def verify_strata_workspace(root, receipt):
         raise ValueError("Missing isolated Strata preparation or restart evidence")
 
 
-def preparation_build_budget(available: int, reserve: int, ceiling: int) -> int:
-    """Size a seed or build Job in bytes from a fresh physical RAM sample.
-
-    Keep the host reserve and the usual half-free allocation rule. The 5 GiB
-    floor leaves room above the observed 4.08 GiB test build. A refusal
-    starts no child. The supervisor checks free RAM again before launch.
-    """
-    minimum_mib = 5 * 1024
-    minimum = minimum_mib * MIB
-    if any(type(n) is not int for n in (available, reserve, ceiling)) or (
-            available < 0 or reserve <= 0 or ceiling < minimum):
-        raise ValueError("Invalid preparation build memory budget")
-    required = max(minimum * 2, reserve + minimum)
-    if available < required:
-        raise AdmissionRefused(available, required)
-    shared = resolve_memory_budget_mib(available // MIB, minimum_mib) * MIB
-    return min(ceiling, shared, available - reserve)
-
-
 def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None,
              controller: EntryController | None = None):
     """Stage and grade one compiled attempt inside its private directory.
@@ -1340,7 +1321,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         browser, receipt["package_manifest_sha256"] = prepare_runtime(root, package, model_directory, expected_package, owner)
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_", "SJS_STRATA_"))}
-        env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",
+        env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="1", CARGO_TERM_COLOR="never",
                    WAYPOINT_PREPARATION_UI_ROOT=str(root),
                    WAYPOINT_PREPARATION_UI_CASE="interrupt" if cancel else scenario,
                    PSModuleAnalysisCachePath=str(root / "ps-modules"))
@@ -1410,11 +1391,10 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 if memory_limit < minimum_gib * 2**30:
                     raise RuntimeError(f"The frozen-case run needs a {minimum_gib} GiB job and 10% host reserve")
             try:
-                if name in {"seed", "build"}:
-                    memory_limit = preparation_build_budget(available_physical_bytes(), reserve, memory_limit)
-                    environment = dict(environment, CARGO_BUILD_JOBS="1")
+                # The test build peaked at 4.08 GiB. Keep inference and UI budgets independent.
+                build_floor = 5 * 1024 if name in {"seed", "build"} else None
                 result = owner.supervise(run, command, environment, root / f"{name}.private.log", seconds,
-                             memory_limit, host_reserve_bytes=reserve)
+                                         memory_limit, host_reserve_bytes=reserve, minimum_build_mib=build_floor)
             except AdmissionRefused as error:
                 receipt["admission_refusal"] = dict(stage=name, **error.details)
                 raise
