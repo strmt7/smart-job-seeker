@@ -75,6 +75,41 @@ bytes. The next check observed 12,163,891,200 bytes available against
 12,199,247,872 required and declined before creating a log or child.
 Neither check ran inference.
 
+## Recheck with the default settings
+
+Revision `47873624` started a new series on the frozen 20-case
+development set (revision 7). The controller used the original entry
+order, ordinary readback and no detail zoom. The app, browser and
+qualification inputs must match across this series. The earlier series
+at `8c58b5a4` stays separate, including its address-reset failure.
+
+| Scenario | Saved result | Verified answers | Generations | UI seconds |
+| --- | --- | ---: | ---: | ---: |
+| Mailing address | Verified final review after a province appeared on country selection | 2/2 | 13 | 231.871 |
+| Two-step contact | Verified final review after advancing from name to email | 2/2 | 15 | 313.348 |
+
+The two reopened summaries each displayed two verified answers. Native
+values and visual readings agreed on all four. The lowest available
+physical RAM recorded by the model client was 10,882,355,200 bytes.
+Across these two cases Strata reported 21,564 output tokens in 320.295
+seconds of decoding (67.33 tokens/s). Prompt processing and UI work
+take additional time. This measurement applies to these forms on this
+shared host.
+
+The membership run then stopped before the seed stage. The supervisor
+measured 12,011,712,512 bytes available against 12,199,247,872 required.
+The report counted two scored journeys, one test setup failure and 17
+missing receipts. No model request or child process ran for the refused
+stage. Each of the three runs removed all 2,009 staged files.
+
+Regrading with `7e4ad704` added a count for the refused seed at the
+panel, family and locale levels. Removing just those new counters from
+the regraded JSON reproduced the entire earlier report. The failed
+launch remains in the harness failure total.
+
+These development runs exercised fictional pages with external delivery
+disabled. They do not establish held-out performance or release readiness.
+
 | Private evidence | SHA-256 |
 | --- | --- |
 | Refused build receipt | `dd4c34d7debf70984edbcd2e2da92f3b4e0eb02ec4531add87aac5811285fd91` |
@@ -86,3 +121,9 @@ Neither check ran inference.
 | Updated membership summary | `87c7dc189041e8aa1860feb84574003dca34477c2fbef51e0e26e941a1762d51` |
 | Refused locality receipt | `71f2d07d59a0a4862bc5d01d02cb4201d122d547e9f02c7884eb169c0886dfd4` |
 | Unscored locality summary | `43681ffaf40582c43c7a830f41aecef6e29fb1b050ec4aa78060e5040a371b01` |
+| Default locality receipt | `9369f10edab1b32a36e0bea88affedaa1625f5ca193c81b0451b4c0afc804b33` |
+| Default staged-contact receipt | `db33bd80b7acac0653130df7bb92b4376f608929eb6b89cba7dee6ec37daa3cd` |
+| Default membership refusal | `50a1d1848937d1f76fdda0f2301eed79fde872aa8b1634f5f86c06b80961af88` |
+| Membership refusal summary | `a7262298b2c04754497c829446a0cfc3e8249640a5222d615017bb10f63f3c0f` |
+| First three attempts, including the refusal | `a2d79c97a352484a06ae8262121d10b36af446352d6eb801d86e84d61d952547` |
+| Same three attempts with refused stages counted | `f83ae741c546230b08cf0cd065bd03c63a94697536a00cbf3910285a119f27a1` |

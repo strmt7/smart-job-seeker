@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. On a single current build start a new 20-case default panel with membership, locality and staged-contact, then cover the other eight previously unscored cases and replay all nine prior starts. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md and docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md. Preserve the 8c58b5a4 panel at 9 of 20 scored, including the default address-reset failure and 11 unscored cases. Report direct runs, compiled trials and the default panel separately. Preserve the Greek and Arabic pairs and the interrupted Arabic baseline. Use the field comparison for the remaining layout trials. Continue the 47873624 default panel with the same application, worker and controller. Two final reviews passed. Retry membership after its refused seed when RAM permits, then cover the other eight unscored cases and replay the nine cases from 8c58b5a4. Require 13 final reviews and seven correct manual stops. Separately test grouped readback on the reversed address layouts, nested captions and confirmed-email ambiguity. Check shared Muse reservations and actual physical RAM before each run. Keep every failure and regrade with the exact worker bytes. Recover the original private intake by digest, check overlap, then review the 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3118,7 +3118,8 @@
       "docs/g1/MUSE_ENTRY_ORDER_2026-12-27.md",
       "docs/g1/ADDRESS_RESET_PAIRS_2026-12-27.md",
       "docs/g1/MUSE_SHARED_MEMORY_2026-12-27.md",
-      "docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md"
+      "docs/g1/MUSE_GROUPED_READBACK_2026-12-27.md",
+      "docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md"
     ],
     "whole_workflow_qualification": false,
     "development_replay": {
@@ -3299,9 +3300,75 @@
       ],
       "comparison_source": "0f8c2fe94768c7bb1d47d0856bad20f67342521f"
     },
+    "compiled_default_recheck": {
+      "date": "2026-12-27",
+      "report": "docs/g1/MUSE_REQUIRED_FIELDS_2026-12-27.md",
+      "source": "47873624e424518ccf196f4c18d59154ef463f5a",
+      "scope": "Default controller on fictional saved pages. Separate from earlier builds, modified controller trials and held-out work.",
+      "corpus_revision": 7,
+      "corpus_sha256": "0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399",
+      "source_sha256": "f0d74650568b4203c412ecabfb241b6577f678c2d36d912bbedbc4e25c2bb65e",
+      "qualifier_sha256": "f45580ca3d61bf59c98c0f288ce2d4c16300fa0bb6c9512889c5d59d92a58812",
+      "model_entry_order_requested": false,
+      "detail_zoom_requested": false,
+      "grouped_readback_requested": false,
+      "playwright_sha256": "f5c29da29c2f96b8f77a58d93250b3ea60dbe3d8325491fb7519956f7f1d2d28",
+      "app_sha256": "8ef07c498728c6adac6a03d039957e724455f27ae2f891fba7f33464fe88350a",
+      "browser_sha256": "18a6ae26964d5e987f1f3e339dc13f792ff664a6dddc48340f9a58d0a9f0b359",
+      "planned": 20,
+      "scored": 2,
+      "missing_receipts": 17,
+      "eligible_final_cases_scored": 2,
+      "verified_final_reviews": 2,
+      "manual_cases_scored": 0,
+      "verified_manual_reviews": 0,
+      "false_ready": 0,
+      "critical_entry_or_uncertainty": 0,
+      "unqualified_journeys": 0,
+      "harness_failures": 1,
+      "interruptions": {},
+      "scored_fields": {
+        "answerable": 4,
+        "verified_answerable": 4,
+        "unknown": 0,
+        "unknown_entered": 0,
+        "ambiguous": 0,
+        "unexpected_entries": 0,
+        "incorrect_values": 0,
+        "unverified_entries": 0,
+        "unbound_entry_identities": 0
+      },
+      "cases": {
+        "membership": "harness_failure",
+        "locality": "verified_declared_final_review",
+        "staged-contact": "verified_declared_final_review"
+      },
+      "summary_sha256": "f83ae741c546230b08cf0cd065bd03c63a94697536a00cbf3910285a119f27a1",
+      "generations": 28,
+      "minimum_sampled_available_bytes": 10882355200,
+      "output_tokens": 21564,
+      "reasoning_tokens": 20594,
+      "decode_ms": 320294.9,
+      "summary_source": "7e4ad7040c0a3df383081a99ffe3d41e4fc1fcce",
+      "refused_launches": {
+        "seed": 1
+      },
+      "unstarted": [
+        {
+          "case": "membership",
+          "stage": "seed",
+          "scored": false,
+          "available_bytes": 12011712512,
+          "required_bytes": 12199247872,
+          "retained_staging_files": 0,
+          "receipt_sha256": "50a1d1848937d1f76fdda0f2301eed79fde872aa8b1634f5f86c06b80961af88",
+          "summary_sha256": "f83ae741c546230b08cf0cd065bd03c63a94697536a00cbf3910285a119f27a1"
+        }
+      ]
+    },
     "next": [
       "Preserve the Greek recovery, Arabic agreement and interrupted Arabic start. Keep both trials separate from the default panel. Check reversed layouts, nested ownership, repeatability and abstention before any default change.",
-      "Start a fresh compiled 20-case series with one fixed application, worker and controller. Recheck cancellation, held-out journeys and downstream evidence separately."
+      "Continue the 47873624 default panel with the same application, worker and controller. Two final reviews passed. Retry membership after its refused seed when RAM permits, then cover the other eight unscored cases and replay the nine cases from 8c58b5a4. Recheck cancellation, held-out journeys and downstream evidence separately."
     ]
   },
   "model_integration_checkpoint_2026_12_18": {
