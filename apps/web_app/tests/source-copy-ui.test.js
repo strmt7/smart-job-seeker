@@ -803,6 +803,44 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(missingReviewImage,node => node.textContent==='The final review image could not be verified. Check the saved evidence.'));
   assert(find(missingReviewImage,node => node.textContent==='Summary needs review'));
   assert.equal(find(missingReviewImage,node => node.textContent==='Summary answers verified'),undefined);
+  // A missing entry image belongs to one earlier view, even with repeated captions.
+  {
+    const field = (view, section) => ({view, kind:'text', status:'visually_matched', native_verified:true,
+      label:section + ' — City', summary_key:{sections:[section],label:'City'}, native_value:'private fixture value'});
+    const fields = [field(1,'Current address'),field(2,'Previous address')];
+    const data = {
+      views:[preview.views[0],{...preview.views[0],scope_view:1,section:2},
+        {...terminal,scope_view:1,observed_after_view:2,final_review:true,
+          final_summary:{...verifiedRecord,attachment_matched_count:1}}],
+      truncated:false,uninspected_frames:0,replay:isolatedReplay,manifest_sha256:digest,
+      final_review_image_verified:false,final_review_entry_issue:0,
+      rehearsal:{scope:'fictional_saved_form',fields,halted:true,
+        visual_gate:{targets:fields.map(({view,label}) => ({view,label,status:'visually_matched',phase:'before_entry'}))},
+        sections:[{view:1,status:'advanced',to:2},{view:2,status:'stopped',reason:'no_editable_fields',review_view:3}]}
+    };
+    const screen = changes => harness(async () => { throw Error('unexpected request'); }).preview({...data,...changes},{});
+    for (const [index, section] of [[0,'Current address'],[1,'Previous address']]) {
+      const row = screen({final_review_entry_issue:index});
+      const pick = find(row,node=>node.tag==='select');
+      assert.equal(pick.value,String(index));
+      assert(find(row,node=>node.textContent===section+' · City · A saved image is missing or has changed. Review this answer again.'));
+      assert(find(row,node=>node.tag==='strong' && node.textContent===section+' · City'));
+      assert(!find(row,node=>/private fixture value|Target and image match|Text and image match/.test(node.textContent)));
+      pick.value='2';
+      pick.listeners.change();
+      assert(find(row,node=>node.textContent==='Summary needs review'));
+      assert(!find(row,node=>/Summary answers verified|attachment matches/.test(node.textContent)));
+      button(row,'Return to affected field').listeners.click();
+      assert.equal(pick.value,String(index));
+    }
+    for (const invalid of [-1,2,null,'0',0.5]) {
+      assert(find(screen({final_review_entry_issue:invalid}),node=>node.textContent.startsWith('The final review image could not be verified.')));
+    }
+    assert(!find(screen({final_review_image_verified:true}),node=>node.textContent.includes('A saved image is missing')));
+    const sensitive = screen({rehearsal:{...data.rehearsal,fields:[{...fields[0],sensitive:true}]}});
+    assert(find(sensitive,node=>node.textContent.startsWith('The final review image could not be verified.')));
+    assert(!button(sensitive,'Return to affected field'));
+  }
   const missingDetail = summaryPreview(true,{...verifiedRecord,detail_reads:[
     {key:{sections:['Previous employer','Contact'],label:'Email'},images:[{part:'answer'}]}
   ]},{},isolatedReplay,inventory,{...boundInputs,imageVerified:false,detailIssue:0});

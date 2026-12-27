@@ -69,7 +69,7 @@ pub struct CapturedFrames {
     pub uninspected: usize,
     pub truncated: bool,
 }
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecordedFieldKind {
     Text,
@@ -81,6 +81,17 @@ pub enum RecordedFieldKind {
 }
 
 impl RecordedFieldKind {
+    /// Returns the control appearance used for both visual inspection and saved target readback.
+    /// The native schema distinguishes number and month inputs from plain text boxes.
+    pub fn visual_target(self) -> &'static str {
+        match self {
+            Self::Text | Self::Number | Self::Month => "text",
+            Self::Select => "select",
+            Self::Radio => "radio",
+            Self::File => "file",
+        }
+    }
+
     fn reads_native_input(self) -> bool {
         matches!(self, Self::Text | Self::Number | Self::Month)
     }
@@ -2539,15 +2550,7 @@ impl CdpDriver {
             label: field.label.clone(),
             required_marker: required_marker_unambiguous(form, field),
             file_group_label: unique_file_group_label(form, field),
-            kind: match kind {
-                RecordedFieldKind::Text => "text",
-                // HTML number controls can look identical to text inputs.
-                // Native schema proves the type; vision checks the editable box.
-                RecordedFieldKind::Number | RecordedFieldKind::Month => "text",
-                RecordedFieldKind::Select => "select",
-                RecordedFieldKind::Radio => "radio",
-                RecordedFieldKind::File => "file",
-            },
+            kind: kind.visual_target(),
         })?;
         check_scope(self, "after the field image review")?;
         if let Some(backend) = backend {

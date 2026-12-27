@@ -598,6 +598,29 @@ every pixel, including padding. A failed second read earns no credit
 from the initial match. Missing pixels or generation evidence prevent
 verification. These checks alone establish no live workflow result.
 
+#### Checking the saved images
+
+For a current recording, reopening a verified final review checks the
+original and retained images from each view, field and visual target.
+This applies with grouped readback off as well as on. The reader pairs
+before-entry targets with fields in capture order, checks view, label
+and visual control type, and accounts for navigation targets separately.
+Every referenced screenshot number must be distinct within the review.
+
+`final_review_image_verified` is recomputed when the user opens a record.
+On failure, `final_review_entry_issue` may identify the zero-based field
+in `rehearsal.fields`, or `final_review_detail_issue` may identify a
+summary detail. A missing index means the failure could not be tied to
+one answer. These are display results. They never alter the saved record
+or authorize another action. Records made before the grouped readback
+setting was stored keep the earlier verification rules.
+
+Use the `attempt_record::tests::saved_review` Rust tests for image loss,
+replacement, repeated references and incorrect target bindings. Check the
+[rendered handoff](LOCAL_VISION_QUALIFICATION.md#saved-handoffs-across-frames)
+separately. See the [repeated-label study](g1/MUSE_REVIEW_EVIDENCE_2026-12-27.md)
+for the scope of the model trials.
+
 ### Nested mailing address development case
 
 The separate `--nested-captions` panel stages one fictional case,

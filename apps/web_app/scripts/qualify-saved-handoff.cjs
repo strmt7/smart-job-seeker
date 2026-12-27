@@ -11,6 +11,16 @@ function savedPreview(scenario) {
     {kind:'frame', label:'References', section:1, scope_view:2, field_count:1,
       fields:[{label:'Supervisor — Full name', label_truncated:false, required:true}]}];
   const sections = [{status:'stopped', view:1, reason:'no_forward_control'}];
+  if (scenario === 'entry-image') {
+    const preview = savedPreview('final');
+    const field = {view:2, kind:'text', label:'Supervisor — Full name',
+      summary_key:{sections:['Supervisor'],label:'Full name'}, native_verified:true,
+      status:'visually_matched', native_value:'fictional value'};
+    preview.rehearsal.fields = [field];
+    preview.rehearsal.visual_gate = {required:true, available:true, targets:[
+      {view:2, phase:'before_entry', label:field.label, status:field.status}]};
+    return {...preview, final_review_image_verified:false, final_review_entry_issue:0};
+  }
   if (scenario === 'empty') {
     return {views:[{...views[0],fields:[]}],model_admission:{mode:'unused'},
       rehearsal:{scope:'fictional_saved_form',halted:true,fields:[],
@@ -276,7 +286,7 @@ async function checkHandoff(browser, file, result) {
       '<script>' + element + '</script><script>' + asset('source-copy.js') + '</script>');
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height:844});
-      for (const scenario of ['required', 'legacy', 'final', 'incomplete', 'documents', 'empty']) {
+      for (const scenario of ['required', 'legacy', 'final', 'incomplete', 'entry-image', 'documents', 'empty']) {
         const images = scenario === 'final' ? await overviewImages(page) : [];
         await page.evaluate(({preview, images}) => {
           if (images.length) {
@@ -302,6 +312,7 @@ async function checkHandoff(browser, file, result) {
         const selected = Number(await select.inputValue()) + 1;
         const expected = {required:'Supervisor — Full name', legacy:'No next step was found in this section.',
           documents:'Credentials — License', empty:'No editable fields were found. Check whether this position still accepts applications.',
+          'entry-image':'Supervisor · Full name · A saved image is missing or has changed. Review this answer again.',
           final:'Summary answers verified', incomplete:'One embedded page could not be inspected.'};
         assert.ok(await page.getByText(expected[scenario], {exact:true}).first().isVisible(), scenario);
         if (scenario === 'documents') {
@@ -319,6 +330,17 @@ async function checkHandoff(browser, file, result) {
         }
         assert.equal(await page.getByText('Summary answers verified', {exact:true}).count(),
           scenario === 'final' ? 1 : 0);
+        if (scenario === 'entry-image') {
+          assert.equal(selected, 2);
+          assert.equal(await page.getByText(/and image match|fictional value/i).count(), 0);
+          assert.equal(await page.locator('.review-label:visible').count(), 1);
+          await page.getByRole('button', {name:'View saved summary', exact:true}).click();
+          assert.equal(await select.inputValue(), '2');
+          assert.ok(await page.getByText('Summary needs review', {exact:true}).isVisible());
+          assert.equal(await page.getByText(/verified in the saved summary/).count(), 0);
+          await page.getByRole('button', {name:'Return to affected field', exact:true}).click();
+          assert.equal(await select.inputValue(), '1');
+        }
         if (scenario === 'incomplete') {
           assert.ok(await page.getByText('Summary needs review', {exact:true}).isVisible());
           assert.equal(await page.getByText(/verified in the saved summary/).count(), 0);

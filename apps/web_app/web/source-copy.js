@@ -31,6 +31,19 @@
     const sections = Array.isArray(key.sections) ? key.sections.filter(s => typeof s === 'string') : [];
     return [...sections, key.label].join(' · ').slice(0, 500);
   }
+  /** Resolve the entry flagged by the saved-image reader, without displaying the answer. */
+  function missingEntryImage(preview) {
+    if (preview?.final_review_image_verified !== false) return null;
+    const index = count(preview.final_review_entry_issue);
+    const fields = preview.rehearsal?.fields;
+    const field = index !== null && Array.isArray(fields) && fields[index];
+    const view = count(field?.view);
+    if (!view || !Array.isArray(preview.views) || view >= preview.views.length
+        || !supportedView(preview.views[view - 1]) || preview.views[view - 1].review_observation
+        || field.sensitive || field.native_verified !== true || field.status !== 'visually_matched'
+        || typeof field.label !== 'string' || !field.label.trim()) return null;
+    return field;
+  }
   /**
    * Checks the retained preparation and candidate-input manifest references represented by a preview.
    * @param {object} preview Saved preview and preparation receipts.
@@ -39,6 +52,8 @@
   function preparationArchiveIssue(preview) {
     const archive = preview?.preparation_archive;
     if (preview?.final_review_image_verified === false) {
+      const field = missingEntryImage(preview);
+      if (field) return `${handoffLabel(field)} · A saved image is missing or has changed. Review this answer again.`;
       const index = count(preview.final_review_detail_issue);
       const details = Array.isArray(preview.views) && preview.views.at(-1)?.final_summary?.detail_reads;
       const key = index !== null && Array.isArray(details) && details[index]?.key;
@@ -512,6 +527,8 @@
     const lastStop = stopNotice && !memoryStopped && !modelRefusal
       ? transitions.findLast(item => item?.status === 'stopped') : null;
     const blockedView = lastStop?.reason === 'page_needs_review' ? (count(lastStop.view) ?? 0) - 1 : -1;
+    const imagesIntact = preview.final_review_image_verified !== false;
+    const missingEntry = missingEntryImage(preview);
     const affected = stopNotice ? fieldHandoff(preview) : null;
     const required = stopNotice ? requiredHandoff(preview, options) : null;
     const firstView = captures.findIndex(supportedView);
@@ -621,7 +638,8 @@
       button.type = 'button';
       const image = {image:focused.image, sha256:focused.sha256, label:handoffLabel(field)};
       button.addEventListener('click', () => showImage(image, button, output));
-      row.append(button, el('span', 'The section, label and value came from one screenshot.', 'footnote'));
+      row.append(button);
+      if (imagesIntact) row.append(el('span', 'The section, label and value came from one screenshot.', 'footnote'));
       details.append(row, output);
     }
     /**
@@ -638,7 +656,7 @@
       }
       const recheck = evidence.transcription?.coverage_recheck;
       if (['same_immutable_image','same_native_target_detail','same_native_field_detail'].includes(recheck?.scope) && recheck.attempts === 2) {
-        const accepted = evidence.status === 'visually_matched' && recheck.status === 'complete' && recheck.overlap_conflict === false;
+        const accepted = imagesIntact && evidence.status === 'visually_matched' && recheck.status === 'complete' && recheck.overlap_conflict === false;
         details.append(el('p', accepted ? 'A second image check was used.' : 'The image checks need review.', 'footnote'));
       }
     }
@@ -680,7 +698,7 @@
       const verifiedSummary = Number(select.value) === verifiedReview;
       const summaryLabel = verifiedSummary ? 'Summary answers verified' : 'Summary needs review';
       if (stopNotice) {
-        stopNotice.hidden = Boolean(needs);
+        stopNotice.hidden = Boolean(needs || (missingEntry && !summary));
         stopNotice.textContent = memoryStopped ? stopMessage : summary ? summaryLabel
           : reviewOnly ? 'The rehearsal stopped here. Inspect this saved view before continuing.' : stopMessage;
         stopNotice.className = verifiedSummary ? 'footnote' : 'review-label';
@@ -689,7 +707,9 @@
       if (view.origin) details.append(el('p', view.origin, 'footnote'));
       const previous = previousChecks();
       const returnView = selectedView === previous ? lastStop.view - 1 : required?.index ?? blockedView;
-      if (previous >= 0 && selectedView === lastStop.view - 1) {
+      if (missingEntry && selectedView !== missingEntry.view - 1) {
+        details.append(savedViewButton('Return to affected field', missingEntry.view - 1));
+      } else if (previous >= 0 && selectedView === lastStop.view - 1) {
         details.append(savedViewButton('Review previous field checks', previous));
       } else if (supportedView(captures[returnView]) && selectedView !== returnView) {
         details.append(savedViewButton('View where entry stopped', returnView));
@@ -705,14 +725,14 @@
         const expected = count(summary.expected_count);
         const matched = count(summary.matched_count);
         if (!stopNotice) details.append(el('p', summaryLabel, verifiedSummary ? 'footnote' : 'review-label'));
-        if (preview.final_review_image_verified !== false && expected !== null && matched !== null
+        if (imagesIntact && expected !== null && matched !== null
             && (verifiedSummary || matched < expected)) {
           const progress = expected === 1 && matched === 1 ? 'One prepared answer'
             : `${matched} of ${expected} prepared ${expected === 1 ? 'answer' : 'answers'}`;
           details.append(el('p', `${progress} verified in the saved summary.`, 'footnote'));
         }
         const checkedFiles = count(summary.attachment_matched_count);
-        if (checkedFiles > 0 && matched !== null && checkedFiles <= matched) {
+        if (imagesIntact && checkedFiles > 0 && matched !== null && checkedFiles <= matched) {
           details.append(el('p', `${checkedFiles} ${checkedFiles === 1 ? 'attachment matches its' : 'attachments match their'} prepared PDF${checkedFiles === 1 ? '' : 's'}.`, 'footnote'));
         }
         if (typeof summary.reason === 'string') details.append(el('p', summary.reason.slice(0, 500), 'footnote'));
@@ -769,7 +789,7 @@
         }
         const enlarged = summary.overview_image;
         if (enlarged !== undefined) {
-          if (preview.final_review_image_verified !== false && enlarged?.layout === 'white_margin_2x'
+          if (imagesIntact && enlarged?.layout === 'white_margin_2x'
               && savedImageReference(view) && savedImageReference(enlarged)
               && enlarged.source_sha256 === view.sha256 && enlarged.image !== view.image) {
             const button = el('button', 'View enlarged overview', 'button-secondary');
@@ -891,7 +911,7 @@
         for (const check of checks) {
           const stateLabel = check.kind === 'file' ? 'Attachment' : ['select', 'radio'].includes(check.kind) ? 'Selection' : 'Text';
           const states = {
-            visually_matched: `${stateLabel} and image match`,
+            visually_matched: imagesIntact ? `${stateLabel} and image match` : 'Image evidence needs review',
             visual_difference: check.kind === 'file' ? 'Selected file needs visual review' : 'Image transcription differs',
             visual_unobserved: check.kind === 'file' ? 'Selected file needs visual review' : 'Check the label and value in the image',
             visual_review_failed: `${stateLabel} verified in form · image review failed`,
@@ -902,7 +922,9 @@
             entry_unverified: 'Entry could not be verified',
           };
           const row = el('div', '', 'source-copy-actions');
-          if (check === affected?.field) {
+          if (check === missingEntry) {
+            row.append(el('strong', handoffLabel(check)));
+          } else if (check === affected?.field) {
             const native = check.status === 'visual_unobserved' ? `${stateLabel} verified in form · ` : '';
             stopNotice.textContent = `${affected.label} · ${native}${states[check.status]}`;
             row.append(el('span', affected.label, 'footnote'));
@@ -923,7 +945,7 @@
           details.append(row);
           appendDetailEvidence(check);
           if (check !== affected?.field) appendRecheckedField(check);
-          if (check.status === 'visually_matched' && check.native_verified === true && check.value_comparison === 'international_telephone_presentation') {
+          if (imagesIntact && check.status === 'visually_matched' && check.native_verified === true && check.value_comparison === 'international_telephone_presentation') {
             details.append(el('p', 'The form formats this number differently; the digits match.', 'footnote'));
           }
           if (typeof check.review_reason === 'string' && check.review_reason) details.append(el('p', check.review_reason.slice(0, 500), 'footnote'));
@@ -938,7 +960,8 @@
         const targets = Array.isArray(rehearsal.visual_gate?.targets) ? rehearsal.visual_gate.targets.filter(target => target?.view === viewNumber) : [];
         for (const target of targets) {
           const phase = target.phase === 'before_section' ? 'Before section change' : 'Before entry';
-          const state = target.status === 'visually_matched' ? 'Target and image match' : 'Visual inspection needs review';
+          const state = imagesIntact && target.status === 'visually_matched'
+            ? 'Target and image match' : 'Visual inspection needs review';
           const row = el('div', '', 'source-copy-actions');
           row.append(el('span', `${phase} \u00b7 ${target.label || 'Control'} \u00b7 ${state}`, 'footnote'));
           if (target.image) {
@@ -989,7 +1012,9 @@
           const reviewIndex = count(transition.review_view) - 1;
           const observed = captures[reviewIndex];
           const reachedReview = verifiedReview >= 0 && reviewIndex === verifiedReview;
-          if (!needs && !emptyPage) details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
+          const savedSummary = missingEntry && observed?.final_review === true
+            && observed.review_observation === true && observed.observed_after_view === viewNumber;
+          if (!needs && !emptyPage && !savedSummary) details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
             : reasons[transition.reason] || 'The next section needs review.',
             reachedReview || (transition.reason === 'no_forward_control' && transition !== lastStop) ? 'footnote' : 'review-label'));
           if (!needs && !reachedReview && transition.reason === 'required_fields_unverified'
@@ -1003,7 +1028,12 @@
           }
           if (typeof transition.capture_reason === 'string') details.append(el('p', transition.capture_reason, 'footnote'));
           if (supportedView(observed) && observed.review_observation === true && observed.observed_after_view === viewNumber) {
-            details.append(savedViewButton(reachedReview ? 'Open final review' : 'Open review view', reviewIndex));
+            if (savedSummary) {
+              imageActions.className = 'source-copy-actions';
+              imageActions.append(savedViewButton('View saved summary', reviewIndex));
+            } else {
+              details.append(savedViewButton(reachedReview ? 'Open final review' : 'Open review view', reviewIndex));
+            }
           }
         }
       }
@@ -1044,6 +1074,7 @@
     // select the terminal stop, never an earlier scope's navigation gap.
     let initialView = firstView;
     if (verifiedReview >= 0) initialView = verifiedReview;
+    else if (missingEntry) initialView = missingEntry.view - 1;
     else if (affected) initialView = affected.field.view - 1;
     else if (lastStop && lastStop === transitions.at(-1) && Number.isSafeInteger(lastStop.view)) {
       const source = captures[lastStop.view - 1];
