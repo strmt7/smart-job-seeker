@@ -1,6 +1,6 @@
 # Known limitations register (T050)
 
-The [current review](docs/RELEASE_READINESS_REVIEW_2026-12-27.md) distinguishes
+The [current review](docs/DEPLOYMENT_PLAN_2026-12-28.md) distinguishes
 missing features from missing evidence. The [complete Muse development run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md)
 lost an earlier address value after a dependent selection. The
 [combined experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison)
@@ -14,9 +14,9 @@ The [conditional picker pair](docs/g1/CONDITIONAL_FOCUS_PAIR_2026-12-28.md)
 covered one English form. After a visual classification change the stable
 case reached final review. When focusing the picker changed an earlier
 answer, the workspace stopped and reopened the original image with a
-warning. That case remained incomplete. One [Greek lookalike case](docs/g1/ENTRY_AND_RECOVERY_2026-12-28.md)
-verified two answers before the latest typing changes. The matching
-English run and a same-build comparison are pending. The new checks
+warning. That case remained incomplete. The [same-build checks](docs/g1/COMPILED_ENTRY_PAIRS_2026-12-28.md)
+verified both English and Greek lookalike cases. [Five scrolling reviews](docs/g1/SPARSE_REVIEW_2026-12-28.md)
+verified two valid summaries and stopped on three others, all on one template. The new checks
 stop on observed changes between input operations. They add work on
 long forms and cannot undo the event that caused a change or prevent
 scripts from sending data. See the [next steps](docs/DEVELOPMENT_REVIEW_2026-12-28.md).

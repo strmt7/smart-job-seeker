@@ -6,14 +6,14 @@
     "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
     "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md"
   },
-  "reviewed_on": "2026-12-27",
-  "reviewed_source": "edee4a5bee750089f8f45e826a4d87f5530e6848",
+  "reviewed_on": "2026-12-28",
+  "reviewed_source": "ce63996db6110375e5fd2b2c7fe539a2c3532868",
   "goal": "Continue the existing active Smart Jobseeker product-development goal",
-  "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md",
-  "assessment": "docs/RELEASE_READINESS_REVIEW_2026-12-27.md",
+  "plan": "docs/DEPLOYMENT_PLAN_2026-12-28.md",
+  "assessment": "docs/DEPLOYMENT_PLAN_2026-12-28.md",
   "development_review": "docs/DEVELOPMENT_REVIEW_2026-12-28.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R03",
+  "next_task": "R07",
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
@@ -1437,16 +1437,30 @@
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
+    "head_sha": "ce63996db6110375e5fd2b2c7fe539a2c3532868",
+    "ci_run": 52322436434,
+    "ci_conclusion": "success",
+    "coverage_run": 52322436503,
+    "coverage_conclusion": "success"
+  },
+  "latest_hosted_review": {
+    "date": "2026-12-28",
+    "remote_main": "ce63996db6110375e5fd2b2c7fe539a2c3532868",
+    "checks": "current_hosted_checks",
+    "scope": "Both ordinary push workflows succeeded for the sparse-page review checkpoint. This does not qualify subsequent changes or deployment.",
+    "manual_finding_changes": false
+  },
+  "hosted_checks_2026_12_27": {
     "head_sha": "edee4a5bee750089f8f45e826a4d87f5530e6848",
     "ci_run": 52138828815,
     "ci_conclusion": "success",
     "coverage_run": 52138828582,
     "coverage_conclusion": "success"
   },
-  "latest_hosted_review": {
+  "hosted_review_2026_12_27": {
     "date": "2026-12-27",
     "remote_main": "edee4a5bee750089f8f45e826a4d87f5530e6848",
-    "checks": "current_hosted_checks",
+    "checks": "hosted_checks_2026_12_27",
     "scope": "Ordinary push checks for the reviewed source. Counts observed on the repository dashboards at review time do not classify severity.",
     "alert_inventory": {
       "status": "read_only",
@@ -1489,12 +1503,12 @@
   },
   "immediate_slices": [
     {
-      "task": "R02",
-      "deliverable": "Retain the complete matched development panels. Verify all intake digests, staging and development overlap. Preserve the development-only runner and qualify the new blind mode with isolated controls."
-    },
-    {
       "task": "R07",
       "deliverable": "Independently label broader employer routes as exact, alternate, closed, inaccessible or unresolved. Include older Jobicy listings with point-in-time status evidence. Count distinct current roles and false inclusions, and trace an accepted result through import, restart and its saved contact."
+    },
+    {
+      "task": "R02",
+      "deliverable": "Keep ten development digests separate from an independently authored schema 6 cohort. The dedicated launcher exists. Verify archive bytes, family disjointness and candidate identity before running."
     },
     {
       "task": "R08",
@@ -1514,9 +1528,9 @@
     }
   ],
   "immediate_sequence": [
-    "Establish matched development and independent evaluation evidence (R02).",
+    "Follow a real public vacancy through search, import, route verification and reopen. Grow the labeled batch campaign and triage repeated failures across source families (R07, R08).",
+    "Keep development and independent evidence disjoint. Check the original transfer or a new independently frozen cohort before native independent evaluation (R02).",
     "Reconcile live observations and stop unsafe effects. Test cancellation, recovery and shared resources throughout (R01, R03, R04, R05, R13).",
-    "Establish verified reachability, role identity, ranking and duplicate exclusion (R07, R08).",
     "Verify factual PDF packets, correction reuse, browser and email archives and simulated recovery (R06, R09, R10).",
     "Qualify the installed Windows workspace and supervised end-to-end outcomes (R11, R12).",
     "Qualify channel-specific simulated delivery and assemble exact-source evidence for the maintainer (R05, R10, R14)."
@@ -2494,7 +2508,10 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Repeat the 60-route and 120-result pilot, then add unseen employers and multilingual free web queries. Measure distinct current vacancies, reachable exact destinations, unresolved routes and false inclusions by source. Verify one result through import and restart.",
+      "start_requirements": [
+        "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
+      ],
+      "next_action": "Verify the three 1 December study digests against any newly located records. Otherwise freeze a fresh dated public sample. Trace an exact role, a copy and a changed route through discovery, import and restart. Start with 100 distinct postings, then 1,000 and 5,000. Group by first confirmed failure and recheck affected families plus unaffected controls. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
@@ -3568,7 +3585,7 @@
       "scope": "Same compiled sources and product binary. Only address-reset improved. Only one case used grouped readback. Development only, no promotion or delivery."
     },
     "next": [
-      "Continue R03 scripted choice and observation checks on isolated development inputs while R02 awaits an independent freeze.",
+      "Keep installed shared Muse defaults. Test retrieval and route identity under R07 while waiting for R02. Continue the R03 rendering matrix with independent controls.",
       "Use docs/FORM_EVALUATION.md#independent-muse-evaluation on an independently frozen private held-out corpus when available. Verify the original transfer or obtain a new independently authored set. Keep development cases separate. Check the first native Windows segment, teardown, candidate and visual evidence before continuing. Preserve failures and regrade all segments in order. Never promote on development controls.",
       "Keep the combined settings experimental. Confirm on independent inputs, including changed dependencies and regional variants. Retain the default evaluation unchanged."
     ]

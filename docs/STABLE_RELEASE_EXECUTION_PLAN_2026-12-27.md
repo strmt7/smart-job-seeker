@@ -52,6 +52,10 @@ after the first three checkpoints below and after the blind run.
 
 ## Next three checkpoints
 
+The [28 December deployment plan](DEPLOYMENT_PLAN_2026-12-28.md) updates
+the order below. The matched comparison and separate runner exist.
+The independent input and installed journey remain open.
+
 ### 1. Assess the matched comparison | R02, R04
 
 * Keep the [combined trial](g1/MUSE_COMBINED_PANEL_2026-12-27.md) separate from

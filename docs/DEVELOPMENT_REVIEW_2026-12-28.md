@@ -89,6 +89,10 @@ English template and leaves independent evaluation open.
 
 ## Implementation sequence
 
+The [deployment assessment](DEPLOYMENT_PLAN_2026-12-28.md) moves the first
+vacancy trace and batch comparison ahead of further single-form tuning.
+The table below retains the acceptance work for each area.
+
 Use the queue's start requirements and dependencies. Prepare independent
 work when the next step requires unavailable inputs or a busy host.
 Run heavy work serially. Capture source, fixtures, settings, attempts,
