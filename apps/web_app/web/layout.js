@@ -60,12 +60,20 @@
   }
 
   const displayKey = 'smart-jobseeker-display-v1';
-  const choices = {
+  const appearance = {
     density: ['standard', 'compact', 'relaxed'],
     motion: ['system', 'reduced', 'smooth'],
     accent: ['forest', 'blue', 'plum', 'slate'],
     text: ['default', 'large', 'larger'],
   };
+  const reading = {
+    typeface: ['system', 'serif', 'mono'],
+    leading: ['regular', 'open', 'wide'],
+    measure: ['full', 'medium', 'narrow'],
+    tracking: ['regular', 'open', 'wide'],
+    paper: ['plain', 'warm', 'cool'],
+  };
+  const choices = { ...appearance, ...reading };
   const listDefaults = Object.freeze({
     scores: true, availability: true, stages: true,
     source: false, posted: false, seen: false,
@@ -84,7 +92,7 @@
     const result = displayDefaults();
     try {
       const raw = storage.getItem(displayKey);
-      if (!raw || raw.length > 256) return result;
+      if (!raw || raw.length > 320) return result;
       const saved = JSON.parse(raw);
       for (const [key, values] of Object.entries(choices)) {
         if (values.includes(saved?.[key])) result[key] = saved[key];
@@ -158,11 +166,52 @@
     }
   }
 
+  /** Match all words against public menu terms only. Never inspect account or form values. */
+  function matchesSetting(topics, query) {
+    const normalize = value => value.toLowerCase().replace(/[-_]+/g, ' ').trim();
+    const words = normalize(topics);
+    return normalize(query).split(/\s+/).every(term => words.includes(term));
+  }
+
+  /** Filter just the menu so a search cannot switch pages or discard an unfinished edit. */
+  function setupSettingsSearch(document) {
+    const search = document.getElementById('settings-filter');
+    const message = document.getElementById('settings-matches');
+    const groups = [...document.querySelectorAll('.settings-group')];
+    if (!search || !message) return () => {};
+    const update = () => {
+      const query = search.value.trim();
+      let total = 0;
+      for (const group of groups) {
+        let visible = 0;
+        for (const item of group.querySelectorAll('[data-topics]')) {
+          item.hidden = !matchesSetting(item.dataset.topics, query);
+          if (!item.hidden) visible++;
+        }
+        group.hidden = !visible;
+        total += visible;
+      }
+      message.hidden = !query;
+      message.textContent = !query ? '' : total === 0 ? 'No matches. Try “font” or “email”.'
+        : total === 1 ? '1 match' : total + ' matches';
+    };
+    const clear = () => {
+      search.value = '';
+      update();
+    };
+    search.addEventListener('input', update);
+    document.getElementById('settings-links').addEventListener('click', event => {
+      if (event.target.closest('[data-topics]')) clear();
+    });
+    update();
+    return clear;
+  }
+
   if (typeof module !== 'undefined' && module.exports)
-    module.exports = { readSizes, splitSize, readDisplay, setupJobTools };
+    module.exports = { readSizes, splitSize, readDisplay, setupJobTools, matchesSetting };
   if (!root.document) return;
   const document = root.document;
-  const notices = [...document.querySelectorAll('#layout-preferences-status, #list-preferences-status')]
+  const notices = [...document.querySelectorAll('#layout-preferences-status, #list-preferences-status, #reading-preferences-status')]
     .map(node => [node, node.textContent]);
   const storageUnavailable = () => {
     for (const [node] of notices)
@@ -422,15 +471,13 @@
       applyDisplay(true);
     });
   }
-  document.getElementById('reset-display')?.addEventListener('click', () => {
-    const defaults = displayDefaults();
-    for (const key of Object.keys(choices)) display[key] = defaults[key];
-    applyDisplay(true);
-  });
-  document.getElementById('reset-list')?.addEventListener('click', () => {
-    Object.assign(display, listDefaults);
-    applyDisplay(true);
-  });
+  for (const [id, group] of Object.entries({display: appearance, reading, list: listDefaults})) {
+    document.getElementById('reset-' + id)?.addEventListener('click', () => {
+      const defaults = displayDefaults();
+      for (const key of Object.keys(group)) display[key] = defaults[key];
+      applyDisplay(true);
+    });
+  }
   document.querySelector('#reset-panel-sizes')?.addEventListener('click', () => {
     Object.assign(sizes, defaults);
     for (const split of splits) split.cancel();
@@ -444,9 +491,11 @@
   applyDisplay();
 
   const settingsLinks = [...document.querySelectorAll('.settings-nav a')];
+  const clearSettingsSearch = setupSettingsSearch(document);
   const settingsPane = document.getElementById('workspace-pane');
   /** Follow the settings link without replacing forms, in-progress edits or running checks. */
   function showSettingsPage() {
+    clearSettingsSearch();
     if (settingsPane.dataset.view !== 'settings') return;
     const active = settingsLinks.find(link => link.hash === root.location.hash) ?? settingsLinks[0];
     for (const link of settingsLinks) {

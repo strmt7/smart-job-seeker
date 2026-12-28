@@ -776,6 +776,7 @@ async function checkSavedEmailDownload(address) {
     for (const hash of [
       '#settings-interface',
       '#settings-list',
+      '#settings-reading',
       '#settings-storage',
       '#settings-email',
       '#local-tools',
@@ -804,6 +805,35 @@ async function checkSavedEmailDownload(address) {
         await page.locator('#pdf-setup-form [name=python]').fill('unsaved draft');
       }
     }
+    const findSetting = page.locator('#settings-filter');
+    await findSetting.fill('unsaved draft');
+    if (await page.locator('.settings-group [data-topics]:visible').count())
+      throw Error('Settings search matched a private input');
+    await findSetting.fill('line spacing');
+    const readingLink = page.locator('.settings-nav a[href="#settings-reading"]');
+    if (!(await readingLink.isVisible()) || await page.locator('.settings-nav a:visible').count() !== 1)
+      throw Error('Settings search did not isolate the reading section');
+    await readingLink.click();
+    await page.locator('#settings-reading').waitFor();
+    if (await findSetting.inputValue()) throw Error('Settings search did not clear on navigation');
+    const originalText = await extracted.inputValue();
+    for (const [key, value] of Object.entries({
+      typeface:'serif', leading:'wide', measure:'narrow', tracking:'open', paper:'warm',
+    })) await page.locator('#display-' + key + ' input[value="' + value + '"]').check();
+    await settle();
+    const readerOK = await extracted.evaluate(el => {
+      const sample = getComputedStyle(document.querySelector('.reading-preview p'));
+      const text = getComputedStyle(el);
+      const saved = JSON.parse(sessionStorage.getItem('smart-jobseeker-display-v1'));
+      return saved.paper === 'warm' && saved.measure === 'narrow' && saved.tracking === 'open' &&
+        saved.leading === 'wide' && saved.typeface === 'serif' && el.readOnly &&
+        text.fontFamily === sample.fontFamily && text.fontFamily.includes('Georgia') &&
+        text.lineHeight === sample.lineHeight && text.letterSpacing === sample.letterSpacing;
+    });
+    if (!readerOK || originalText !== await extracted.inputValue())
+      throw Error('Reading preferences changed the text or disagreed with the preview');
+    await audit('reading-preferences', '#settings-reading>h2');
+    await page.locator('#reset-reading').click();
     await page.locator('.settings-nav a[href="#settings-pdf"]').click();
     const pythonPath = page.locator('#pdf-setup-form [name=python]');
     await pythonPath.waitFor({state: 'visible'});
@@ -812,6 +842,18 @@ async function checkSavedEmailDownload(address) {
     await pythonPath.clear();
     await page.locator('.settings-nav a[href="#settings-interface"]').click();
     await page.locator('#display-text input[value="larger"]').check();
+    await page.setViewportSize({width:320,height:844});
+    await settle();
+    const splitWords = await page.locator('.workspace-nav a,.settings-nav a:visible').evaluateAll(links =>
+      links.some(link => [...link.childNodes].some(node => {
+        if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) return false;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length > 1;
+      })));
+    if (splitWords) throw Error('A navigation label split across lines at 320px');
+    await page.setViewportSize({width:1440,height:900});
+    await settle();
     await page.locator('#display-accent input[value="plum"]').check();
     await page.locator('#display-density input[value="relaxed"]').check();
     await page.locator('.settings-nav a[href="#settings-list"]').click();
@@ -889,7 +931,7 @@ async function checkSavedEmailDownload(address) {
     await page.screenshot({ path: path.join(scratch, 'settings-mobile.png') });
     if (
       (await page
-        .locator('.display-options')
+        .locator('#settings-interface .display-options')
         .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)) !== 1
     )
       throw Error('Narrow appearance controls did not stack');

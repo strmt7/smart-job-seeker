@@ -103,3 +103,57 @@ both resets, reduced motion, rendered dates and enlarged text at 1280,
 in `design-j0o0yam4` and `design-moef80ri`. The 204 UI test files passed.
 The separate packaged layout check now exercises the new menu, exact dates
 and reset isolation.
+
+## Follow-up · finding controls and reading long listings
+
+We compared the [Teal dashboard](https://help.tealhq.com/en/articles/9524944-exploring-the-dashboard),
+[Huntr board](https://help.huntr.co/en/articles/13413245-the-job-board),
+[Simplify tracker](https://help.simplify.jobs/en/articles/2140179-use-the-job-tracker)
+and [Reactive Resume](https://docs.rxresu.me/getting-started). Their public
+guides distinguish finding, saving, tracking and editing. Teal makes sorting
+available in the tracker. Huntr lets users organize stages. Simplify
+distinguishes saved records from applications. Reactive Resume describes
+reviewing edits. We still lack evidence for comparable stage customization
+and end-to-end automation. These were documentation comparisons, separate
+from the local demos above.
+
+* **Settings.** We grouped display, files and software separately following
+  [Windows guidance](https://learn.microsoft.com/en-us/windows/apps/design/app-settings/guidelines-for-app-settings).
+  Find a setting searches the menu by topic, including terms such as
+  “password” and “line spacing”. No personal values or document text enter
+  the index. Selecting a result clears the filter. Switching sections leaves
+  unsaved fields alone. On narrow screens the same links wrap without headers.
+* **Reading.** The [Microsoft reader](https://support.microsoft.com/en-us/accessibility/word/use-immersive-reader-in-word)
+  illustrates changing the reading surface independently of the original.
+  Five display choices affect saved descriptions and ordinary extracted
+  text. The preview uses the same CSS. Layout-preserving extraction and PDF
+  pages keep their own formatting. Reading, Appearance and Job list reset
+  independently. No preference contains the search text.
+* **Search.** A [discussion of settings in context](https://ux.stackexchange.com/questions/90065/what-to-do-when-your-application-has-an-unmanageable-number-of-settings/90107)
+  suggested keeping frequent actions near their inputs. We moved profile
+  suggestions beside the web query. Opening the panel doesn't run the model.
+  The suggestion button sits outside the search form. Choosing to run a
+  search remains separate.
+* **Motion.** Buttons, switches and disclosure arrows use shared timing and
+  easing, informed by [Fluent motion](https://fluent2.microsoft.design/motion).
+  A drag no longer restarts section entrance animations on release.
+
+The first pass at 320 pixels with enlarged text split “Documents” across
+two lines without overflowing its box. We adjusted tab widths, limited the
+desktop search field and separated active choices from hover. The next pass
+checked label lines as well as widths at 320, 400, 560, 840, 920, 1060 and
+1200 pixels. All seven passed. The preview and a fictional extracted document
+agreed on font, line height and letter spacing. The description picked up
+the new font and the original text stayed unchanged. The separate layout
+extraction kept its fixed-width font and no wrapping. The isolated text probe
+did not provide the document roles endpoint, so it cannot establish that
+workflow. No real documents or outside services were used.
+
+The final local source pass covered 11 widths from 320 to 1440 pixels,
+including history, a retained PDF setup edit, job selection and licenses.
+The profile suggestions panel opened with the button outside the web form.
+Two combined checks had repeated steps from the earlier test, closing an
+already open disclosure or trying to reset a hidden page. We corrected the
+test sequence and reran it. The final private captures are in
+`target/interface-review-fq1pl_uo/design-12geuyz1`. The app and browser
+exited and the worker removed its temporary directory.

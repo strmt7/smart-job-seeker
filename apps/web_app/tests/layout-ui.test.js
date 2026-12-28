@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { readSizes, splitSize, readDisplay } = require('../web/layout.js');
+const { readSizes, splitSize, readDisplay, matchesSetting } = require('../web/layout.js');
 const saved = (value) => ({ getItem: () => value });
 
 assert.deepEqual(readSizes(saved('{"jobs":0.7,"library":0.4,"review":0.6}')), {
@@ -31,7 +31,8 @@ for (const width of [710, 850, 1024, 1440, 2560, 3840]) {
 }
 console.log('Pane sizes preserve both minimums, maximum proportions and safe tab preferences.');
 
-const defaults = { density: 'standard', motion: 'system', accent:'forest', text:'default', scores:true, availability:true, stages:true, source:false, posted:false, seen:false };
+const reading = {typeface:'system',leading:'regular',measure:'full',tracking:'regular',paper:'plain'};
+const defaults = { ...reading, density: 'standard', motion: 'system', accent:'forest', text:'default', scores:true, availability:true, stages:true, source:false, posted:false, seen:false };
 assert.deepEqual(readDisplay(saved('{"density":"compact","motion":"reduced"}')), {
   ...defaults, density: 'compact',
   motion: 'reduced',
@@ -39,8 +40,14 @@ assert.deepEqual(readDisplay(saved('{"density":"compact","motion":"reduced"}')),
 for (const raw of ['null', '{', '{"density":"invalid","motion":true}', 'x'.repeat(129)])
   assert.deepEqual(readDisplay(saved(raw)), defaults);
 
-const custom = {density:'relaxed',motion:'smooth',accent:'plum',text:'larger',scores:false,availability:false,stages:false,source:true,posted:true,seen:true};
+const custom = {typeface:'mono',leading:'wide',measure:'medium',tracking:'open',paper:'warm',density:'relaxed',motion:'smooth',accent:'plum',text:'larger',scores:false,availability:false,stages:false,source:true,posted:true,seen:true};
 assert.deepEqual(readDisplay(saved('{"source":1,"posted":"true","seen":true}')), {...defaults,seen:true});
 assert.deepEqual(readDisplay(saved(JSON.stringify(custom))),custom);
 assert.deepEqual(readDisplay(saved('{"scores":"false","text":"small","accent":"red","ignored":1}')),defaults);
 assert.deepEqual(readDisplay(saved(JSON.stringify({...custom,extra:'x'.repeat(256)}))),defaults);
+
+assert.deepEqual(readDisplay(saved('{"paper":"url","leading":5,"measure":"narrow"}')), {...defaults,measure:'narrow'});
+assert(matchesSetting('google gmail sign in password','  Sign-In   GMAIL '));
+assert(matchesSetting('font spacing',''));
+assert(!matchesSetting('font spacing','font folder'));
+assert(!matchesSetting('font spacing','[.*]'));

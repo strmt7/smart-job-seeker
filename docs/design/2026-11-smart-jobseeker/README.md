@@ -49,6 +49,10 @@ ornaments, personal information and credentials.
 
 ## Interaction contract
 
+The [December review](../../g6/WORKSPACE_PREFERENCES_2026-12-28.md) records
+the current Settings menu, reading preview, display choices and layout tests.
+The images here are earlier design references.
+
 - `workspace-theme.css` owns shared colors, focus/hover/pressed states, short
   transition timings and reduced-motion behavior. Avoid isolated animation rules.
 - `layout.js` owns pane sizing and appearance preferences. Resizing uses mouse
