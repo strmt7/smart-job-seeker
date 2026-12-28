@@ -236,6 +236,8 @@ fn greenhouse_refresh_retains_a_saved_requisition_when_the_same_post_omits_it() 
 
 #[test]
 fn greenhouse_duplicate_review_compares_the_board_job_without_merging_postings() {
+    use waypoint_store::duplicates::PublisherRelationship::{DistinctJobs, SharedJob};
+
     let directory = tempfile::tempdir().unwrap();
     let mut ws = Workspace::open(directory.path()).unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];
@@ -260,6 +262,7 @@ fn greenhouse_duplicate_review_compares_the_board_job_without_merging_postings()
     ws.set_job_visibility(first, true, 0).unwrap();
     let pair = |ws: &Workspace| ws.select_duplicate_pair(second, first).unwrap().unwrap();
     let before = pair(&ws);
+    assert!(before.publisher_relationship.is_none());
     assert!(!before.reason.contains("Greenhouse board"));
 
     payload["jobs"][0]["internal_job_id"] = serde_json::json!(9001);
@@ -267,6 +270,20 @@ fn greenhouse_duplicate_review_compares_the_board_job_without_merging_postings()
     assert_eq!(refresh(&mut ws, &payload, 101).unchanged, 2);
     let matching = pair(&ws);
     assert_eq!(matching.status, "pending");
+    assert_eq!(
+        ws.pending_duplicate_review(first, second)
+            .unwrap()
+            .unwrap()
+            .publisher_relationship,
+        Some(SharedJob)
+    );
+    assert_eq!(
+        ws.pending_duplicate_review(second, first)
+            .unwrap()
+            .unwrap()
+            .publisher_relationship,
+        Some(SharedJob)
+    );
     assert!(matching
         .reason
         .contains("separate postings to the same job"));
@@ -283,6 +300,11 @@ fn greenhouse_duplicate_review_compares_the_board_job_without_merging_postings()
     assert_eq!(refresh(&mut ws, &payload, 103).unchanged, 2);
     let distinct = pair(&ws);
     assert_eq!(distinct.status, "different");
+    assert_eq!(distinct.publisher_relationship, Some(DistinctJobs));
+    assert!(ws
+        .pending_duplicate_review(first, second)
+        .unwrap()
+        .is_none());
     assert!(distinct
         .reason
         .contains("links these postings to different jobs"));

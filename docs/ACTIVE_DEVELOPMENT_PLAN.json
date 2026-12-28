@@ -2414,6 +2414,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/PUBLISHER_REVIEW_2026-12-28.md",
         "docs/g6/TEXT_LISTING_2026-12-28.md",
         "docs/g6/STRUCTURED_DISCOVERY_2026-12-28.md",
         "docs/g6/CROWDED_EMPLOYER_REVIEW_2026-12-28.md",
@@ -2451,8 +2452,9 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Label similar but distinct openings and changed destinations across providers. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and large upgrade costs. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Label cross-provider copies, similar distinct openings and changed destinations. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and large upgrade costs. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
+        "28 December: Publisher relationships on 14,179 ordinary comparisons matched the raw board feeds across 5,372 postings. All 685 same-title pairs with distinct board job IDs reached review. Muse verdicts were unchanged with or without the relationship on two selected pairs. Cross-board accuracy remains unmeasured.",
         "28 December: On the matching text-only board page, Muse recovered an exact 3,286-byte excerpt and the correct identity after reopen. Only 471 of 810 distinct five-word spans in the employer copy matched. Complete requirements and transfer remain unproven.",
         "28 December: One independent employer URL passed static extraction, encrypted restart and repeat import. The board copy reached pending review in both directions. A different job at that employer did not. The board HTML still needed the text path.",
         "28 December: Reopened 51 Lever destinations across both regions. Recovered 14 previously missed employer copies and 14 variations on one board. Retained all 78 prior suggestions in that study and all 6,132 directional sibling proposals across seven frozen boards.",

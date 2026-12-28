@@ -26,6 +26,15 @@ const GREENHOUSE_RELATED_POSTINGS: &str = "FROM greenhouse_posting_ids focus
     JOIN jobs j ON j.id=related.job_id AND j.source='greenhouse' AND j.canonical_url=related.listing_url
     WHERE focus.job_id=?1";
 
+/// How the publisher groups two distinct postings on one verified board.
+/// This describes publisher records, not whether one application covers both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublisherRelationship {
+    SharedJob,
+    DistinctJobs,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PossibleDuplicate {
     pub job_a: String,
@@ -36,6 +45,8 @@ pub struct PossibleDuplicate {
     pub status: String,
     pub preferred_job: Option<String>,
     pub previous_decision: Option<PreviousDuplicateDecision>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher_relationship: Option<PublisherRelationship>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -980,6 +991,7 @@ impl Store {
                 score,
                 revision,
                 reason: stored_reason,
+                publisher_relationship: None,
                 status,
                 preferred_job,
                 previous_decision,
@@ -1472,14 +1484,7 @@ impl Store {
             second,
             "Selected for duplicate review.",
         )?;
-        let (a, b) = ordered_pair(first, second);
-        let pair = self
-            .read_review_pairs(
-                "possible_duplicates d",
-                "WHERE d.job_a=?1 AND d.job_b=?2 AND a.id IS NOT NULL AND b.id IS NOT NULL",
-                params![a, b],
-            )?
-            .pop();
+        let pair = self.saved_duplicate_pair(first, second)?;
         let pair = match pair {
             Some(pair) => self.get_job(&other_id)?.map(|other| (pair, other)),
             None => None,
@@ -1580,6 +1585,25 @@ impl Store {
         })
     }
 
+    /// Reads an existing comparison with current publisher evidence in either order.
+    /// No pair is opened and a previous decision stays intact.
+    /// # Errors
+    /// Reports query or stored record decoding failures.
+    pub fn saved_duplicate_pair(
+        &self,
+        first: &str,
+        second: &str,
+    ) -> rusqlite::Result<Option<PossibleDuplicate>> {
+        let (a, b) = ordered_pair(first, second);
+        Ok(self
+            .read_review_pairs(
+                "possible_duplicates d",
+                "WHERE d.job_a=?1 AND d.job_b=?2 AND a.id IS NOT NULL AND b.id IS NOT NULL",
+                params![a, b],
+            )?
+            .pop())
+    }
+
     fn read_review_pairs(
         &self,
         table: &str,
@@ -1654,6 +1678,13 @@ impl Store {
                 reason,
                 status,
                 preferred_job,
+                publisher_relationship: shared_job.map(|shared| {
+                    if shared {
+                        PublisherRelationship::SharedJob
+                    } else {
+                        PublisherRelationship::DistinctJobs
+                    }
+                }),
                 previous_decision,
             };
             expose_recoverable_decision(&mut pair);

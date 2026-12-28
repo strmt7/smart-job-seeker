@@ -1,7 +1,5 @@
 //! Duplicate-review commands and their bindings to current saved listings.
-use crate::{
-    answer_task, duplicate_compare, duplicate_search, form_admission_id, model_preferences,
-};
+use crate::{duplicate_compare, duplicate_search, form_admission_id, model_preferences};
 use serde::Serialize;
 use serde_json::{json, Value};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
@@ -447,19 +445,25 @@ pub(super) fn compare_inputs(
     if first == second {
         return Err("Choose two different listings".into());
     }
-    let pair_revision = ws
-        .pending_duplicate_pair_revision(first, second)
-        .map_err(|e| e.to_string())?
+    // A feed refresh can change publisher identity without changing either
+    // title. Read the relationship, revision and both descriptions together.
+    ws.read_snapshot(|snapshot| comparison_snapshot(snapshot, first, second))
+        .map_err(|error| error.to_string())
+}
+
+fn comparison_snapshot(
+    ws: &Workspace,
+    first: &JobIdentityId,
+    second: &JobIdentityId,
+) -> Result<duplicate_compare::Inputs, crate::request_error::RequestError> {
+    let pair = ws
+        .pending_duplicate_review(first, second)?
         .ok_or("This pair is no longer awaiting duplicate review")?;
-    let listing = |id: &JobIdentityId| -> Result<(String, String, bool), String> {
-        let job = ws
-            .job(id)
-            .map_err(|e| e.to_string())?
-            .ok_or("Job no longer exists")?;
-        let description = ws
-            .job_description(id)
-            .map_err(|e| e.to_string())?
-            .unwrap_or_default();
+    let pair_revision = pair.revision;
+    let publisher_relationship = pair.publisher_relationship;
+    let listing = |id: &JobIdentityId| -> Result<_, crate::request_error::RequestError> {
+        let job = ws.job(id)?.ok_or("Job no longer exists")?;
+        let description = ws.job_description(id)?.unwrap_or_default();
         let full = format!(
             "Title: {}\nEmployer: {}\nLocation: {}\nRequisition: {}\nPosted: {}\nDescription: {}",
             job.title,
@@ -475,22 +479,25 @@ pub(super) fn compare_inputs(
         )
         .as_str()
         .to_owned();
-        // Keep both descriptions and the response within the local model's
-        // bounded context; count JSON escaping and preserve UTF-8 boundaries.
-        let truncated = answer_task::json_prefix(&full, 2600).len() < full.len();
-        let sample = duplicate_search::bounded_listing_sample(&full, 2600, [1100, 600, 700]);
+        // A comparison has just two listings. Keep the whole ordinary
+        // posting rather than reusing the short multi-result search budget.
+        // Count JSON escaping and keep omissions visible on oversized input.
+        let sample =
+            duplicate_search::bounded_listing_sample(&full, 32_000, [14_000, 8_000, 9_800]);
+        let truncated = sample != full;
         Ok((sample, full_digest, truncated))
     };
     let (first_text, first_digest, first_truncated) = listing(first)?;
     let (second_text, second_digest, second_truncated) = listing(second)?;
     let digest = Sha256Digest::of(
-        &json!({"first":first_digest,"second":second_digest,"pair_revision":pair_revision})
+        &json!({"first":first_digest,"second":second_digest,"pair_revision":pair_revision,"publisher_relationship":publisher_relationship})
             .to_string(),
     )
     .as_str()
     .to_owned();
     Ok(duplicate_compare::Inputs {
         pair_revision,
+        publisher_relationship,
         first_id: first.as_str().to_owned(),
         second_id: second.as_str().to_owned(),
         first: first_text,

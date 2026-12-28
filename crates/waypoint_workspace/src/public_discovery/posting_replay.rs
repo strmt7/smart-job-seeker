@@ -275,6 +275,65 @@ fn check_related(ws: &crate::Workspace, listings: &[Value]) {
         .map(|job| (job.canonical_url.unwrap(), job.id))
         .collect();
     assert_eq!(ids.len(), listings.len(), "ambiguous test URL mapping");
+    // Grade the entire paged review against raw publisher rows. A different
+    // internal record does not prove that two applications are appropriate.
+    use waypoint_store::duplicates::PublisherRelationship::{DistinctJobs, SharedJob};
+    let raw: BTreeMap<_, _> = listings
+        .iter()
+        .map(|row| {
+            let id = &ids[row["absolute_url"].as_str().unwrap()];
+            (id.as_str(), row)
+        })
+        .collect();
+    let mut shared = 0;
+    let mut different = 0;
+    let mut same_title_different = 0;
+    let mut different_title_shared = 0;
+    let mut unknown = 0;
+    for focus in ids.values() {
+        let mut cursor = String::new();
+        let mut seen = 0;
+        loop {
+            let page = ws.duplicate_review_page(focus, &cursor).unwrap();
+            seen += page.pairs.len() as u64;
+            for pair in page.pairs {
+                assert_eq!(pair.status, "pending");
+                assert!(pair.job_a < pair.job_b);
+                assert!(pair.job_a == focus.as_str() || pair.job_b == focus.as_str());
+                if pair.job_a != focus.as_str() {
+                    continue;
+                }
+                let first = raw[pair.job_a.as_str()];
+                let second = raw[pair.job_b.as_str()];
+                let internal = |row: &Value| row["internal_job_id"].as_u64().filter(|n| *n > 0);
+                let same_title = first["title"] == second["title"];
+                let expected = match internal(first).zip(internal(second)) {
+                    Some((a, b)) if first["id"] != second["id"] && a == b => {
+                        shared += 1;
+                        different_title_shared += usize::from(!same_title);
+                        Some(SharedJob)
+                    }
+                    Some(_) if first["id"] != second["id"] => {
+                        different += 1;
+                        same_title_different += usize::from(same_title);
+                        Some(DistinctJobs)
+                    }
+                    _ => {
+                        unknown += 1;
+                        None
+                    }
+                };
+                assert_eq!(pair.publisher_relationship, expected);
+            }
+            let Some(next) = page.next_cursor else {
+                assert_eq!(seen, page.total);
+                break;
+            };
+            assert!(next > cursor);
+            cursor = next;
+        }
+    }
+    println!("pairs shared={shared} distinct={different} unknown={unknown} identical_title_distinct={same_title_different} changed_title_shared={different_title_shared}");
     let mut groups = BTreeMap::<u64, Vec<_>>::new();
     for row in listings {
         if let Some(key) = row["internal_job_id"].as_u64().filter(|id| *id != 0) {

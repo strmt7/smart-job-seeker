@@ -1957,6 +1957,21 @@ impl Workspace {
         Ok(self.store.pending_duplicate_pair(a.as_str(), b.as_str())?)
     }
 
+    /// Reads the current unresolved comparison and publisher relationship without
+    /// opening a pair. Resolved or missing comparisons return None.
+    /// # Errors
+    /// Propagates unavailable workspace or stored data errors.
+    pub fn pending_duplicate_review(
+        &self,
+        a: &JobIdentityId,
+        b: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::duplicates::PossibleDuplicate>, WorkspaceError> {
+        Ok(self
+            .store
+            .saved_duplicate_pair(a.as_str(), b.as_str())?
+            .filter(|pair| pair.status == "pending"))
+    }
+
     /// Returns the pending review revision for saved jobs `a` and `b`, or
     /// `None` when the pair is absent or resolved.
     /// # Errors

@@ -18,7 +18,7 @@ const second={id:'second',title:'Other listing',employer:'Fixture'};
 const requests=[], opened=[];
 const calendar = source.slice(source.indexOf('function listingCalendarTime('),source.indexOf('function inspectedListingDeadlineNotice('));
 const row=vm.runInNewContext(`${calendar}
-${source.slice(start,end)}; duplicateReviewPair`,{
+${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateReviewItem})`,{
  element,
  openJobDetails:(id)=>opened.push(id),
  priorDuplicateDecisionText:describe,
@@ -30,6 +30,24 @@ ${source.slice(start,end)}; duplicateReviewPair`,{
 (async()=>{
  const panel=row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17,other:second});
  assert.match(panel.children[0].textContent,/Are these the same job/);
+ const related = value => row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',
+   publisher_relationship:value,revision:17,other:second});
+ const shared=related('shared_job'),distinct=related('distinct_jobs');
+ assert.equal(shared.children[1].children[0].textContent,'Shared job record');
+ assert.match(shared.children[1].children[1].textContent,/own application/);
+ assert.equal(distinct.children[1].children[0].textContent,'Separate job records');
+ assert.equal(distinct.children[2].tag,'table');
+ for(const value of [null,undefined,'different','shared_job '])assert.equal(related(value).children[1].tag,'table');
+ const candidate={job_a:'first',job_b:'second',status:'pending',revision:17,reason:'Fixture',
+   publisher_relationship:'distinct_jobs',other:second};
+ const summary=row.item(first,candidate,{},2);
+ assert.equal(summary.tag,'details');
+ assert.equal(summary.children[0].children[1].textContent,'Separate records');
+ assert.equal(summary.children[1].tag,'article');
+ assert.equal(row.item(first,candidate,{},1).tag,'article');
+ for(const patch of [{previous_decision:{status:'different'}},{other:first},{status:'same'}]){
+   assert.equal(row.item(first,{...candidate,...patch},{},2).tag,'article');
+ }
  const actions=panel.children.find(node=>node.tag==='div' && node.children.length===3);
  await actions.children.find(node=>node.textContent==='Same job, keep this').listeners.click();
  assert.deepEqual(requests,[{path:'/api/duplicates/decide',body:{keep_or_first:'first',other:'second',same:true,revision:17}}]);

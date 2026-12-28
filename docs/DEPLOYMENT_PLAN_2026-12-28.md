@@ -44,6 +44,13 @@ openings and changed links across providers. Trace text-only and structured
 listings through browser capture and rendered comparison.
 Measure false suggestions, migration time and the cost of crowded searches.
 
+The [publisher review](g6/PUBLISHER_REVIEW_2026-12-28.md) checked
+14,179 ordinary comparisons against the original board data. Of those,
+11,143 had separate job IDs, including 685 with identical titles.
+The board relationship is now visible before the decision and reaches
+Muse. Verdicts stayed the same in a two-pair comparison. Retain the
+separate cross-provider labeling and end-to-end gates.
+
 ## What remains
 
 | Area | Verified progress | Missing before deployment |

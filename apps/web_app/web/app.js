@@ -3135,9 +3135,17 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
  entry.append(element('h4','Are these the same job?'));
  const previous = priorDuplicateDecisionText(pair, job.id);
  if (previous) entry.append(element('p', previous, 'review-label'));
+ if (pair.publisher_relationship === 'shared_job' || pair.publisher_relationship === 'distinct_jobs') {
+  const shared = pair.publisher_relationship === 'shared_job';
+  const notice = element('p', '', 'duplicate-board-note');
+  notice.append(element('strong', shared ? 'Shared job record' : 'Separate job records'),
+   element('span', shared ? 'The board groups these postings together. Check whether each location needs its own application.' :
+    'The board lists these as different jobs. Compare the location and duties before you decide.'));
+  entry.append(notice);
+ }
  entry.append(...duplicateReviewEvidence(job,other));
  const details = element('details','','duplicate-sources');
- details.append(element('summary','Why these look similar'),element('p',pair.reason,'footnote'));
+ details.append(element('summary','Comparison details and links'),element('p',pair.reason,'footnote'));
  for (const [label,listing] of [['This job',job],['Other job',other]]) {
   if (listing.canonical_url) details.append(element('p',`${label} · ${listing.canonical_url}`,'footnote'));
  }
@@ -3168,6 +3176,35 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
 }
 
 /**
+ * Keep a single comparison open. On crowded pages give each pending pair
+ * a short, scannable summary. Never collapse changes to a prior decision.
+ * @param {object} job Selected listing.
+ * @param {object} pair Server-supplied comparison and its counterpart.
+ * @param {object} actions Scoped comparison callbacks.
+ * @param {number} count Comparisons on this page.
+ * @returns {HTMLElement} The original review or its expandable summary.
+ */
+function duplicateReviewItem(job, pair, actions, count) {
+ const review = duplicateReviewPair(job, pair, actions);
+ const other = pair.other;
+ const otherId = pair.job_a === job.id ? pair.job_b : pair.job_a;
+ if (count < 2 || pair.status !== 'pending' || pair.previous_decision || !other || other.id !== otherId) return review;
+ const item = element('details', '', 'duplicate-item');
+ const summary = element('summary', '');
+ const info = element('span', '', 'duplicate-item-info');
+ const heading = element('strong', other.title || 'Untitled job');
+ heading.dir = 'auto';
+ const location = other.location || 'Location not stated';
+ const subtitle = [other.employer, location, listingSourceName(other.source)].filter(Boolean).join(' · ');
+ info.append(heading, element('span', subtitle));
+ const note = pair.publisher_relationship === 'shared_job' ? 'Grouped by the board' :
+  pair.publisher_relationship === 'distinct_jobs' ? 'Separate records' : 'Compare jobs';
+ summary.append(info, element('span', note, 'duplicate-item-note'));
+ item.append(summary, review);
+ return item;
+}
+
+/**
  * Builds the lazy paged duplicate-review disclosure for one saved job.
  * @param {object} job Displayed saved job.
  * @param {boolean} expanded Whether the first page should load immediately.
@@ -3182,18 +3219,19 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  const list = element('div', '', 'duplicate-review-list');
  const status = element('p', '', 'footnote duplicate-review-status');
  status.setAttribute('role', 'status');
- const controls = element('div', '', 'multi-paging');
- const previous = element('button', 'Previous pairs');
- const next = element('button', 'Next pairs');
- const reload = element('button', 'Refresh pairs');
+ const controls = element('div', '', 'multi-paging duplicate-tools');
+ const previous = element('button', 'Previous', 'button-secondary');
+ const next = element('button', 'Next', 'button-secondary');
+ const reload = element('button', 'Refresh', 'button-secondary');
  for (const button of [previous, next, reload]) button.type = 'button';
  previous.disabled = next.disabled = true;
- controls.append(previous, next, reload);
+ previous.hidden = next.hidden = true;
+ controls.append(status, previous, next, reload);
  panel.append(element('summary', 'Possible duplicates'));
  if (allowSelection) panel.append(duplicatePairPicker(job, showSelectedPair));
  const related = allowSelection && job.source === 'greenhouse' ? relatedGreenhouseReview(job, showSelectedPair) : null;
  if (related) panel.append(related.section);
- panel.append(status, controls, list);
+ panel.append(controls, list);
 
  const anchors = [null];
  let index = 0;
@@ -3216,8 +3254,9 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
   anchors.length = 1;
   previous.disabled = next.disabled = true;
   reload.disabled = false;
-  reload.textContent = 'Show all pairs';
-  status.textContent = 'Selected pair';
+  previous.hidden = next.hidden = true;
+  reload.textContent = 'Back to comparisons';
+  status.textContent = 'Selected comparison';
   const selected = duplicateReviewPair(job, pair, actions);
   selected.tabIndex = -1;
   list.replaceChildren(selected);
@@ -3243,15 +3282,18 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
        || (data.next_cursor !== null && (typeof data.next_cursor !== 'string' || !data.next_cursor))) {
     throw new Error('The duplicate review returned an invalid page.');
    }
-   list.replaceChildren(...data.pairs.map(pair => duplicateReviewPair(job, pair, actions)));
+   list.replaceChildren(...data.pairs.map(pair => duplicateReviewItem(job, pair, actions, data.pairs.length)));
    index = page;
    anchors[index] = after;
    anchors.length = index + 1;
    nextCursor = data.next_cursor;
    loaded = true;
-   reload.textContent = 'Refresh pairs';
-   status.textContent = data.total === 0 ? 'No saved duplicate comparisons.'
-    : `Page ${index + 1} · ${data.pairs.length} shown · ${data.total} ${data.total === 1 ? 'comparison' : 'comparisons'}`;
+   reload.textContent = 'Refresh';
+   const singlePage = index === 0 && nextCursor === null;
+   previous.hidden = next.hidden = singlePage;
+   const count = data.total === 1 ? '1 comparison' : `${data.total} comparisons`;
+   status.textContent = singlePage ? (data.total ? count : 'No comparisons yet.')
+    : `Page ${index + 1} · ${data.pairs.length} shown · ${count}`;
   } catch (error) {
    if (panel.isConnected && request === requestedPage) status.textContent = `Could not load duplicate review. ${error.message}`;
   } finally {
