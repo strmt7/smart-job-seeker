@@ -3,8 +3,10 @@
 The [December posting replay](docs/g6/POSTING_REPLAY_2026-12-28.md)
 verified 6,567 public listings across separate encrypted workspaces. The
 ordinary duplicate check reported bounded comparisons for 4,725 listings.
-Cross-site duplicate accuracy, full-content feeds in a combined workspace and
-real application reachability need separate measurement.
+A [second lookup](docs/g6/CROWDED_EMPLOYER_REVIEW_2026-12-28.md) recovered
+14 missed employer copies on one board. Cross-site precision, missed pairs
+across employers, large database upgrades and rendered application
+reachability need separate measurement.
 
 The [current review](docs/DEPLOYMENT_PLAN_2026-12-28.md) distinguishes
 missing features from missing evidence. The [complete Muse development run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md)

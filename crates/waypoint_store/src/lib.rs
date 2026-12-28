@@ -603,6 +603,11 @@ const MIGRATIONS: &[&str] = &[
        BEGIN UPDATE manual_review_reasons SET visual_attempt=NULL
          WHERE job_id=NEW.job_id AND reason=NEW.reason; END;
      UPDATE meta SET value='76' WHERE key='schema_version';",
+    // v77. The employer index owns this derived key and its invalidation.
+    "ALTER TABLE job_employer_indexed ADD COLUMN role_key TEXT;
+     CREATE INDEX duplicate_role_lookup ON job_employer_indexed(role_key,job_id)
+       WHERE role_key IS NOT NULL;
+     UPDATE meta SET value='77' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -1210,6 +1215,9 @@ impl Store {
                     params![i as i64 + 1, "now", counts],
                 )?;
                 tx.execute_batch(m)?;
+                if i + 1 == 77 {
+                    duplicates::backfill_role_keys(&tx)?;
+                }
                 tx.commit()?;
             }
         }

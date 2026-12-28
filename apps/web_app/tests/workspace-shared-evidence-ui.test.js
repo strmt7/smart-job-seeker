@@ -55,4 +55,35 @@ async function retryCase(errorCode, failures) {
   const busy = await retryCase('workspace_busy', Infinity);
   assert.equal(busy.result, 'workspace_busy');
   assert.ok(busy.delays.reduce((sum, delay) => sum + delay, 0) <= 2000);
+  const entry = {title:'Engineer',url:'https://example.org/careers/1'};
+  const refusal = {code:'workspace_busy',httpStatus:503};
+  for (const [failure, expected, pause] of [
+    [refusal, 2, 100],
+    [refusal, 1, 2100],
+    [{code:'workspace_busy'}, 1, 100],
+    [{code:'workspace_busy',httpStatus:409}, 1, 100],
+    [{code:'unavailable',httpStatus:503}, 1, 100],
+    [new TypeError('Response interrupted'), 1, 100],
+  ]) {
+    let attempts = 0, clock = 0;
+    const form = {...entry};
+    const save = vm.runInNewContext(source.slice(readStart, start) + '\nsaveManualJob', {
+      performance: {now: () => clock},
+      setTimeout(resolve, ms) {
+        assert.equal(ms,100);
+        clock += pause;
+        form.title = 'Later edit';
+        resolve();
+      },
+      async api(path, body) {
+        assert.equal(path, '/api/jobs/add');
+        assert.deepEqual({...body}, entry);
+        if (++attempts === 1) throw failure;
+        return {id:'saved'};
+      },
+    });
+    if (expected === 1) await assert.rejects(save(form), error => error === failure);
+    else assert.equal((await save(form)).id, 'saved');
+    assert.equal(attempts,expected);
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });

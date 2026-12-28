@@ -11,6 +11,14 @@ use waypoint_domain::{
 
 const DUPLICATE_REVIEW_PAGE_SIZE: usize = 15;
 
+// A legacy comparison can uncover another listing after ordinary indexing
+// has settled. Keep the indexer and transaction-time approval checks aligned.
+pub(super) const RECHECK_CURSORS: [&str; 3] = [
+    "duplicate_cross_employer_cursor",
+    "duplicate_title_level_cursor",
+    "duplicate_unicode_location_cursor",
+];
+
 const GREENHOUSE_RELATED_POSTINGS: &str = "FROM greenhouse_posting_ids focus
     JOIN jobs f ON f.id=focus.job_id AND f.source='greenhouse' AND f.canonical_url=focus.listing_url
     JOIN greenhouse_posting_ids related ON related.board=focus.board AND related.internal_job_id=focus.internal_job_id
@@ -448,6 +456,68 @@ fn employer_words(s: &str) -> BTreeSet<String> {
         .collect()
 }
 
+// Use the scorer's Unicode, abbreviation and location rules. Never use a
+// key match for identity or a decision. A collision still faces normal scoring.
+fn role_key(employer: &BTreeSet<String>, title: &BTreeSet<String>) -> Option<String> {
+    if employer.is_empty() || title.is_empty() {
+        return None;
+    }
+    // Both sets contain only word tokens. Spaces and the newline are separators.
+    let join = |words: &BTreeSet<String>| {
+        words
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    Some(waypoint_domain::sha256_hex(
+        format!("{}\n{}", join(employer), join(title)).as_bytes(),
+    ))
+}
+
+/// Populate the v77 lookup from indexed rows in bounded pages. Previously
+/// crowded records with a peer are reconsidered by the normal idle worker.
+/// The caller owns the migration transaction, including coverage invalidation.
+pub(super) fn backfill_role_keys(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {
+    let mut page = tx.prepare(
+        "SELECT i.job_id,j.employer,j.title,j.location FROM job_employer_indexed i
+         JOIN jobs j ON j.id=i.job_id WHERE i.job_id>?1 ORDER BY i.job_id LIMIT 64",
+    )?;
+    let mut save = tx.prepare("UPDATE job_employer_indexed SET role_key=?2 WHERE job_id=?1")?;
+    let mut cursor = String::new();
+    loop {
+        let rows = page
+            .query_map([&cursor], |row| {
+                let employer: String = row.get(1)?;
+                let title: String = row.get(2)?;
+                let location: String = row.get(3)?;
+                let words = title_words(title_without_location(&title, &location));
+                Ok((
+                    row.get::<_, String>(0)?,
+                    role_key(&employer_words(&employer), &words),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if rows.is_empty() {
+            break;
+        }
+        for (id, key) in rows {
+            save.execute(params![id, key])?;
+            cursor = id;
+        }
+    }
+    tx.execute_batch(
+        "DELETE FROM job_employer_indexed WHERE job_id IN (
+           SELECT i.job_id FROM job_employer_indexed i
+           JOIN job_duplicate_coverage c ON c.job_id=i.job_id
+           WHERE c.status='bounded' AND EXISTS (
+             SELECT 1 FROM job_employer_indexed peer
+             WHERE peer.role_key=i.role_key AND peer.job_id<>i.job_id
+           )
+         );",
+    )
+}
+
 /// A candidate key only: unrelated employers can share initials. Keep the
 /// original word order, and reject long or non-ASCII abbreviations instead of
 /// inventing transliterations.
@@ -766,9 +836,28 @@ impl Store {
                 bounded = true;
             }
         }
-        let candidate_count = candidates.len();
         let source_title_words = title_words(&job.title);
         let source_core_words = title_words(title_without_location(&job.title, &job.location));
+        let role = role_key(&employer_tokens, &source_core_words);
+        // A busy employer can exhaust the general pass before a related role
+        // appears in ID order. Keep every earlier candidate and probe one
+        // additional indexed page, without reading unrelated descriptions.
+        if let Some(key) = role.as_deref().filter(|_| bounded && !missing_employer) {
+            let mut peers = self.conn.prepare(
+                "SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,
+                        j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at
+                 FROM job_employer_indexed i INDEXED BY duplicate_role_lookup
+                 JOIN jobs j ON j.id=i.job_id
+                 WHERE i.role_key=?1 AND i.job_id<>?2 ORDER BY i.job_id LIMIT 200",
+            )?;
+            for other in peers.query_map(params![key, job.id.as_str()], Self::row_to_job)? {
+                let other = other?;
+                if seen.insert(other.id.as_str().to_owned()) {
+                    candidates.push(other);
+                }
+            }
+        }
+        let candidate_count = candidates.len();
         let mut result = Vec::new();
         for other in candidates {
             let other_employer = employer_words(&other.employer);
@@ -914,8 +1003,8 @@ impl Store {
             ],
         )?;
         self.conn.execute(
-            "INSERT INTO job_employer_indexed(job_id) VALUES(?1)",
-            [job.id.as_str()],
+            "INSERT INTO job_employer_indexed(job_id,role_key) VALUES(?1,?2)",
+            params![job.id.as_str(), role],
         )?;
         Ok(result)
     }
@@ -940,6 +1029,16 @@ impl Store {
     /// # Errors
     /// Reports lookup, comparison-state or transaction failure.
     pub fn index_next_duplicate_step(&self, after: &str) -> rusqlite::Result<DuplicateIndexStep> {
+        // A periodic idle poll must not reserve the writer while the user is
+        // saving a job. New work committed after this read remains pending for
+        // the next poll. All actual changes still recheck inside the transaction.
+        if after.is_empty() && !self.duplicate_index_pending()? {
+            return Ok(DuplicateIndexStep {
+                cursor: None,
+                compared: false,
+                more_pending: false,
+            });
+        }
         // One idle indexing step is atomic: partial pair updates and index
         // markers roll back together if any comparison or write fails.
         let transaction = rusqlite::Transaction::new_unchecked(
@@ -1081,7 +1180,15 @@ impl Store {
     /// # Errors
     /// Reports a database query or row decoding failure.
     pub fn duplicate_index_pending(&self) -> rusqlite::Result<bool> {
-        self.conn.query_row("SELECT 1 WHERE EXISTS (SELECT 1 FROM meta WHERE key IN ('duplicate_cross_employer_cursor','duplicate_title_level_cursor','duplicate_unicode_location_cursor')) OR EXISTS (SELECT 1 FROM jobs j WHERE NOT EXISTS (SELECT 1 FROM job_employer_indexed i WHERE i.job_id=j.id))", [], |_| Ok(())).optional().map(|v| v.is_some())
+        self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM meta WHERE key IN (?1,?2,?3)) OR EXISTS (
+               SELECT 1 FROM jobs j WHERE NOT EXISTS (
+                 SELECT 1 FROM job_employer_indexed i WHERE i.job_id=j.id
+               )
+             )",
+            RECHECK_CURSORS,
+            |row| row.get(0),
+        )
     }
 
     /// Counts are about bounded comparison work, not proof that every duplicate
@@ -2212,6 +2319,107 @@ mod tests {
     }
 
     #[test]
+    fn crowded_employer_retrieves_reworded_roles_without_displacing_existing_candidates() {
+        let mut store = Store::in_memory().unwrap();
+        let mut outside = job(
+            "z-old",
+            "Sr. Software Developer II – Berlin",
+            "Λύση GmbH",
+            None,
+        );
+        outside.source = "lever".into();
+        store.upsert_job(&outside).unwrap();
+        store.find_possible_duplicates(&outside).unwrap();
+        let mut focus = job("focus", "Software Engineer 2, Senior", "ΛΎΣΗ", None);
+        focus.source = "user_supplied_url".into();
+        store.upsert_job(&focus).unwrap();
+        // Fill the ordinary employer page. The last row has a qualifying
+        // partial title that must not be crowded out by the additional lookup.
+        for n in 0..200 {
+            let id = format!("a-{n:03}");
+            let title = if n == 199 {
+                "Senior Software Engineer 2 Platform"
+            } else {
+                "Administrator"
+            };
+            store.upsert_job(&job(&id, title, "Λύση", None)).unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO job_employer_tokens(job_id,token) VALUES(?1,'λύση')",
+                    [&id],
+                )
+                .unwrap();
+        }
+        let ordinary: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM job_employer_tokens WHERE token='λύση' AND job_id<'z-old'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ordinary, 200);
+        let pairs = store.find_possible_duplicates(&focus).unwrap();
+        assert!(pairs
+            .iter()
+            .all(|p| p.status == "pending" && p.preferred_job.is_none()));
+        assert_eq!(
+            pairs
+                .iter()
+                .map(|p| p.counterpart("focus"))
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["a-199", "z-old"])
+        );
+        assert_eq!(store.duplicate_coverage_counts().unwrap().2, 1);
+        outside.title = "Marketing Director".into();
+        store.upsert_job(&outside).unwrap();
+        assert!(!store
+            .find_possible_duplicates(&focus)
+            .unwrap()
+            .iter()
+            .any(|p| p.counterpart("focus") == "z-old"));
+    }
+
+    #[test]
+    fn role_key_migration_requeues_crowded_peers_and_preserves_decisions() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        #[cfg(feature = "sqlcipher")]
+        conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+            .unwrap();
+        for sql in &crate::MIGRATIONS[..76] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(r#"
+          INSERT INTO jobs(id,title,employer,location,state) VALUES
+            ('a','Sr Engineer','Example','Berlin','"discovered"'),
+            ('b','Senior Developer','Example Ltd','Berlin','"discovered"'),
+            ('c','Senior Developer','Unrelated','Berlin','"discovered"');
+          INSERT INTO job_employer_indexed(job_id) SELECT id FROM jobs;
+          INSERT INTO job_employer_tokens(job_id,token) VALUES('a','example'),('b','example'),('c','unrelated');
+          INSERT INTO job_duplicate_coverage(job_id,status,candidates) VALUES
+            ('a','bounded',200),('b','complete',1),('c','bounded',200);
+          INSERT INTO possible_duplicates(job_a,job_b,score,reason,status) VALUES('a','b',90,'prior decision','different');
+        "#).unwrap();
+        let store = Store::migrate(conn).unwrap();
+        assert_eq!(store.duplicate_coverage_counts().unwrap(), (3, 1, 1, 0));
+        assert_eq!(
+            store.index_next_duplicate_job("").unwrap().as_deref(),
+            Some("a")
+        );
+        assert!(!store.duplicate_index_pending().unwrap());
+        let status: String = store
+            .conn
+            .query_row(
+                "SELECT status FROM possible_duplicates WHERE job_a='a' AND job_b='b'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "different");
+    }
+
+    #[test]
     fn crowded_shared_url_is_bounded_and_reports_incomplete_coverage() {
         let mut store = Store::in_memory().unwrap();
         for n in 0..201 {
@@ -2410,6 +2618,10 @@ mod tests {
             Some("pending")
         );
         assert!(!writer.duplicate_index_pending().unwrap());
+        writer.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let idle = indexer.index_next_duplicate_step("").unwrap();
+        assert!(idle.cursor.is_none() && !idle.compared && !idle.more_pending);
+        writer.conn.execute_batch("ROLLBACK").unwrap();
     }
 
     #[test]

@@ -23,18 +23,19 @@ are still open or how many applications Muse can complete. The [appearance
 review](g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the updated workspace.
 
 [Destination checks](g6/APPLICATION_DESTINATIONS_2026-12-28.md) reopened
-120 distinct listings across six employers on one platform. All titles
-matched. The revised static check found contact and upload controls
-together on 20 fresh destinations. Rendered behavior remains unverified.
+120 distinct Greenhouse listings and 51 Lever listings across both regions.
+All titles matched. The revised static check found contact and upload
+controls together on 20 fresh Greenhouse pages and all 51 Lever pages.
+Rendered behavior remains unverified.
 
 [General search and duplicate review](g6/SEARCH_TO_COMPARISON_2026-12-28.md)
 recovered both search batches after restart and one exact employer copy.
-Three pairs with equal titles all needed review. Next, check unrelated
-platforms, changed links and negative examples. Trace an employer copy
-through automatic extraction and the rendered comparison. Measure duplicate
-proposals across providers with independent labels, especially the 4,725
-listings with bounded comparisons. Include postings without related-role
-metadata.
+Three pairs with equal titles all needed review. The [large employer
+study](g6/CROWDED_EMPLOYER_REVIEW_2026-12-28.md) recovered 14 missed copies
+and 14 fictional variations without displacing existing proposals. Next,
+label similar but distinct openings and changed links across providers.
+Trace a discovered copy through automatic extraction and rendered comparison.
+Measure false suggestions, migration time and the cost of crowded searches.
 
 ## What remains
 

@@ -2414,6 +2414,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/CROWDED_EMPLOYER_REVIEW_2026-12-28.md",
         "docs/g6/SEARCH_TO_COMPARISON_2026-12-28.md",
         "docs/g6/APPLICATION_DESTINATIONS_2026-12-28.md",
         "docs/g6/POSTING_REPLAY_2026-12-28.md",
@@ -2448,8 +2449,9 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Compare the revised checks against another platform and independent free-web results. Trace the same opening, an alternate listing, a similarly titled distinct opening and a changed route through discovery, import, restart and rendered inspection. Keep denied, uncertain and closed results separate. Label cross-board duplicate proposals, including cases with bounded comparisons. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Label similar but distinct openings and changed destinations across providers. Trace independent search results through automatic extraction, import, restart and rendered comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and large upgrade costs. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
+        "28 December: Reopened 51 Lever destinations across both regions. Recovered 14 previously missed employer copies and 14 variations on one board. Retained all 78 prior suggestions in that study and all 6,132 directional sibling proposals across seven frozen boards.",
         "28 December: Three known-role queries on two free providers recovered across restart. One verified employer copy and two controls survived separate link intake and repeat import with review pending. Comparison dates agreed with 6,567 independent conversions. Automatic cross-provider extraction remains open.",
         "28 December: Reopened 120 real postings from six employers on one platform. All 120 returned matching headings. The revised checker found contact and upload controls together on 20 fresh pages after verifying the host migration. No rendered interaction or ability to submit was tested.",
         "28 December: 6,567 postings across 12 nonempty feeds survived encrypted import, restart and repeat import. One other feed was empty. All 3,066 known same-role Greenhouse pairs were retrievable across both review paths. Real listing destinations and cross-publisher duplicate accuracy remain unqualified.",

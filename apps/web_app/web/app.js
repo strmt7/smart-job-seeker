@@ -8215,14 +8215,37 @@ async function readRankedWorkspace() {
  * @returns {Promise<object>} API result; rejects other errors or when the retry window expires.
  */
 async function readWorkspace(path, body) {
+  return retryLocalDatabaseBusy(() => api(path, body), false);
+}
+
+/**
+ * Saves one manual job from the original form snapshot. This local endpoint
+ * reconciles repeated links. Only a typed database refusal permits a retry.
+ * @param {object} entry Job fields supplied by the user.
+ * @returns {Promise<object>} Saved or reconciled job identity.
+ */
+async function saveManualJob(entry) {
+  const snapshot = {...entry};
+  return retryLocalDatabaseBusy(() => api('/api/jobs/add', snapshot), true);
+}
+
+/**
+ * Waits briefly for a local database lock, yielding between requests.
+ * @param {function(): Promise<object>} request Workspace read or manual job save.
+ * @param {boolean} requireRefusal Require an explicit HTTP 503 for manual saves.
+ * @returns {Promise<object>} Successful local response. Other failures propagate.
+ */
+async function retryLocalDatabaseBusy(request, requireRefusal) {
   const deadline = performance.now() + 2000;
   let delay = 100;
   for (;;) {
     try {
-      return await api(path, body);
+      return await request();
     } catch (error) {
-      if (error.code !== 'workspace_busy' || performance.now() + delay > deadline) throw error;
+      if (error.code !== 'workspace_busy' || (requireRefusal && error.httpStatus !== 503) ||
+          performance.now() + delay > deadline) throw error;
       await new Promise(resolve => setTimeout(resolve, delay));
+      if (performance.now() > deadline) throw error;
       delay = Math.min(delay * 2, 500);
     }
   }
@@ -9347,7 +9370,7 @@ document.querySelector('#manual-job-form').addEventListener('submit', async even
   actions.hidden = true;
   status.textContent = 'Saving the job…';
   try {
-    const result = await api('/api/jobs/add', entry);
+    const result = await saveManualJob(entry);
     if (typeof result?.id !== 'string' || !result.id) throw new Error('The saved job ID could not be verified.');
     const unchanged = Object.entries(entry).every(([name, value]) => form.elements[name].value === value);
     if (!result.existing && unchanged) form.reset();
