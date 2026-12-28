@@ -18,12 +18,19 @@ function control(extra = {}) {
 const providers = [...search.matchAll(/<button type="button" [^>]*data-provider="([^"]+)"/g)]
   .map(([, provider]) => control({ dataset: { provider } }));
 assert.deepEqual(providers.map(p => p.dataset.provider), ['https://freeserp.ai/', 'https://wiby.me/']);
+assert.match(search, /data-provider="https:\/\/freeserp\.ai\/" data-freshness/);
+providers[0].dataset.freshness = '';
+const recent = control({ checked: false });
+const freshOption = control({ querySelector: () => recent });
 const tools = control({ tagName: 'DETAILS' });
 const provider = control({ value: '' });
 const visibility = { value: 'active' };
 const checked = [];
 const count = {};
+const batchHint = control();
 const fields = {
+  '#batch-provider': batchHint,
+  '#freshness-option': freshOption,
   '#provider-url': provider,
   '#active-filter-count': count,
   '.filters-panel': control({
@@ -57,8 +64,24 @@ shortcuts.forEach(([id, selector], i) => {
   assert.equal(fields[selector].value, 'draft');
 });
 assert.equal(provider.value, '');
+assert.equal(freshOption.hidden, true);
+provider.value = 'https://FreeSerp.AI';
+provider.dispatchEvent(new Event('input'));
+assert.equal(freshOption.hidden, false);
+assert.equal(providers[0]['aria-pressed'], 'true');
+recent.checked = true;
+providers[1].click();
+assert.equal(freshOption.hidden, true);
+assert.equal(recent.checked, false);
+providers[0].click();
+recent.checked = true;
+provider.value = 'https://freeserp.ai.example/';
+provider.dispatchEvent(new Event('input'));
+assert.equal(freshOption.hidden, true);
+assert.equal(recent.checked, false);
 providers[1].click();
 assert.equal(provider.value, 'https://wiby.me/');
+assert.equal(batchHint.textContent,'Search with wiby.me.');
 assert.deepEqual(providers.map(p => p['aria-pressed']), ['false', 'true']);
 provider.value = 'https://search.example.invalid/';
 provider.dispatchEvent(new Event('input'));

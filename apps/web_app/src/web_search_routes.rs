@@ -150,7 +150,9 @@ fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     };
     let admission = if let Some(pairs) = selected {
         let prior = retry_source
-            .map(|source| web_search_batch::previous_successful_history(ws, source))
+            .map(|source| {
+                web_search_batch::previous_successful_history(ws, source, provider, prefer_fresh)
+            })
             .transpose()?
             .unwrap_or_default();
         web_search_batch::start_selected_with_freshness(

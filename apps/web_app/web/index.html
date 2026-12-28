@@ -25,20 +25,21 @@
 <label>Job title, location or keywords<input name="query" placeholder="Product designer in Berlin" required maxlength="500"></label>
 <div class="provider-picker">
 <label for="provider-url">Search provider</label>
-<div id="provider-options" role="group" aria-label="Choose a search provider"><button type="button" class="button-secondary" data-provider="https://freeserp.ai/">FreeSerp</button><button type="button" class="button-secondary" data-provider="https://wiby.me/">Wiby</button></div>
+<div id="provider-options" role="group" aria-label="Choose a search provider"><button type="button" class="button-secondary" data-provider="https://freeserp.ai/" data-freshness aria-describedby="general-search">FreeSerp<span id="general-search" aria-hidden="true">General search</span></button>
+<button type="button" class="button-secondary" data-provider="https://wiby.me/" aria-describedby="small-sites">Wiby<span id="small-sites" aria-hidden="true">Independent sites</span></button></div>
 <input id="provider-url" name="provider" type="url" placeholder="Or enter a SearXNG URL" required maxlength="2048">
 </div>
 
-<label class="review-filter"><input name="prefer_fresh" type="checkbox">Recent pages first (FreeSerp)</label>
-<p>The provider and its search engines receive your search terms. Leave out personal details.</p>
+<label class="review-filter" id="freshness-option" hidden><input name="prefer_fresh" type="checkbox">Show recent pages first</label>
+<p>Your search goes to the provider and its search engines. Leave out personal details.</p>
 <button type="submit">Search</button>
 <details class="provider-notes"><summary>How search works</summary>
-<p><a href="https://freeserp.ai/" target="_blank" rel="noopener noreferrer">FreeSerp</a> returns up to 100 links per search. Recent pages first changes the order for all searches. Older or closed jobs may still appear.</p>
+<p><a href="https://freeserp.ai/" target="_blank" rel="noopener noreferrer">FreeSerp</a> returns up to 100 links per search. The recent pages option applies to single and grouped searches. Older or closed jobs may still appear.</p>
 <p><a href="https://wiby.me/" target="_blank" rel="noopener noreferrer">Wiby</a> focuses on small, independent websites. You can also use a SearXNG server with JSON results enabled.</p>
 <p>Local OpenSERP is unavailable until a search engine is approved.</p>
 </details></form><div id="web-search-results" aria-live="polite"></div>
 <details class="search-group"><summary>Run several searches</summary>
-<form id="web-search-batch"><label>One phrase per line<textarea name="queries" rows="4" maxlength="5000" placeholder="materials scientist Berlin&#10;research engineer remote" required></textarea></label><label>Pages per phrase<input name="pages" type="number" min="1" max="5" value="1" required></label><p>Use the provider above for up to 10 phrases and 5 pages each. Results are saved as they come in.</p><button type="submit">Search all phrases</button></form></details>
+<form id="web-search-batch"><label>One phrase per line<textarea name="queries" rows="4" maxlength="5000" placeholder="materials scientist Berlin&#10;research engineer remote" required></textarea></label><label>Pages per phrase<input name="pages" type="number" min="1" max="5" value="1" required></label><p><span id="batch-provider">Choose a provider above.</span> Up to 10 phrases and 5 pages each.</p><button type="submit">Search all phrases</button></form></details>
 <button id="web-search-batch-cancel" type="button" hidden>Stop after this request</button><div id="web-search-batch-status" role="status" aria-live="polite"></div><div id="listing-inspection-recovery" role="status" aria-live="polite"></div><div id="web-search-batch-results"></div>
 <div id="listing-checks" hidden>
 <div class="candidate-toolbar"><span id="candidate-selected-count">0 listings selected</span><label><input type="checkbox" id="candidate-check-application" checked> Also check application pages</label><label><input type="checkbox" id="candidate-check-external"> Follow one approved link to another application site per listing</label><button id="candidate-batch-start" type="button" disabled>Check listings</button><button id="candidate-batch-stop" type="button" hidden>Stop after current page</button></div><p id="candidate-selection-save-status" class="footnote" role="status" aria-live="polite">Restoring saved selections…</p><button id="candidate-save-retry" type="button" hidden>Try saving again</button>

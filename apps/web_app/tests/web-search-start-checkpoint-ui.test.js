@@ -11,7 +11,7 @@ const pauseEnd = source.indexOf('async function followWebSearch(', pauseStart);
 assert.ok(line && pauseStart >= 0 && pauseEnd > pauseStart);
 
 async function run(saved, retry = null, edit = false, pause = null) {
- const notices = [], button = {disabled: false}, status = {textContent: ''};
+ const notices = [], button = {disabled: false}, status = {textContent: '', scrollIntoView() { this.visible=true; }};
  const form = {elements: {queries: {value: 'fictional role'}, pages: {value: '2'}}, querySelector: () => button};
  let submit, payload, seenBatch;
  form._waypointRetry = retry;
@@ -34,16 +34,25 @@ async function run(saved, retry = null, edit = false, pause = null) {
  vm.runInNewContext(pauseValidator+source.slice(pauseStart,pauseEnd)+helpers+line,context);
  await submit({preventDefault() {}, currentTarget: form});
  assert.equal(button.disabled, false);
- return {notices, payload, seenBatch, retryAfter: form._waypointRetry, status: status.textContent};
+ return {notices, payload, seenBatch, retryAfter: form._waypointRetry, status: status.textContent, visible:status.visible};
 }
 
 (async () => {
  assert.match((await run(false)).notices[0], /Restart recovery is unavailable/);
  assert.equal((await run(true)).notices.length, 0);
  const retry = {
+  provider: 'http://127.0.0.1:8080/', preferFresh: false,
   queries: 'fictional role', pages: '2', plan: [{query: 'fictional role', page: 2}],
   priorGroups: [{query: 'old', page: 1, data: {results: []}}], sourceTask: 'previous-task',
  };
+ for (const change of [{provider:'https://wiby.me/'},{preferFresh:true}]) {
+  const changed=await run(true,{...retry,...change});
+  assert.equal(changed.payload,undefined);
+  assert.equal(changed.retryAfter,null);
+  assert.match(changed.status,/page one/);
+  assert.ok(changed.visible);
+  assert.match(changed.notices[0],/No search started/);
+ }
  const prepared = await run(true, retry);
  assert.equal(JSON.stringify(prepared.payload.page_plan), JSON.stringify(retry.plan));
  assert.match(prepared.payload.request_digest,/^[0-9a-f]{64}$/);

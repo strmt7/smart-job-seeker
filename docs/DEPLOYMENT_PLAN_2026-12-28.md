@@ -32,9 +32,13 @@ Rendered behavior remains unverified.
 recovered both search batches after restart and one exact employer copy.
 Three pairs with equal titles all needed review. The [large employer
 study](g6/CROWDED_EMPLOYER_REVIEW_2026-12-28.md) recovered 14 missed copies
-and 14 fictional variations without displacing existing proposals. Next,
-label similar but distinct openings and changed links across providers.
-Trace a discovered copy through automatic extraction and rendered comparison.
+and 14 fictional variations without displacing existing proposals.
+
+The [structured listing check](g6/STRUCTURED_DISCOVERY_2026-12-28.md)
+imported one search result, verified encrypted restart and distinguished
+its board copy from another opening. Next, label similar but distinct
+openings and changed links across providers. Trace text-only and structured
+listings through browser capture and rendered comparison.
 Measure false suggestions, migration time and the cost of crowded searches.
 
 ## What remains

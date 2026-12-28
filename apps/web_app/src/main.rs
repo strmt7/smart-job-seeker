@@ -5908,7 +5908,12 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         let dir = tempfile::tempdir_in(root).unwrap();
         let mut ws = open(dir.path());
-        ws.save_latest_web_search("original-task", &serde_json::to_vec(&json!({"status":"complete","history":[{"query":"first","page":1,"data":{"results":[{"url":"https://example.org/old","title":"Previous"}]}},{"query":"first","page":2,"error":"unavailable"}]})).unwrap()).unwrap();
+        let mut history = json!({"status":"complete","history":[
+            {"query":"first","page":1,"data":{"results":[{"url":"https://example.org/old","title":"Previous"}]}},
+            {"query":"first","page":2,"error":"unavailable"}
+        ]});
+        ws.save_latest_web_search("original-task", &serde_json::to_vec(&history).unwrap())
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let worker = std::thread::spawn(move || {
@@ -5936,6 +5941,21 @@ mod tests {
                     .contains("earlier search changed")
         );
         body["retry_source_task"] = json!("original-task");
+        // A legacy result with no provider remains readable, but cannot
+        // supply pages for a retry with an unverified origin or ordering.
+        let (status, error) = post(&mut ws, &body);
+        assert!(status.contains("400"));
+        assert!(error["error"]
+            .as_str()
+            .unwrap()
+            .contains("original search provider"));
+        history["provider"] = body["provider"].clone();
+        history["prefer_fresh"] = json!(false);
+        ws.save_latest_web_search("original-task", &serde_json::to_vec(&history).unwrap())
+            .unwrap();
+        let mut changed = body.clone();
+        changed["provider"] = json!("http://127.0.0.1:1/");
+        assert!(post(&mut ws, &changed).0.contains("400"));
         let (status, result) = post(&mut ws, &body);
         assert!(status.contains("200"));
         assert_eq!(result["checkpoint_saved"], true);

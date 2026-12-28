@@ -135,9 +135,26 @@
 
     const provider = document.querySelector('#provider-url');
     const choices = document.querySelectorAll('#provider-options button');
+    const freshness = document.querySelector('#freshness-option');
+    const batchProvider = document.querySelector('#batch-provider');
     const markProvider = () => {
+      // Use the same URL normalization as the request. Partial edits and
+      // alternate hosts must not inherit the previous provider's options.
+      let address;
+      try { address = new URL(provider.value.trim()).href; } catch { address = ''; }
+      let supportsFreshness = false;
       for (const choice of choices) {
-        choice.setAttribute('aria-pressed', String(provider.value.trim() === choice.dataset.provider));
+        const selected = address === choice.dataset.provider;
+        choice.setAttribute('aria-pressed', String(selected));
+        if (selected) supportsFreshness = choice.dataset.freshness !== undefined;
+      }
+      if (batchProvider) {
+        const host = address && new URL(address).host;
+        batchProvider.textContent = host ? `Search with ${host}.` : 'Choose a provider above.';
+      }
+      if (freshness) {
+        freshness.hidden = !supportsFreshness;
+        if (!supportsFreshness) freshness.querySelector('input').checked = false;
       }
     };
     if (provider) {
@@ -149,7 +166,6 @@
         if (!provider || provider.disabled || provider.readOnly) return;
         provider.value = choice.dataset.provider;
         provider.dispatchEvent(new Event('input', { bubbles: true }));
-        provider.focus();
       });
     }
 

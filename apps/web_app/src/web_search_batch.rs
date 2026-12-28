@@ -345,16 +345,27 @@ fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError>
 /// and current page order. A retry uses these pages as its retained history.
 ///
 /// # Errors
-/// Returns an error if the saved task is absent, superseded, invalid or its
-/// retained pages exceed the retry budget.
+/// Returns an error if the saved task is absent, superseded, invalid, used
+/// another provider or ranking, or exceeds the retry budget. Page numbers
+/// are meaningful only within one provider and ordering.
 pub fn previous_successful_history(
     ws: &Workspace,
     source_task: &str,
+    provider: &str,
+    prefer_fresh: bool,
 ) -> Result<Vec<Value>, RequestError> {
     let (id, mut saved) = saved_search(ws)?.ok_or("The earlier search history is unavailable")?;
     if id != source_task {
         return Err(
             "The earlier search changed; review the current results before retrying".into(),
+        );
+    }
+    if saved["provider"].as_str() != Some(provider)
+        || saved["prefer_fresh"].as_bool() != Some(prefer_fresh)
+    {
+        return Err(
+            "Use the original search provider and sort order to resume, or start a new search."
+                .into(),
         );
     }
     let Value::Array(history) = saved["history"].take() else {
@@ -1701,11 +1712,14 @@ mod tests {
             true
         );
         assert_eq!(result["request_digest"], fixture_digest);
-        let prior = previous_successful_history(&ws, fixture_id).unwrap();
+        let provider = "https://freeserp.ai/";
+        assert!(previous_successful_history(&ws, fixture_id, "https://wiby.me/", true).is_err());
+        assert!(previous_successful_history(&ws, fixture_id, provider, false).is_err());
+        let prior = previous_successful_history(&ws, fixture_id, provider, true).unwrap();
         assert_eq!(prior.len(), 51);
         assert_eq!(prior[..50], earlier);
         assert_eq!(prior[50]["page"], 2);
-        assert!(previous_successful_history(&ws, "older").is_err());
+        assert!(previous_successful_history(&ws, "older", provider, true).is_err());
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

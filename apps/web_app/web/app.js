@@ -14641,7 +14641,7 @@ function offerInterruptedSearchRetry(result, priorGroups = [], sourceTask = null
  const queries = unfinishedWebSearchQueries(result);
  if (!queries.length) return;
  const panel = document.querySelector('#web-search-batch-results');
- const button = element('button', 'Prepare unfinished searches');
+ const button = element('button', 'Review unfinished searches');
  const savedProvider = typeof result.provider === 'string' && result.provider.length <= 2048 &&
   !/[\x00-\x1f\x7f]/.test(result.provider) ? result.provider : null;
  button.type = 'button';
@@ -14661,21 +14661,27 @@ function offerInterruptedSearchRetry(result, priorGroups = [], sourceTask = null
   const previous = [...priorGroups, ...successful];
   form.elements.queries.value = queries.join('\n');
   form.elements.pages.value = String(Math.max(...plan.map(item => item.page)));
-  form._waypointRetry = {
+  form._waypointRetry = savedProvider && typeof result.prefer_fresh === 'boolean' ? {
    queries: form.elements.queries.value, pages: form.elements.pages.value,
+   provider: savedProvider, preferFresh: result.prefer_fresh,
    plan, priorGroups: previous, sourceTask,
-  };
+  } : null;
   const provider = document.querySelector('#web-search').elements;
   if (savedProvider) provider.provider.value = savedProvider;
-  if (provider.prefer_fresh && typeof result.prefer_fresh === 'boolean') {
-   provider.prefer_fresh.checked = result.prefer_fresh;
-  }
+  if (provider.prefer_fresh) provider.prefer_fresh.checked = !!savedProvider && result.prefer_fresh === true;
+  provider.provider.dispatchEvent(new Event('input', { bubbles: true }));
+  const group = form.closest('.search-group');
+  if (group) group.open = true;
   form.elements.queries.focus();
-  notify('Review the provider and unfinished pages before searching. Editing the phrases or page count starts a new search.');
+  notify(form._waypointRetry
+   ? 'Review the unfinished pages. Changing the phrases or page count starts a new search.'
+   : 'The original search settings are missing. Review the provider and phrases before starting a new search.');
  });
  panel.append(
   element('p', savedProvider ? `Previous provider: ${savedProvider}` : 'The previous provider was not saved.', 'footnote'),
-  element('p', 'Retry failed or unfinished pages and keep the earlier results.', 'footnote'),
+  element('p', savedProvider && typeof result.prefer_fresh === 'boolean'
+   ? 'Resume with the same provider and sort order to keep earlier results.'
+   : 'You can reuse the phrases in a new search.', 'footnote'),
   button
  );
 }
@@ -14932,10 +14938,24 @@ document.querySelector('#web-search-batch').addEventListener('submit',async even
   if(old){await collectWebBatch({...old,groups:[]},button);return;}
   const queries=form.elements.queries.value.split(/\r?\n/).map(query=>query.trim()).filter(Boolean);
   if(!queries.length||queries.length>10)throw new Error('Enter 1 to 10 search phrases');
-  const providerForm=document.querySelector('#web-search'),provider=new URL(providerForm.elements.provider.value.trim()).href;
+  const providerForm=document.querySelector('#web-search');
+  let provider;
+  try { provider=new URL(providerForm.elements.provider.value.trim()).href; }
+  catch {
+   providerForm.elements.provider.focus();
+   throw new Error('Choose a search provider or enter a SearXNG URL.');
+  }
   const preferFresh=providerForm.elements.prefer_fresh?.checked===true,pages=Number(form.elements.pages.value);
   if(!Number.isInteger(pages)||pages<1||pages>5)throw new Error('Choose 1 to 5 pages per phrase');
   const retry=form._waypointRetry,page_plan=retry&&retry.queries===form.elements.queries.value&&retry.pages===form.elements.pages.value?retry.plan:undefined;
+  if(page_plan && (retry.provider!==provider || retry.preferFresh!==preferFresh)){
+   form._waypointRetry=null;
+   const status=document.querySelector('#web-search-batch-status');
+   status.textContent='The provider or sort order changed. Search again to start from page one.';
+   status.scrollIntoView({block:'center',behavior:'instant'});
+   notify('No search started. Your earlier results are still available.');
+   return;
+  }
   const retrySource=page_plan&&typeof retry.sourceTask==='string'?retry.sourceTask:null,planDigest=searchPlanBinding(form.elements.queries)??null;
   const pairs=page_plan?page_plan.map(item=>[item.query,item.page]):Array.from({length:pages},(_,index)=>queries.map(query=>[query,index+1])).flat();
   const digest=await webBatchRequestDigest({provider,pairs,preferFresh,retrySource,planDigest});
