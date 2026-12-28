@@ -14,11 +14,35 @@ qualification = importlib.util.module_from_spec(spec)
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     spec.loader.exec_module(qualification)
     import qualify_history_ui
+    import qualify_replay_receivers as receivers
     from native_qualification_profile import NativeQualificationProfile
     from qualify_document_journey import verify_browser_runtimes
 
 
 class TestRecordedCases(unittest.TestCase):
+    def test_form_activity_uses_one_separate_pdf_and_one_archived_lookup(self):
+        with tempfile.TemporaryDirectory() as root:
+            for case in ('form_activity', 'receiver', 'worker_contexts', 'transport_lifetimes', 'transient_popup'):
+                folder = Path(root) / case
+                folder.mkdir()
+                path = receivers.prepare_archive(folder, folder / 'engine', {}, case)
+                config = json.loads(path.read_bytes())
+                content = Path(config['content_root'])
+                manifest = json.loads((content / config['replay_manifest']).read_bytes())
+                if case != 'form_activity':
+                    self.assertNotIn('attachments', config)
+                    self.assertNotEqual(manifest['entry_url'], receivers.FORM_ENTRY)
+                    continue
+                self.assertEqual(manifest['entry_url'], receivers.FORM_ENTRY)
+                self.assertEqual([resource['url'] for resource in manifest['resources']],
+                                 [receivers.FORM_ENTRY, 'https://fixture.invalid/saved-regions'])
+                self.assertEqual(set(config['content_files']), {'index.html', 'regions.txt', 'replay.json'})
+                attachment = config['attachments']
+                sample = Path(attachment['root']) / 'sample-resume.pdf'
+                self.assertFalse(sample.is_relative_to(content))
+                self.assertEqual(sample.read_bytes(), qualification.fictional_pdf())
+                self.assertEqual(attachment['files'], {sample.name: qualification.digest(sample)})
+
     def test_attachment_inputs_are_distinct_and_local_to_the_case(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

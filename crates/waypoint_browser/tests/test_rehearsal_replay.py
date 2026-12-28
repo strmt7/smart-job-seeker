@@ -727,6 +727,7 @@ class BrokerTests(unittest.TestCase):
             browser_acknowledgments=0,interceptor_target_sha256=digest(b'root'),
             interceptor_target_type='page',request_frame_sha256=digest(b'fixture-frame')))
         self.assertEqual(self.broker.report()['blocked'],0)
+        self.assertEqual(self.emitted[-1], {'method': 'SmartJobseeker.replayRequestRefused'})
         self.assertEqual(self.sent[-1]['method'],'Fetch.failRequest');self.ack()
         self.broker.browser(event);self.ack()
         self.assertEqual(self.broker.report()['refused_request_samples'][0]['observations'],2)

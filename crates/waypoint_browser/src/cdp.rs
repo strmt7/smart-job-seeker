@@ -1101,6 +1101,8 @@ pub struct Cdp {
     pub events: Vec<(String, Value)>,
     pub timeout: Duration,
     observed_non_read_requests: u64,
+    #[cfg(windows)]
+    replay_refusals: u64,
     paused_event_lost: bool,
     #[cfg(windows)]
     call_timings: Option<CallTimings>,
@@ -1273,6 +1275,8 @@ impl Cdp {
             events: vec![],
             timeout: Duration::from_secs(20),
             observed_non_read_requests: 0,
+            #[cfg(windows)]
+            replay_refusals: 0,
             paused_event_lost: false,
             #[cfg(windows)]
             call_timings: None,
@@ -1352,6 +1356,13 @@ impl Cdp {
     }
 
     fn observe_protocol_event(&mut self, value: Value, size: usize) {
+        #[cfg(windows)]
+        if value.get("method").and_then(Value::as_str)
+            == Some("SmartJobseeker.replayRequestRefused")
+        {
+            self.replay_refusals = self.replay_refusals.saturating_add(1);
+            return;
+        }
         if is_non_read_request(&value) {
             self.observed_non_read_requests = self.observed_non_read_requests.saturating_add(1);
         }
@@ -1544,6 +1555,13 @@ impl Cdp {
         })
     }
 
+    /// Count refusal decisions independently of the bounded protocol event history.
+    /// The replay report separately counts browser acknowledgments.
+    #[cfg(windows)]
+    pub(crate) fn observed_replay_refusals(&self) -> u64 {
+        self.replay_refusals
+    }
+
     /// Returns the accumulated observed non-read request count. This is not delivery evidence.
     pub fn observed_non_read_requests(&self) -> u64 {
         self.observed_non_read_requests
@@ -1672,6 +1690,8 @@ mod tests {
             events: vec![],
             timeout: Duration::from_secs(2),
             observed_non_read_requests: 0,
+            #[cfg(windows)]
+            replay_refusals: 0,
             paused_event_lost: false,
             #[cfg(windows)]
             call_timings: None,
@@ -2318,6 +2338,8 @@ while [ ! -f "$0.release" ]; do sleep 0.05; done
             events: vec![],
             timeout: Duration::from_secs(2),
             observed_non_read_requests: 0,
+            #[cfg(windows)]
+            replay_refusals: 0,
             paused_event_lost: false,
             #[cfg(windows)]
             call_timings: None,
@@ -2354,6 +2376,8 @@ while [ ! -f "$0.release" ]; do sleep 0.05; done
             events: vec![],
             timeout: Duration::from_secs(2),
             observed_non_read_requests: 0,
+            #[cfg(windows)]
+            replay_refusals: 0,
             paused_event_lost: false,
             #[cfg(windows)]
             call_timings: None,

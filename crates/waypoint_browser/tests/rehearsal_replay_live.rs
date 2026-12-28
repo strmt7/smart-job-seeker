@@ -148,7 +148,7 @@ fn isolated_replay_preserves_origin_scripts_steps_and_blocks_uncaptured_requests
             .unwrap_err();
         assert!(
             refusal.to_string().contains("request")
-                && refusal.to_string().contains("text entry stopped")
+                && refusal.to_string().contains("Autofill stopped")
         );
         wait_value(&mut driver, "#blocked-status", "blocked");
         let report = driver.rehearsal_replay_report().unwrap();

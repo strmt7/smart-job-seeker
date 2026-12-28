@@ -2256,7 +2256,30 @@ impl CdpDriver {
         &mut self,
         before: Option<RecordedTransportObservation>,
     ) -> Result<RecordedTransportObservation, DriverError> {
-        Self::recorded_transport_observation(&self.rehearsal_replay_report()?, before)
+        let observed =
+            Self::recorded_transport_observation(&self.rehearsal_replay_report()?, before)?;
+        // An earlier refusal is not a new field failure. Its acknowledgment
+        // must already be accounted for before accepting a new baseline.
+        self.check_recorded_requests(before.unwrap_or(observed))?;
+        if before.is_some_and(|prior| prior.blocked_requests != observed.blocked_requests) {
+            return Err(review());
+        }
+        Ok(observed)
+    }
+
+    /// Runs on the existing per-key checkpoints without a full replay report,
+    /// process audit or additional round trip for every keystroke.
+    #[cfg(windows)]
+    fn check_recorded_requests(
+        &self,
+        before: RecordedTransportObservation,
+    ) -> Result<(), DriverError> {
+        if self.cdp.observed_replay_refusals() != before.blocked_requests {
+            return Err(DriverError(
+                "A form request had no approved archived response. Review this field before continuing.".into()
+            ));
+        }
+        Ok(())
     }
 
     #[cfg(windows)]
@@ -2614,6 +2637,8 @@ impl CdpDriver {
                         return Err(review());
                     }
                     *node = current_node;
+                    #[cfg(windows)]
+                    driver.check_recorded_requests(transport_before)?;
                     driver.stop_if_non_read_request_observed(network_before)
                 })?;
                 if progressive {
@@ -2621,13 +2646,7 @@ impl CdpDriver {
                         return Err(review());
                     }
                     #[cfg(windows)]
-                    if self
-                        .verify_recorded_transport_activity(Some(transport_before))?
-                        .blocked_requests
-                        != transport_before.blocked_requests
-                    {
-                        return Err(review());
-                    }
+                    self.verify_recorded_transport_activity(Some(transport_before))?;
                     self.finish_recorded_text(selector, backend, network_before)?;
                     if self.recorded_document()? != document {
                         return Err(review());
@@ -2699,12 +2718,7 @@ impl CdpDriver {
                     };
                     #[cfg(windows)]
                     let choice_transport = if progressive || combobox.is_some() {
-                        let checked =
-                            self.verify_recorded_transport_activity(Some(transport_before))?;
-                        if checked.blocked_requests != transport_before.blocked_requests {
-                            return Err(DriverError("The saved form blocked a request before choice entry; review the form".into()));
-                        }
-                        checked
+                        self.verify_recorded_transport_activity(Some(transport_before))?
                     } else {
                         transport_before
                     };
@@ -2724,26 +2738,32 @@ impl CdpDriver {
                             entries: verified_fields,
                             non_read_before: network_before,
                         };
-                        let proof = self.enter_recorded_combobox(target, value, choice, |driver, before_selection| {
-                            driver.stop_if_non_read_request_observed(network_before)?;
-                            if driver.recorded_document()? != document
-                                || driver.recorded_field_backend(selector)? != backend
-                            {
-                                return Err(review());
-                            }
-                            #[cfg(windows)]
-                            {
-                                driver.verify_recorded_view_document(choice_document.as_ref().ok_or_else(review)?)?;
-                                let observed = driver.verify_recorded_transport_activity(Some(choice_transport))?;
-                                if observed.blocked_requests != choice_transport.blocked_requests {
-                                    return Err(DriverError("The saved dropdown needed a request without an approved archived response".into()));
+                        let proof = self.enter_recorded_combobox(
+                            target,
+                            value,
+                            choice,
+                            |driver, before_selection| {
+                                driver.stop_if_non_read_request_observed(network_before)?;
+                                if driver.recorded_document()? != document
+                                    || driver.recorded_field_backend(selector)? != backend
+                                {
+                                    return Err(review());
                                 }
-                            }
-                            if before_selection {
-                                check_scope(driver, "while opening the saved dropdown")?;
-                            }
-                            Ok(())
-                        })?;
+                                #[cfg(windows)]
+                                {
+                                    driver.verify_recorded_view_document(
+                                        choice_document.as_ref().ok_or_else(review)?,
+                                    )?;
+                                    driver.verify_recorded_transport_activity(Some(
+                                        choice_transport,
+                                    ))?;
+                                }
+                                if before_selection {
+                                    check_scope(driver, "while opening the saved dropdown")?;
+                                }
+                                Ok(())
+                            },
+                        )?;
                         selection = Some(RecordedSelection::Combobox(proof));
                     } else {
                         self.ensure_choice_replaceable(&command)?;
@@ -2779,15 +2799,7 @@ impl CdpDriver {
         }
         self.stop_if_non_read_request_observed(network_before)?;
         #[cfg(windows)]
-        {
-            let after = self.verify_recorded_transport_activity(Some(transport_before))?;
-            if progressive
-                && matches!(kind, RecordedFieldKind::Text | RecordedFieldKind::Number)
-                && after.blocked_requests != transport_before.blocked_requests
-            {
-                return Err(review());
-            }
-        }
+        self.verify_recorded_transport_activity(Some(transport_before))?;
         if selection.is_none() && matches!(kind, RecordedFieldKind::Select) {
             let snapshot = match reviewed_option {
                 Some(expected) => expected,
@@ -2874,9 +2886,7 @@ impl CdpDriver {
         self.observed_non_read_requests()?;
         self.stop_if_non_read_request_observed(network_before)?;
         #[cfg(windows)]
-        if input_panes.is_some() {
-            self.verify_recorded_transport_activity(Some(transport_before))?;
-        }
+        self.verify_recorded_transport_activity(Some(transport_before))?;
         let file_group_label = unique_file_group_label(form, field);
         let continuation = (post_form != *form).then(|| post_form.clone());
         let binding = RecordedFieldBinding {

@@ -1857,6 +1857,10 @@ class Broker:
                     if owned_scope and params.get('resourceType') == 'Other' and request.get('url') in self.archive.fetch_preloads:
                         asset_kind = 'json'
                     self.propose(request, reason, child_document, asset_kind, params.get('resourceType'))
+                if not self.discovery:
+                    # Tell the entry loop immediately, without disclosing any
+                    # request details. The report still counts only browser ACKs.
+                    self.emit({'method': 'SmartJobseeker.replayRequestRefused'})
                 self.call('Fetch.failRequest', {'requestId': paused_id, 'errorReason': 'BlockedByClient'}, session, ('reply', session, 'blocked', reason, sample))
             else:
                 body_sha256 = result.pop('archive_body_sha256')

@@ -122,14 +122,192 @@ fn launch_frozen_fixture() -> (PathBuf, CdpDriver, super::rehearsal::RehearsalRe
     (path, driver, ready)
 }
 
+/// Exercise the independent receiver from outside the isolated browser.
+fn receiver_control(origin: &str, method: &str, route: &str) {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+
+    let address: SocketAddr = origin.strip_prefix("http://").unwrap().parse().unwrap();
+    assert!(address.ip().is_loopback());
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let body = if method == "POST" { "fictional" } else { "" };
+    write!(stream, "{method} {route} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+    let mut status = [0; 12];
+    stream.read_exact(&mut status).unwrap();
+    assert_eq!(&status, b"HTTP/1.1 204");
+}
+
+#[test]
+#[ignore = "isolated saved form and independent loopback receiver"]
+fn recorded_form_activity_requires_review() {
+    use crate::rehearsal_test_loopback::HttpFixture;
+    use std::sync::{Arc, Mutex};
+
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let observed = requests.clone();
+    let receiver = HttpFixture::start_observing(move |route| {
+        observed.lock().unwrap().push(route.to_owned());
+        Ok(())
+    });
+    let cases = [
+        ("office", "GET", "Oslo"),
+        ("city", "POST", "Lyon"),
+        ("resume", "GET", "sample-resume.pdf"),
+        ("letter", "POST", "sample-resume.pdf"),
+        ("region", "archive", "Kent"),
+    ];
+    let controls = || {
+        for (field, method, _) in cases {
+            if method != "archive" {
+                receiver_control(&receiver.origin, method, &format!("/{field}"));
+            }
+        }
+    };
+    controls();
+    let before = requests.lock().unwrap().clone();
+    assert_eq!(before, ["/office", "/city", "/resume", "/letter"]);
+    assert_eq!(receiver.posts(), 2);
+
+    let mut results = Vec::new();
+    let mut manifest = None;
+    let mut receipt_path = PathBuf::new();
+    for (field, method, value) in cases {
+        // Each stop is terminal for this browser. Never continue in a failed session.
+        let (path, mut driver, ready) = launch_frozen_fixture();
+        assert_eq!(ready.entry_url, "https://fixture.invalid/form-activity");
+        receipt_path = path.with_file_name("receiver.private.json");
+        let digest = &ready.replay.as_ref().unwrap().manifest_sha256;
+        assert_eq!(manifest.get_or_insert_with(|| digest.clone()), digest);
+        let browser = driver.browser_version().unwrap();
+        let selector = format!("#{field}");
+        let form = driver.inspect_current().unwrap();
+        driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression":format!("window.fixtureLoopback = {}", json!(receiver.origin))
+                }),
+            )
+            .unwrap();
+        let archive = method == "archive";
+        if archive {
+            // A missing unrelated resource before this field must not poison
+            // later inputs that have an exact recorded response.
+            let missing = driver.cdp.call("Runtime.evaluate", json!({
+                "expression": "fetch('/absent').then(() => 'unexpected', error => error.name)",
+                "awaitPromise":true,"returnByValue":true
+            })).unwrap();
+            assert_eq!(missing["result"]["value"], "TypeError");
+        }
+        let initial = driver.rehearsal_replay_report().unwrap();
+        assert_eq!(initial["blocked"], u64::from(archive));
+        if archive {
+            let sample = &initial["refused_request_samples"][0];
+            assert_eq!(sample["reason"], "response_not_recorded");
+            assert_eq!(
+                sample["url_sha256"],
+                waypoint_domain::sha256_hex(b"https://fixture.invalid/absent")
+            );
+            assert_eq!(sample["browser_acknowledgments"], 1);
+        }
+        let mut reviewed = 0;
+        let entry =
+            driver.rehearse_recorded_field_progressive(&form, &selector, value, &[], |_| {
+                reviewed += 1;
+                Ok(())
+            });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let observation = loop {
+            let response = driver.cdp.call("Runtime.evaluate", json!({
+                "expression":format!("(() => {{const f = document.getElementById({}); return {{...window.activity, current:f.files ? f.files[0]?.name : f.value}};}})()",json!(field)),
+                "returnByValue":true
+            })).unwrap();
+            let state = &response["result"]["value"];
+            if state["result"] != "pending" || Instant::now() >= deadline {
+                break state.clone();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let report = driver.rehearsal_replay_report().unwrap();
+        let blocked = report["blocked"].as_u64().unwrap() - initial["blocked"].as_u64().unwrap();
+        // A loopback HTTP URL is outside the public HTTPS archive policy.
+        // Each negative case has one request, in a fresh page session.
+        let samples = report["refused_request_samples"].as_array().unwrap();
+        let acknowledged = samples.len() == 1
+            && samples.iter().any(|sample| {
+                sample
+                    .get("url_sha256")
+                    .is_some_and(serde_json::Value::is_null)
+                    && sample["reason"] == "unsupported_url"
+                    && sample["interceptor_target_type"] == "page"
+                    && sample["observations"] == 1
+                    && sample["method"] == method
+                    && matches!(sample["resource_type"].as_str(), Some("XHR" | "Fetch"))
+                    && sample["browser_acknowledgments"] == 1
+            });
+        let first = if value.ends_with(".pdf") {
+            value
+        } else {
+            &value[..1]
+        };
+        let verified = entry
+            .as_ref()
+            .is_ok_and(|capture| driver.verify_recorded_field(capture).is_ok());
+        let closed = driver.execute(&BrowserCommand::Close).is_ok();
+        let removed = !ready.content_root.parent().unwrap().exists();
+        let passed = closed
+            && removed
+            && reviewed == 1
+            && observation["first"] == first
+            && if archive {
+                blocked == 0
+                    && verified
+                    && observation["result"] == "archived"
+                    && observation["current"] == value
+            } else {
+                blocked == 1
+                    && acknowledged
+                    && entry
+                        .as_ref()
+                        .is_err_and(|error| error.to_string().contains("request"))
+                    && observation["result"] == "TypeError"
+                    && observation["current"] == first
+            };
+        results.push(
+            json!({"field":field,"method":method,"passed":passed,"browser":browser,
+            "reviewed":reviewed,"verified":verified,"observation":observation,"blocked":blocked,
+            "acknowledged":acknowledged,"samples":samples,"error":entry.err().map(|e|e.to_string()),
+            "closed":closed,"profile_removed":removed}),
+        );
+    }
+    let through_close = requests.lock().unwrap().clone();
+    let posts = receiver.posts();
+    controls();
+    receiver.finish();
+    let after = requests.lock().unwrap().clone();
+    let complete = through_close == before
+        && posts == 2
+        && after.iter().eq(before.iter().chain(&before))
+        && results.iter().all(|result| result["passed"] == true);
+    let receipt = json!({"complete":complete, "manifest_sha256":manifest, "cases":results,
+        "positive_before":before,"received_through_close":through_close,"positive_after":after});
+    std::fs::write(receipt_path, serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
+    assert!(complete, "See native form activity evidence");
+}
+
 #[test]
 #[ignore = "frozen fictional child targets and an owned loopback HTTP receiver"]
 fn recorded_targets_do_not_reach_independent_receiver() {
     use super::RecordedSectionOutcome;
     use crate::rehearsal_test_loopback::HttpFixture;
     use std::collections::BTreeMap;
-    use std::io::{Read, Write};
-    use std::net::{SocketAddr, TcpStream};
     use std::sync::{Arc, Mutex};
 
     let (path, mut driver, ready) = launch_frozen_fixture();
@@ -197,26 +375,9 @@ fn recorded_targets_do_not_reach_independent_receiver() {
             .or_default() += 1;
         Ok(())
     });
-    let address: SocketAddr = receiver
-        .origin
-        .strip_prefix("http://")
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(address.ip().is_loopback());
     let controls = || {
         for route in &routes {
-            let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(1)))
-                .unwrap();
-            stream
-                .set_write_timeout(Some(Duration::from_secs(1)))
-                .unwrap();
-            write!(stream, "POST {route} HTTP/1.1\r\nHost: {address}\r\nContent-Length: 9\r\nConnection: close\r\n\r\nfictional").unwrap();
-            let mut status = [0; 12];
-            stream.read_exact(&mut status).unwrap();
-            assert_eq!(&status, b"HTTP/1.1 204");
+            receiver_control(&receiver.origin, "POST", route);
         }
     };
     let snapshot = || receipts.lock().unwrap().clone();
