@@ -12,6 +12,8 @@
 //!   profile (cookies, sessions) is never touched or exposed.
 //! - Flat sessions: every call carries the `sessionId` of the page we own.
 
+mod node_resolution;
+
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
@@ -1349,6 +1351,13 @@ impl Cdp {
         result
     }
 
+    fn observe_protocol_event(&mut self, value: Value, size: usize) {
+        if is_non_read_request(&value) {
+            self.observed_non_read_requests = self.observed_non_read_requests.saturating_add(1);
+        }
+        self.paused_event_lost |= retain_event(&mut self.events, value, size);
+    }
+
     fn call_inner_impl(
         &mut self,
         method: &str,
@@ -1387,10 +1396,7 @@ impl Cdp {
                 }
                 return Ok(value.get("result").cloned().unwrap_or(Value::Null));
             }
-            if is_non_read_request(&value) {
-                self.observed_non_read_requests = self.observed_non_read_requests.saturating_add(1);
-            }
-            self.paused_event_lost |= retain_event(&mut self.events, value, raw.len());
+            self.observe_protocol_event(value, raw.len());
         }
     }
 
@@ -1423,10 +1429,7 @@ impl Cdp {
                     return err("invalid browser event");
                 }
             };
-            if is_non_read_request(&value) {
-                self.observed_non_read_requests = self.observed_non_read_requests.saturating_add(1);
-            }
-            self.paused_event_lost |= retain_event(&mut self.events, value, raw.len());
+            self.observe_protocol_event(value, raw.len());
         }
         Ok(())
     }

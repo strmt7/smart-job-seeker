@@ -202,32 +202,54 @@ impl CdpDriver {
             && self.require_recorded_frames().is_ok();
         let checked = (|| -> Result<Vec<Control>, DriverError> {
             let mut visible = Vec::new();
-            let candidates = hidden_required
-                .into_iter()
-                .map(|(node, backend)| (node, backend, None))
-                .chain(
-                    controls
-                        .into_iter()
-                        .map(|control| (control.node_id, control.backend, Some(control))),
-                );
-            for (node, backend, control) in candidates {
+            for (node, backend) in hidden_required {
                 if start.elapsed() > Duration::from_secs(8) {
                     return Err(DriverError("Form visibility inspection exceeded its time budget; manual review is needed".into()));
                 }
                 let observation =
                     self.inspect_control_visibility(node, has_inactive_container_candidate);
-                let Some(mut control) = control else {
-                    if !observation.is_ok_and(|state| {
-                        state.inactive_form
-                            || (state.native_disabled && !state.visible && !state.needs_review)
-                    }) {
-                        hidden_required_nodes.extend(backend.filter(|id| *id != 0));
-                        reviews.push(
-                            waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
-                        );
-                    }
-                    continue;
-                };
+                if !observation.is_ok_and(|state| {
+                    state.inactive_form
+                        || (state.native_disabled && !state.visible && !state.needs_review)
+                }) {
+                    hidden_required_nodes.extend(backend.filter(|id| *id != 0));
+                    reviews.push(
+                        waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
+                    );
+                }
+            }
+            // Custom choice discovery can interact with the page. Only group
+            // passive observations from the same owned document inspection.
+            let size = if owned_rehearsal && !allow_recorded_choices {
+                super::rendered_observations::CHUNK
+            } else {
+                1
+            };
+            let mut controls = controls.into_iter();
+            let mut pending = Vec::new().into_iter();
+            while !controls.as_slice().is_empty() {
+                if start.elapsed() > Duration::from_secs(8) {
+                    return Err(DriverError("Form visibility inspection exceeded its time budget; manual review is needed".into()));
+                }
+                if pending.len() == 0 {
+                    let nodes = controls
+                        .as_slice()
+                        .iter()
+                        .take(size)
+                        .map(|control| control.node_id)
+                        .collect::<Vec<_>>();
+                    pending = self
+                        .read_rendered_nodes(&nodes, has_inactive_container_candidate, None)?
+                        .into_iter();
+                }
+                let mut control = controls.next().expect("nonempty control inventory");
+                let node = control.node_id;
+                let backend = control.backend;
+                let observation = Self::parse_control_visibility(
+                    &pending
+                        .next()
+                        .ok_or_else(|| DriverError("Missing rendered control".into()))?,
+                );
                 let ControlVisibility {
                     visible: rendered,
                     path,

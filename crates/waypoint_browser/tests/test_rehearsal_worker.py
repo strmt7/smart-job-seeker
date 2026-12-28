@@ -17,6 +17,19 @@ spec.loader.exec_module(worker)
 
 
 class RehearsalProtocolTests(unittest.TestCase):
+    def test_pipe_relay_backs_off_without_delaying_ready_chunks(self):
+        delay = worker.relay_delay(True, True, .005)
+        self.assertEqual(delay, 0)
+        for _ in range(10):
+            step = worker.relay_delay(True, False, delay)
+            self.assertGreater(step, 0)
+            self.assertGreaterEqual(step, delay)
+            delay = step
+        self.assertEqual(delay, .005)
+        self.assertEqual(worker.relay_delay(True, True, delay), 0)
+        self.assertEqual(worker.relay_delay(False, True, 0), .005)
+        self.assertEqual(worker.relay_delay(False, False, 0), .005)
+
     @unittest.skipUnless(sys.platform == 'win32' and worker.ct.sizeof(worker.P) == 8,
                          'native Windows known folder')
     def test_local_appdata_uses_windows_folder_instead_of_process_override(self):

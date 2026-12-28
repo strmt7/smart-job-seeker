@@ -29,7 +29,9 @@ assessment. It did not revalidate every source line or run every suite.
    cleanup path during code review. A follow-up test exposed a second
    blocker when a hidden required input became visible. Native identity
    checks now distinguish that reveal from replacing the input. See the
-   [experiment](g1/ENTRY_AND_RECOVERY_2026-12-28.md).
+   [experiment](g1/ENTRY_AND_RECOVERY_2026-12-28.md). The subsequent
+   [long-form test](g1/LONG_FORM_INSPECTION_2026-12-28.md) finished five
+   entries on a 130-control page twice, after two earlier timeouts.
 2. **Recovery.** The saved review could display the original image, but
    an aggregate report could not establish which changed answer it showed.
    The grader now links the observed warning to the stopped section,

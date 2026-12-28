@@ -1567,6 +1567,20 @@ def validate_config(config):
     return config
 
 
+def relay_delay(active, moved, previous):
+    """Choose seconds until the next pipe check, retaining idle backoff without spinning.
+
+    Only host commands admit a burst. Within one, drain available chunks and
+    check for the reply immediately. Back off on each empty pass. Browser
+    events alone cannot keep an idle worker in the high-frequency path.
+    """
+    if not active:
+        return .005
+    if moved:
+        return 0
+    return min(.005, max(.0001, previous * 2))
+
+
 def run(owner=None, channel=None):
     """Run the owned isolated rehearsal and report its terminal cleanup outcome.
 
@@ -1651,6 +1665,7 @@ def run(owner=None, channel=None):
         deadline = time.monotonic() + config['seconds']
         audit_at = resource_at = storage_at = 0
         active_until = 0
+        delay = 0
         closing = False
         while not closing:
             if time.monotonic() >= deadline:
@@ -1675,9 +1690,11 @@ def run(owner=None, channel=None):
                 if shutil.disk_usage(owner.folder).free < 512 * 1024**2:
                     raise WorkerError('host_disk_pressure')
                 storage_at = time.monotonic() + 2
+            moved = False
             for fd, pending, separator, is_host in [
                 (host_fd, host, b'\n', True), (owner.read_fd, browser, b'\0', False)
             ]:
+                before = len(pending)
                 if is_host and channel is not None:
                     if not channel.poll():
                         continue
@@ -1686,6 +1703,7 @@ def run(owner=None, channel=None):
                 elif not read_pipe(owner, fd, pending):
                     closing = True
                     break
+                moved |= len(pending) > before
                 for value in frames(pending, separator):
                     if is_host:
                         if not validate_command(value):
@@ -1699,10 +1717,9 @@ def run(owner=None, channel=None):
                             raise WorkerError('invalid_browser_message')
                         if not broker or broker.browser(value):
                             send_host(value)
-            # Each synchronous command crosses both pipes. Poll more frequently
-            # during a burst, then return to the idle cadence even if browser
-            # events continue. Keep yielding and checking policy on every send.
-            time.sleep(.001 if time.monotonic() < active_until else .005)
+            delay = relay_delay(time.monotonic() < active_until, moved, delay)
+            if delay and not closing:
+                time.sleep(delay)
         check_network_policy()
     except (WorkerError, OSError, KeyError, TypeError, ValueError) as error:
         outcome = 'isolated_browser_operation_failed'

@@ -2043,6 +2043,148 @@ fn recorded_typing_stops_at_the_first_changed_answer() {
 }
 
 #[test]
+#[ignore = "isolated archive with hidden, boxless and reassigned native labels"]
+fn recorded_grouped_labels_follow_current_native_associations() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/labels";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,><form>
+        <div><label for=a style="display:contents">Office <span hidden>Wrong</span> city</label><input id=a></div>
+        <div><label for=b style="opacity:0">Hidden text</label><input id=b></div>
+        <div><label for=c>Current role</label><input id=c></div>
+        <div><label for=d>Work</label><label for=d>Home</label><input id=d></div>
+        </form>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("labels"),
+        url,
+        html,
+        None,
+        None,
+    );
+    let form = driver.open(url).unwrap();
+    let fields = &form.schema.fields;
+    assert_eq!(fields.len(), 4);
+    assert_eq!(fields[0].label, "Office city");
+    assert!(fields[1].label.starts_with("Unverified label"));
+    assert_eq!(fields[2].label, "Current role");
+    assert!(fields[3].label.starts_with("Unverified label"));
+    let root = driver.document_root(1, false).unwrap();
+    let result = driver
+        .cdp
+        .call(
+            "DOM.querySelectorAll",
+            json!({"nodeId":root["nodeId"],"selector":"label"}),
+        )
+        .unwrap();
+    let ids: Vec<u64> = serde_json::from_value(result["nodeIds"].clone()).unwrap();
+    let nodes = [ids[2], ids[0], ids[1]];
+    assert!(driver
+        .read_rendered_nodes(&nodes, false, Some(&["#a"]))
+        .is_err());
+    let paths = ["#c", "#a", "#b"];
+    evaluate(
+        &mut driver,
+        "document.querySelector('label[for=c]').htmlFor='b'",
+    );
+    let rows = driver
+        .read_rendered_nodes(&nodes, false, Some(&paths))
+        .unwrap();
+    assert!(matches!(
+        CdpDriver::parse_rendered_label(&rows[0]),
+        Some(RenderedFormLabel::Unbound)
+    ));
+    assert!(
+        matches!(CdpDriver::parse_rendered_label(&rows[1]), Some(RenderedFormLabel::Associated(Some(text))) if text=="Office city")
+    );
+    assert!(matches!(
+        CdpDriver::parse_rendered_label(&rows[2]),
+        Some(RenderedFormLabel::Associated(None))
+    ));
+    driver.execute(&BrowserCommand::Close).unwrap();
+}
+
+#[test]
+#[ignore = "explicit isolated archive with 130 controls and cumulative answer checks"]
+fn recorded_long_form_entry_preserves_prior_answers() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/history";
+    let mut html =
+        String::from(r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,><form>"#);
+    for index in 0..130 {
+        html.push_str(&format!(
+            r#"<div><label for="f{index}">Office {index}</label><input id="f{index}"></div>"#
+        ));
+    }
+    html.push_str("</form>");
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("history"),
+        url,
+        &html,
+        None,
+        None,
+    );
+    let form = driver.open(url).unwrap();
+    assert_eq!(form.schema.fields.len(), 130);
+    for (index, field) in form.schema.fields.iter().enumerate() {
+        assert_eq!(field.label, format!("Office {index}"));
+    }
+    let mut captures = Vec::new();
+    for index in [0, 32, 65, 98, 129] {
+        let prior = captures.iter().collect::<Vec<_>>();
+        let selector = format!("#f{index}");
+        let answer = format!("City{index:03}");
+        driver.begin_recorded_call_timing().unwrap();
+        let started = std::time::Instant::now();
+        let result =
+            driver
+                .rehearse_recorded_field_progressive(&form, &selector, &answer, &prior, |_| Ok(()));
+        let elapsed = started.elapsed().as_millis();
+        let timing = driver.take_recorded_call_timing().unwrap();
+        println!(
+            "entry prior={} elapsed_ms={elapsed} timing={timing}",
+            prior.len()
+        );
+        captures.push(result.unwrap());
+        assert_eq!(timing["omitted"], 0);
+        let methods = &timing["methods"];
+        assert!(
+            methods["Runtime.releaseObjectGroup"]["calls"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+        assert!(
+            methods["DOM.resolveNode"]["calls"].as_u64().unwrap()
+                > methods["Runtime.callFunctionOn"]["calls"].as_u64().unwrap()
+        );
+    }
+    for capture in &captures {
+        driver.verify_recorded_field(capture).unwrap();
+    }
+    let values = evaluate(
+        &mut driver,
+        "Array.from(document.querySelectorAll('input'), f => [f.id,f.value]).filter(pair=>pair[1])",
+    );
+    let replay = driver.rehearsal_replay_report().unwrap();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    assert_eq!(
+        values,
+        json!([
+            ["f0", "City000"],
+            ["f32", "City032"],
+            ["f65", "City065"],
+            ["f98", "City098"],
+            ["f129", "City129"]
+        ])
+    );
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
 #[ignore = "explicit isolated archive with a previous answer changed during selection"]
 fn recorded_selection_stops_when_opening_or_hover_changes_an_earlier_value() {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();

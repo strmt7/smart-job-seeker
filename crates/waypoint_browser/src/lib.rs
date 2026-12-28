@@ -32,6 +32,7 @@ mod form_tree_scan;
 mod form_validation_context;
 mod recorded_combobox;
 mod rendered_form_inventory;
+mod rendered_observations;
 use document_field::{project_form_field, ChoiceSource, FieldIdentity};
 use file_readback::{FileExpectation, FileInspection, FileSelectionReadback};
 mod conditional_field;
@@ -3539,122 +3540,11 @@ impl CdpDriver {
         node: u64,
         inspect_inactive_container: bool,
     ) -> Result<ControlVisibility, DriverError> {
-        let resolved = self
-            .cdp
-            .call("DOM.resolveNode", json!({"nodeId":node}))
-            .map_err(derr)?;
-        let object = resolved
-            .pointer("/object/objectId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| {
-                DriverError("Form field disappeared during visibility inspection".into())
-            })?
-            .to_owned();
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(inspectInactiveContainer, inventoryLimit) {
-            if (!this.isConnected) return null;
-            const visibleNode = this instanceof HTMLInputElement && this.type === 'file' ? this.parentElement : this;
-            if (!visibleNode) return null;
-            /*RECORDED_TAB_SCOPE*/
-            const style = getComputedStyle(visibleNode);
-            let needsReview = false, outsideScrollArea = false, dialogObscured = false;
-            const rect = visibleNode.getBoundingClientRect();
-            const form = inspectInactiveContainer && (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement) ? this.form : null;
-            let inactiveContainer = null;
-            let left = rect.left, right = rect.right, top = rect.top, bottom = rect.bottom;
-            for (let node = visibleNode, depth = 0; node; node = node.parentElement) {
-                if (++depth > 64) return null;
-                const ancestorStyle = getComputedStyle(node);
-                if (form && ancestorStyle.display === 'none' && node.contains(form)) {
-                    const inactive = node instanceof HTMLDialogElement ? !node.open :
-                        node.matches('[role="tabpanel" i]') && recordedInactiveTabPanel(node, inventoryLimit);
-                    if (inactive) inactiveContainer = node;
-                }
-                if (Number(ancestorStyle.opacity) === 0) needsReview = true;
-                if (node !== visibleNode) {
-                    const box = node.getBoundingClientRect();
-                    const centerX = (rect.left + rect.right) / 2, centerY = (rect.top + rect.bottom) / 2;
-                    if (['auto', 'scroll'].includes(ancestorStyle.overflowX) && (centerX < box.left + node.clientLeft || centerX >= box.left + node.clientLeft + node.clientWidth)) outsideScrollArea = true;
-                    if (['auto', 'scroll'].includes(ancestorStyle.overflowY) && (centerY < box.top + node.clientTop || centerY >= box.top + node.clientTop + node.clientHeight)) outsideScrollArea = true;
-                    if (['hidden', 'clip'].includes(ancestorStyle.overflowX)) {
-                        left = Math.max(left, box.left + node.clientLeft);
-                        right = Math.min(right, box.left + node.clientLeft + node.clientWidth);
-                    }
-                    if (['hidden', 'clip'].includes(ancestorStyle.overflowY)) {
-                        top = Math.max(top, box.top + node.clientTop);
-                        bottom = Math.min(bottom, box.top + node.clientTop + node.clientHeight);
-                    }
-                }
-            }
-            // A partly hidden answer cannot be visually reviewed in full.
-            // Allow subpixel layout rounding without treating it as clipping.
-            if (rect.width > 0 && rect.height > 0 && (right <= left || bottom <= top || left > rect.left + 0.5 || right < rect.right - 0.5 || top > rect.top + 0.5 || bottom < rect.bottom - 0.5)) needsReview = true;
-            // Hit-test only an in-viewport center. Offscreen and unscrolled controls
-            // are checked again after focusing or scrolling.
-            const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2;
-            if (!needsReview && !outsideScrollArea && (this instanceof HTMLTextAreaElement || this instanceof HTMLSelectElement || (this instanceof HTMLInputElement && this.type !== 'file') || this.isContentEditable) && rect.width > 0 && rect.height > 0 && x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
-                const root = visibleNode.getRootNode();
-                // Chromium rounds fractional hit-test coordinates. A center less
-                // than half a pixel from the viewport edge can round outside it.
-                // Sample an interior viewport pixel, still inside this control.
-                const hitX = Math.min(x, innerWidth - 1), hitY = Math.min(y, innerHeight - 1);
-                const hit = hitX >= rect.left && hitX < rect.right && hitY >= rect.top && hitY < rect.bottom && typeof root.elementFromPoint === 'function' ? root.elementFromPoint(hitX, hitY) : null;
-                if (!hit || (hit !== visibleNode && !visibleNode.contains(hit))) { needsReview = true; dialogObscured = !!hit?.closest('[role="dialog" i], dialog, [aria-modal="true" i]'); }
-            }
-            const visible = visibleNode.getClientRects().length > 0 && style.visibility !== 'hidden' && style.visibility !== 'collapse' && !needsReview;
-            const parts = []; let current = this;
-            while (current && current.nodeType === 1) {
-                if (parts.length >= 64 || !current.localName) return null;
-                let position = 1, sibling = current.previousElementSibling;
-                while (sibling) { if (++position > 5000) return null; sibling = sibling.previousElementSibling; }
-                parts.unshift(CSS.escape(current.localName) + ':nth-child(' + position + ')');
-                current = current.parentElement;
-            }
-            const path = parts.join(' > ');
-            // Named radios in the document share a native group by form owner,
-            // including when all members have no owner. Keep other trees separate.
-            const tree = this.getRootNode();
-            let formIndex = null;
-            if (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement || this instanceof HTMLButtonElement) {
-                const owner = this.form;
-                if (owner !== null) {
-                    const forms = tree === this.ownerDocument ? tree.forms : tree.querySelectorAll('form');
-                    formIndex = Array.prototype.indexOf.call(forms, owner);
-                    if (formIndex < 0) return null;
-                }
-            }
-            const radioScope = this instanceof HTMLInputElement && this.type === 'radio' && tree === this.ownerDocument
-                ? (formIndex === null ? 0 : formIndex + 1) : -1;
-            const nativeDisabled = this.matches(':disabled');
-            const nativeReadOnly = (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
-                this.hasAttribute('readonly') && this.willValidate === false;
-            const available = !nativeDisabled && this.readOnly !== true && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]');
-            let inactiveForm = false;
-            if (!visible && inactiveContainer && !this.getClientRects().length) {
-                // Use the native collection even when a control named "elements"
-                // shadows the form property. Explicit references cover submitters
-                // such as image inputs that the collection excludes.
-                const elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements')?.get?.call(form);
-                const id = Element.prototype.getAttribute.call(form, 'id');
-                const root = Node.prototype.getRootNode.call(form);
-                if (elements && elements.length <= inventoryLimit &&
-                    Array.prototype.every.call(elements, control => inactiveContainer.contains(control)) &&
-                    (!id || (id.length <= 4096 && !id.includes('\0')))) {
-                    const references = id ? root.querySelectorAll('[form=' + CSS.escape(id) + ']') : [];
-                    inactiveForm = references.length <= inventoryLimit &&
-                        Array.prototype.every.call(references, control => inactiveContainer.contains(control));
-                }
-            }
-            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, formIndex, radioScope, needsReview, dialogObscured, inactiveForm} : null;
-        }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
-        "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
-        let released = self
-            .cdp
-            .call("Runtime.releaseObject", json!({"objectId":object}));
-        let result = result.map_err(derr)?;
-        released.map_err(derr)?;
-        let value = result.pointer("/result/value").ok_or_else(|| {
-            DriverError("Could not inspect field visibility; manual review is needed".into())
-        })?;
+        let values = self.read_rendered_nodes(&[node], inspect_inactive_container, None)?;
+        Self::parse_control_visibility(&values[0])
+    }
+
+    fn parse_control_visibility(value: &Value) -> Result<ControlVisibility, DriverError> {
         let visible = value
             .get("visible")
             .and_then(Value::as_bool)
@@ -3721,35 +3611,14 @@ impl CdpDriver {
     /// Boxless text containers have no client rectangle; reject clipping and
     /// hidden ancestors before considering their rendered descendants.
     fn boxless_text_root_visible(&mut self, node: u64) -> Result<bool, DriverError> {
-        let resolved = self
-            .cdp
-            .call("DOM.resolveNode", json!({"nodeId":node}))
-            .map_err(derr)?;
-        let object = resolved
-            .pointer("/object/objectId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| DriverError("Text container disappeared".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
-            if (!this.isConnected || getComputedStyle(this).display !== 'contents') return false;
-            let node = this;
-            for (let depth = 0; node; depth++, node = node.parentElement) {
-                if (depth > 64) return false;
-                const style = getComputedStyle(node);
-                if (style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0 ||
-                    ['hidden','clip'].includes(style.overflowX) || ['hidden','clip'].includes(style.overflowY) ||
-                    (style.display !== 'contents' && !node.getClientRects().length)) return false;
-            }
-            return true;
-        }"#, "returnByValue":true}));
-        let released = self
-            .cdp
-            .call("Runtime.releaseObject", json!({"objectId":object}));
-        let result = result.map_err(derr)?;
-        released.map_err(derr)?;
-        Ok(result
-            .pointer("/result/value")
-            .and_then(Value::as_bool)
-            .unwrap_or(false))
+        self.with_field_object(node, |driver, object| {
+            let result = driver.cdp.call("Runtime.callFunctionOn", json!({
+                "objectId":object,
+                "functionDeclaration":concat!("function() {", include_str!("boxless_text_root.js"), "return boxlessTextRootVisible(this); }"),
+                "returnByValue":true
+            })).map_err(derr)?;
+            Ok(result.pointer("/result/value").and_then(Value::as_bool).unwrap_or(false))
+        })
     }
 
     /// Read only rendered heading text; DOM text can include hidden descendants.
@@ -3869,69 +3738,6 @@ impl CdpDriver {
         let result = result.map_err(derr)?;
         released.map_err(derr)?;
         Ok(result.pointer("/result/value").and_then(Value::as_bool))
-    }
-
-    /// Checks the native control of label `node` against the inspected `control_path`.
-    /// Returns its rendered caption when readable, or an unbound result if the
-    /// browser associates the label with a different control. A protocol
-    /// failure returns an error so unreadable captions remain under review.
-    fn rendered_form_label(
-        &mut self,
-        node: u64,
-        control_path: &str,
-    ) -> Result<RenderedFormLabel, DriverError> {
-        let readable =
-            self.control_visibility_and_path(node)?.0 || self.boxless_text_root_visible(node)?;
-        let resolved = self
-            .cdp
-            .call("DOM.resolveNode", json!({"nodeId":node}))
-            .map_err(derr)?;
-        let object = resolved
-            .pointer("/object/objectId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| DriverError("Label disappeared".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(controlPath, readable) {
-            if (!this.isConnected || this.tagName !== 'LABEL') return null;
-            if (!this.control || this.control !== this.getRootNode().querySelector(controlPath)) return {associated:false};
-            if (!readable) return {associated:true};
-            const boxless = getComputedStyle(this).display === 'contents';
-            const walker = document.createTreeWalker(this, NodeFilter.SHOW_TEXT), parts = [];
-            let text = walker.nextNode(), count = 0, size = 0;
-            while (text) {
-                if (++count > 512) return {associated:true};
-                let parent = text.parentElement, visible = !!parent;
-                for (let depth = 0; visible && parent; depth++, parent = parent.parentElement) {
-                    if (depth > 64 || ['INPUT','TEXTAREA','SELECT','BUTTON','SCRIPT','STYLE','TEMPLATE','NOSCRIPT'].includes(parent.tagName) || (parent.getAttribute('aria-hidden') || '').toLowerCase() === 'true') { visible = false; break; }
-                    const style = getComputedStyle(parent);
-                    if (style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0 || (style.display !== 'contents' && !parent.getClientRects().length)) { visible = false; break; }
-                    if (boxless && (['hidden','clip'].includes(style.overflowX) || ['hidden','clip'].includes(style.overflowY))) return {associated:true};
-                    if (parent === this) break;
-                }
-                if (visible) { const value = text.nodeValue || ''; size += value.length; if (size > 2000) return {associated:true}; parts.push(value); }
-                text = walker.nextNode();
-            }
-            const value = parts.join(' ').trim().replace(/\s+/g,' ');
-            return {associated:true,text:value && value.length <= 500 ? value : null};
-        }"#, "arguments":[{"value":control_path},{"value":readable}], "returnByValue":true}));
-        let released = self
-            .cdp
-            .call("Runtime.releaseObject", json!({"objectId":object}));
-        let result = result.map_err(derr)?;
-        released.map_err(derr)?;
-        match result
-            .pointer("/result/value/associated")
-            .and_then(Value::as_bool)
-        {
-            Some(false) => Ok(RenderedFormLabel::Unbound),
-            Some(true) => Ok(RenderedFormLabel::Associated(
-                result
-                    .pointer("/result/value/text")
-                    .and_then(Value::as_str)
-                    .filter(|text| !text.trim().is_empty() && text.len() <= 500)
-                    .map(str::to_owned),
-            )),
-            None => Err(DriverError("Label association is unavailable".into())),
-        }
     }
 
     /// Detect a common unannotated choice widget: one editable input, a hidden
@@ -4659,8 +4465,9 @@ impl CdpDriver {
             label_nodes: &label_nodes,
             wrapping_label_nodes: &wrapping_label_nodes,
             css_paths: &css_paths,
-            label_time_left: Duration::from_secs(8),
+            rendered: HashMap::new(),
         };
+        label_context.inspect_labels(self, &controls, owned_rehearsal)?;
         let mut unannotated_choice_checks = 0usize;
         let mut unassociated_question_count = 0usize;
         validation_context.start_marker_budget();

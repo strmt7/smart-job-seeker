@@ -120,8 +120,8 @@ The conditional navigation test took 23.09 seconds before the reveal
 repair and 23.28 seconds afterwards, compared with 17.62 seconds in an
 earlier run. The detached picker took 16.16 versus 14.10 seconds.
 Host load was uncontrolled. Rechecking all prior values during typing
-adds work as a form grows. Measure protocol calls and large-form timing
-before deciding whether observations can safely be combined.
+adds work as a form grows. The [long-form follow-up](LONG_FORM_INSPECTION_2026-12-28.md)
+measured the cost and combined reads within a single inspection.
 
 The change is scoped to saved rehearsal. An event or inserted segment
 can already have changed the page before detection. This cannot prevent

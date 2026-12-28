@@ -26,11 +26,70 @@ pub(super) struct FieldLabelResolver<'a> {
     pub(super) label_nodes: &'a HashMap<String, u64>,
     pub(super) wrapping_label_nodes: &'a HashMap<u64, u64>,
     pub(super) css_paths: &'a HashMap<u64, String>,
-    /// Time left for live label reads, excluding unrelated inspection work.
-    pub(super) label_time_left: std::time::Duration,
+    pub(super) rendered: HashMap<u64, RenderedFormLabel>,
 }
 
 impl FieldLabelResolver<'_> {
+    /// Read native associations once per fresh inventory. The key is the
+    /// control, since a wrapping label can contain multiple controls.
+    pub(super) fn inspect_labels(
+        &mut self,
+        driver: &mut CdpDriver,
+        controls: &[Control],
+        owned_rehearsal: bool,
+    ) -> Result<(), super::DriverError> {
+        let requested = controls
+            .iter()
+            .filter_map(|control| {
+                if control.attrs.contains_key("aria-labelledby")
+                    || control
+                        .attrs
+                        .get("aria-label")
+                        .is_some_and(|s| !s.trim().is_empty())
+                {
+                    return None;
+                }
+                let id = control
+                    .attrs
+                    .get("id")
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                let label = if self.labels.contains_key(id) {
+                    self.label_nodes.get(id)
+                } else {
+                    self.wrapping_label_nodes.get(&control.node_id)
+                }?;
+                Some((
+                    control.node_id,
+                    *label,
+                    self.css_paths.get(&control.node_id)?.as_str(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        let size = if owned_rehearsal {
+            super::rendered_observations::CHUNK
+        } else {
+            1
+        };
+        let started = std::time::Instant::now();
+        for group in requested.chunks(size) {
+            if started.elapsed() >= std::time::Duration::from_secs(8) {
+                break;
+            }
+            let nodes = group.iter().map(|(_, node, _)| *node).collect::<Vec<_>>();
+            let paths = group.iter().map(|(_, _, path)| *path).collect::<Vec<_>>();
+            let rows = driver.with_review_timeout(|driver| {
+                driver.read_rendered_nodes(&nodes, false, Some(&paths))
+            })?;
+            for ((control, ..), row) in group.iter().zip(rows) {
+                if let Some(label) = CdpDriver::parse_rendered_label(&row) {
+                    self.rendered.insert(*control, label);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Resolves one field label, retaining review walls and using the caller's
     /// shared question budget; an unverified label remains advisory evidence.
     pub(super) fn resolve(
@@ -116,23 +175,8 @@ impl FieldLabelResolver<'_> {
                 .get("aria-label")
                 .is_none_or(|value| value.trim().is_empty())
         {
-            let label_node = if self.labels.contains_key(&id) {
-                self.label_nodes.get(&id)
-            } else {
-                self.wrapping_label_nodes.get(&control.node_id)
-            };
-            if let Some((label_node, path)) = label_node.zip(self.css_paths.get(&control.node_id)) {
-                let rendered = if self.label_time_left.is_zero() {
-                    None
-                } else {
-                    let start = std::time::Instant::now();
-                    let result = driver
-                        .with_review_timeout(|driver| driver.rendered_form_label(*label_node, path))
-                        .ok();
-                    self.label_time_left = self.label_time_left.saturating_sub(start.elapsed());
-                    result
-                };
-                match rendered {
+            if has_label_candidate {
+                match self.rendered.remove(&control.node_id) {
                     Some(RenderedFormLabel::Associated(Some(rendered))) => {
                         visible_label_required_marker = rendered.trim_end().ends_with('*');
                         label = rendered;
@@ -144,8 +188,6 @@ impl FieldLabelResolver<'_> {
                     }
                     Some(RenderedFormLabel::Associated(None)) | None => label_unverified = true,
                 }
-            } else if has_label_candidate {
-                label_unverified = true;
             }
             if has_label_candidate
                 && (self.duplicate_labels.contains(&id)
