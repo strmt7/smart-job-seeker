@@ -110,12 +110,83 @@ fn a_redirect_cannot_change_publisher_post_or_add_a_query() {
     assert!(!approved_route("example", 12, &format!("{base}?gh_jid=13")));
 }
 
+// Derive the permitted address independently of the importer. A hosted
+// listing and a provider-supplied application link are different evidence.
+struct Destination<'a> {
+    listing: &'a str,
+    title: &'a str,
+    application: Option<&'a str>,
+}
+
+fn destination<'a>(provider: &str, board: &str, row: &'a Value) -> Option<Destination<'a>> {
+    if !is_board_name(board) {
+        return None;
+    }
+    if provider == "greenhouse" {
+        let listing = row["absolute_url"].as_str()?;
+        return approved_route(board, row["id"].as_u64()?, listing).then_some(Destination {
+            listing,
+            title: row["title"].as_str()?,
+            application: None,
+        });
+    }
+    let host = match provider {
+        "lever" => "jobs.lever.co",
+        "lever-eu" => "jobs.eu.lever.co",
+        _ => return None,
+    };
+    let id = row["id"].as_str()?;
+    let listing = row["hostedUrl"].as_str()?;
+    let application = row["applyUrl"].as_str()?;
+    if !is_board_name(id)
+        || listing != format!("https://{host}/{board}/{id}")
+        || application != format!("{listing}/apply")
+    {
+        return None;
+    }
+    Some(Destination {
+        listing,
+        title: row["text"].as_str()?,
+        application: Some(application),
+    })
+}
+
 #[test]
-#[ignore = "anonymous GETs for a preselected public Greenhouse sample, no application actions"]
+fn sample_requires_published_application_link_on_the_right_regional_post() {
+    let listing = "https://jobs.eu.lever.co/sample/post-1";
+    let mut row = json!({"id":"post-1","text":"Developer","hostedUrl":listing,
+        "applyUrl":format!("{listing}/apply")});
+    assert!(destination("lever-eu", "sample", &row).is_some());
+    assert!(destination("lever", "sample", &row).is_none());
+    assert!(destination("lever-eu", "other", &row).is_none());
+    for bad in [
+        "https://jobs.eu.lever.co/sample/post-2/apply",
+        "https://jobs.lever.co/sample/post-1/apply",
+        "https://jobs.eu.lever.co/sample/post-1/apply?submit=1",
+        listing,
+        "",
+    ] {
+        row["applyUrl"] = json!(bad);
+        assert!(destination("lever-eu", "sample", &row).is_none());
+    }
+}
+
+#[test]
+#[ignore = "anonymous GETs for a preselected public posting sample, no application actions"]
 fn observe_saved_destinations() {
     let board = std::env::var("WAYPOINT_BOARD").unwrap();
+    let provider = match std::env::var("WAYPOINT_PROVIDER") {
+        Ok(provider) => provider,
+        Err(std::env::VarError::NotPresent) => "greenhouse".into(),
+        Err(e) => panic!("{e}"),
+    };
+    let greenhouse = provider == "greenhouse";
+    assert!(matches!(
+        provider.as_str(),
+        "greenhouse" | "lever" | "lever-eu"
+    ));
     let registry = default_registry();
-    let plan = waypoint_connectors::discovery_plan(&registry, "greenhouse", &board).unwrap();
+    let plan = waypoint_connectors::discovery_plan(&registry, &provider, &board).unwrap();
     let root = PathBuf::from(std::env::var_os("WAYPOINT_SAMPLE_DIR").unwrap())
         .canonicalize()
         .unwrap();
@@ -124,7 +195,7 @@ fn observe_saved_destinations() {
         .canonicalize()
         .unwrap();
     assert!(root != target && root.starts_with(target) && is_board_name(&board));
-    let path = root.join(format!("greenhouse-{board}.private.json"));
+    let path = root.join(format!("{provider}-{board}.private.json"));
     assert!(fs::symlink_metadata(&path).unwrap().is_file());
     let limit = waypoint_net::DEFAULT_MAX_BYTES;
     let mut bytes = vec![];
@@ -137,21 +208,32 @@ fn observe_saved_destinations() {
     assert!(bytes.len() <= limit);
     assert_eq!(digest, std::env::var("WAYPOINT_SAMPLE_SHA256").unwrap());
     let raw: Value = serde_json::from_slice(&bytes).unwrap();
-    let mut rows = raw["jobs"].as_array().unwrap().iter().collect::<Vec<_>>();
+    let source = if greenhouse { &raw["jobs"] } else { &raw };
+    let mut rows = source.as_array().unwrap().iter().collect::<Vec<_>>();
     // Sample by source URL digest before seeing any responses or parser results.
-    rows.sort_by_cached_key(|r| sha256_hex(r["absolute_url"].as_str().unwrap().as_bytes()));
+    let url_key = if greenhouse {
+        "absolute_url"
+    } else {
+        "hostedUrl"
+    };
+    rows.sort_by_cached_key(|r| sha256_hex(r[url_key].as_str().unwrap().as_bytes()));
     let limit: usize = std::env::var("WAYPOINT_ROUTE_COUNT")
         .unwrap()
         .parse()
         .unwrap();
     assert!((1..=20).contains(&limit) && rows.len() >= limit);
     rows.truncate(limit);
-    let subset = json!({"jobs":rows, "meta":{"total":limit}}).to_string();
+    let subset = if greenhouse {
+        json!({"jobs":rows, "meta":{"total":limit}})
+    } else {
+        json!(rows)
+    }
+    .to_string();
     let fixture = StaticFetcher::default().route(&plan.url, &subset);
     let scratch = tempfile::tempdir_in(&root).unwrap();
     let mut ws = Workspace::open_encrypted(scratch.path()).unwrap();
     let report = ws.discover(
-        &[DiscoveryTarget::new("greenhouse", &board)],
+        &[DiscoveryTarget::new(&provider, &board)],
         &fixture,
         crate::now(),
     );
@@ -159,29 +241,37 @@ fn observe_saved_destinations() {
     let mut cases = vec![];
     let jobs = ws.jobs().unwrap();
     for row in rows {
-        let url = row["absolute_url"].as_str().unwrap();
-        let post = row["id"].as_u64().unwrap();
-        assert!(approved_route(&board, post, url));
+        let expected = destination(&provider, &board, row).unwrap();
         let job = jobs
             .iter()
-            .find(|j| j.canonical_url.as_deref() == Some(url))
+            .find(|j| j.canonical_url.as_deref() == Some(expected.listing))
             .unwrap();
-        assert_eq!(job.title, row["title"]);
+        assert_eq!(job.title, expected.title);
         let binding = SavedListingBinding::capture(
             job,
             ws.job_description(&job.id).unwrap().as_deref(),
-            false,
+            expected.application.is_some(),
         )
         .unwrap();
-        cases.push((job.id.clone(), post, binding));
+        cases.push((
+            job.id.clone(),
+            &row["id"],
+            binding,
+            expected.application.unwrap_or(expected.listing),
+        ));
     }
     drop(ws);
     let ws = Workspace::open_encrypted(scratch.path()).unwrap();
+    let key = if greenhouse {
+        board.clone()
+    } else {
+        format!("{provider}-{board}")
+    };
     let mut out =
-        fs::File::create_new(root.join(format!("{board}.destinations.private.jsonl"))).unwrap();
+        fs::File::create_new(root.join(format!("{key}.destinations.private.jsonl"))).unwrap();
     let mut reader = PublicReader::start(
         &scratch.path().join("anonymous"),
-        &cases[0].2.listing_url,
+        cases[0].3,
         registry,
         CaptureBudget {
             resources: 60,
@@ -194,11 +284,15 @@ fn observe_saved_destinations() {
     )
     .unwrap();
     let mut stopped = false;
-    for (id, post, binding) in cases {
+    for (id, post, binding, url) in cases {
         let job = ws.job(&id).unwrap().unwrap();
-        let url = &binding.listing_url;
+        assert_eq!(
+            job.canonical_url.as_deref(),
+            Some(binding.listing_url.as_str())
+        );
         assert!(binding.matches_destination(&ws, &job, url).unwrap());
         let mut row = json!({"posting":post,"source_sha256":digest,"revision":binding.revision().as_str(),
+            "provider":provider, "listing_sha256":sha256_hex(binding.listing_url.as_bytes()),
             "url_sha256":sha256_hex(url.as_bytes()), "time":crate::now()});
         if stopped {
             row["gap"] = json!("deferred");
@@ -206,9 +300,10 @@ fn observe_saved_destinations() {
             std::thread::sleep(Duration::from_secs(1));
             let before = reader.report()["responses"].as_array().unwrap().len();
             let result = reader.read(url, &|u| {
-                approved_route(&board, post, u)
-                    && (u == url
-                        || crate::application_check::eligible_external_redirect(url, u, true))
+                u == url
+                    || (greenhouse
+                        && approved_route(&board, post.as_u64().unwrap(), u)
+                        && crate::application_check::eligible_external_redirect(url, u, true))
             });
             let report = reader.report();
             let hops = &report["responses"].as_array().unwrap()[before..];

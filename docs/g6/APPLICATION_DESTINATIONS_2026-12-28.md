@@ -97,12 +97,46 @@ are complete application journeys. Do not pool the form results across
 these versions. We still need unrelated platforms, negative controls
 from real links, independent labels, rendered and installed checks.
 
+## Separate application pages on Lever
+
+[Lever's published fields](https://github.com/Lever/postings-api) identify
+the listing and the application page separately. All 1,195 rows from the
+three retained nonempty feeds supplied both addresses. For each employer
+we sorted by the SHA-256 of the listing URL, independently of the response.
+The first 20 rows, or all rows on a smaller board, went through the normal
+importer into a temporary encrypted workspace. After closing and reopening
+it we checked the saved listing, revision, description and application route
+against the expected posting. We requested only the published application
+URL. The test allows the exact provider region, employer and posting path
+with the application suffix. It refuses to guess absent links, follow
+redirects on these routes or send a form.
+
+| Board | Available in capture | Selected | Direct 200 | Matching heading and both input types |
+|---|---:|---:|---:|---:|
+| CoinsPaid · EU | 11 | 11 | 11 | 11 |
+| Palantir · global | 315 | 20 | 20 | 20 |
+| Veeva · global | 869 | 20 | 20 | 20 |
+
+All 51 application URLs and saved revisions were distinct. Each response
+had exactly one eligible form with both contact and file input signals.
+This is a convenience sample from two hosting regions of one provider.
+There were no negative responses in this sample. It cannot measure false
+positives, dynamic readiness, employer acceptance or form completion.
+The "global" label refers to Lever hosting, not the location of the job.
+
+The three isolated Windows runs on test binary `99f9d9147471` took 152.468
+seconds in total. Peak Windows Job commit was 50,966,528 bytes. Public
+response receipts, hashes and logs remain under the previous sample
+directory, prefixed with the provider and board. All scratch directories
+were removed. This run preceded the v77 duplicate lookup migration.
+
 ## Repeating a batch
 
 On Windows use the normal verified build environment with `waypoint_web`
 and SQLCipher. Supply a private sample directory below the checkout's
-`target`, a Greenhouse board name and the original full SHA-256 using
+`target`, a board name and the original full SHA-256 using
 the [import study variables](POSTING_REPLAY_2026-12-28.md#repeating-the-checks).
+Set `WAYPOINT_PROVIDER` to `greenhouse`, `lever` or `lever-eu`.
 Set `WAYPOINT_ROUTE_COUNT` to an integer from 1 through 20, no greater
 than the number of postings. Inspect the selected board's origin, terms
 and access rules before testing. Only the recognized public URL shapes
