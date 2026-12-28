@@ -12,26 +12,56 @@ pub struct Listing {
     posting: u64,
 }
 
-/// Compares parsed listing URLs after removing only the source tracking
-/// parameter `gh_src`. Invalid URLs do not match.
-pub(super) fn same_listing(saved: &str, observed: &str) -> bool {
-    fn without_tracking(raw: &str) -> Option<Url> {
-        let mut url = Url::parse(raw).ok()?;
-        if url.query_pairs().any(|(name, _)| name == "gh_src") {
-            let parameters: Vec<_> = url
-                .query_pairs()
-                .filter(|(name, _)| name != "gh_src")
-                .map(|(name, value)| (name.into_owned(), value.into_owned()))
-                .collect();
-            url.set_query(None);
-            if !parameters.is_empty() {
-                url.query_pairs_mut().extend_pairs(parameters);
+/// Compare two listing addresses without changing the saved or visited URL.
+/// Only one literal Greenhouse source token can differ. Keep role parameters,
+/// their original encoding and order, and any client-side route intact.
+/// This comparison is for public metadata, never navigation or approval.
+pub fn same_listing(saved: &str, observed: &str) -> bool {
+    fn without_tracking(mut url: Url) -> Option<Url> {
+        let Some(query) = url.query() else {
+            return Some(url);
+        };
+        let mut removed = false;
+        let mut kept = Vec::new();
+        for pair in query.split('&') {
+            if let Some(token) = pair.strip_prefix("gh_src=") {
+                if removed
+                    || token.is_empty()
+                    || !token
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+                {
+                    return None;
+                }
+                removed = true;
+            } else {
+                if pair.is_empty() || pair == "gh_src" {
+                    return None;
+                }
+                kept.push(pair);
             }
+        }
+        if removed {
+            let remaining = (!kept.is_empty()).then(|| kept.join("&"));
+            url.set_query(remaining.as_deref());
         }
         Some(url)
     }
-    without_tracking(saved)
-        .zip(without_tracking(observed))
+    let (Ok(a), Ok(b)) = (Url::parse(saved), Url::parse(observed)) else {
+        return false;
+    };
+    if a == b {
+        return true;
+    }
+    if a.scheme() != "https"
+        || b.scheme() != "https"
+        || !a.username().is_empty()
+        || a.password().is_some()
+    {
+        return false;
+    }
+    without_tracking(a)
+        .zip(without_tracking(b))
         .is_some_and(|(a, b)| a == b)
 }
 

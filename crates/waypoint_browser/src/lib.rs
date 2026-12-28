@@ -913,41 +913,7 @@ impl CdpDriver {
     }
     /// Read bounded JSON-LD script bodies from the current DOM without running scripts.
     pub fn structured_data_scripts(&mut self) -> Result<Vec<String>, DriverError> {
-        let root = self.document()?;
-        let mut scripts = Vec::new();
-        let mut total = 0usize;
-        walk(&root, false, &mut |node, _| {
-            let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
-            if tag.eq_ignore_ascii_case("script") {
-                let attrs = attributes(node);
-                if attrs
-                    .get("type")
-                    .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/ld+json"))
-                {
-                    let mut text = String::new();
-                    if let Some(children) = node.get("children").and_then(Value::as_array) {
-                        for child in children {
-                            if child.get("nodeName").and_then(Value::as_str) == Some("#text") {
-                                if let Some(value) = child.get("nodeValue").and_then(Value::as_str)
-                                {
-                                    text.push_str(value);
-                                }
-                            }
-                        }
-                    }
-                    total = total.saturating_add(text.len());
-                    if scripts.len() < 8 && total <= 1024 * 1024 {
-                        scripts.push(text);
-                    }
-                }
-                return false;
-            }
-            true
-        });
-        if total > 1024 * 1024 {
-            return Err(DriverError("Structured data exceeds the size limit".into()));
-        }
-        Ok(scripts)
+        document_structured_scripts(&self.document()?)
     }
     /// Return the current page URL after any redirects.
     pub fn current_url(&mut self) -> Result<String, DriverError> {
@@ -7303,6 +7269,63 @@ fn walk<F: FnMut(&Value, bool) -> bool>(node: &Value, in_control: bool, cb: &mut
     }
 }
 
+/// Maximum complete set of JSON-LD blocks per listing. The version 2 capture
+/// manifest has room for these digests, five image tiles and three sidecars
+/// within its 8 KiB read budget. Never interpret a prefix as the entire page.
+pub const MAX_STRUCTURED_SCRIPTS: usize = 64;
+
+/// Read only inline JSON-LD in document order. Stop retaining data on overflow.
+fn document_structured_scripts(root: &Value) -> Result<Vec<String>, DriverError> {
+    let mut scripts = Vec::new();
+    let mut remaining = 1024 * 1024usize;
+    let mut overflow = false;
+    walk(root, false, &mut |node, _| {
+        if overflow {
+            return false;
+        }
+        let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
+        if !tag.eq_ignore_ascii_case("script") {
+            return !tag.eq_ignore_ascii_case("template") && !tag.eq_ignore_ascii_case("noscript");
+        }
+        if !attributes(node)
+            .get("type")
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/ld+json"))
+        {
+            return false;
+        }
+        let mut text = String::new();
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            for child in children {
+                if child["nodeName"] != "#text" {
+                    continue;
+                }
+                if let Some(value) = child["nodeValue"].as_str() {
+                    let Some(left) = remaining.checked_sub(value.len()) else {
+                        overflow = true;
+                        return false;
+                    };
+                    remaining = left;
+                    text.push_str(value);
+                }
+            }
+        }
+        if !text.trim().is_empty() {
+            if scripts.len() == MAX_STRUCTURED_SCRIPTS {
+                overflow = true;
+            } else {
+                scripts.push(text);
+            }
+        }
+        false
+    });
+    if overflow {
+        return Err(DriverError(
+            "Too much structured data to check every listing. Review this page manually.".into(),
+        ));
+    }
+    Ok(scripts)
+}
+
 fn tail_text(root: &Value, limit: usize) -> (String, bool) {
     let mut chars = std::collections::VecDeque::new();
     let mut bytes = 0usize;
@@ -7651,6 +7674,27 @@ fn origin_of(url: &str) -> String {
 
 #[cfg(test)]
 mod traversal_tests {
+    #[test]
+    fn structured_scripts_keep_late_blocks_and_refuse_partial_results() {
+        let block = |body: &str| {
+            json!({"nodeName":"SCRIPT","attributes":["type"," Application/LD+JSON "],
+            "children":[{"nodeName":"#text","nodeValue":body}]})
+        };
+        let read = |items: Vec<Value>| document_structured_scripts(&json!({"children":items}));
+        let mut items = vec![block("{}"); MAX_STRUCTURED_SCRIPTS - 1];
+        items.push(json!({"nodeName":"TEMPLATE","children":[block("ignored")]}));
+        items.push(block("   "));
+        items.push(block("late"));
+        let scripts = read(items.clone()).unwrap();
+        assert_eq!(scripts.len(), MAX_STRUCTURED_SCRIPTS);
+        assert_eq!(scripts.last().unwrap(), "late");
+        items.push(block("extra"));
+        assert!(read(items).is_err());
+        let full = "a".repeat(1024 * 1024);
+        assert!(read(vec![block(&full)]).is_ok());
+        assert!(read(vec![block(&full), block("x")]).is_err());
+    }
+
     #[test]
     fn embedded_controls_distinguish_custom_questions_from_passive_content() {
         for (attr, value) in [

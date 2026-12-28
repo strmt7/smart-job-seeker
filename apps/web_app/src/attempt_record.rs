@@ -843,7 +843,7 @@ fn listing_capture_integrity(
         if files.contains_key("page-text.txt") {
             names.push("page-text.txt".into());
         }
-        for i in 1..=8 {
+        for i in 1..=waypoint_browser::MAX_STRUCTURED_SCRIPTS {
             let name = format!("structured-{i:04}.json.txt");
             if files.contains_key(&name) {
                 names.push(name);
@@ -939,7 +939,10 @@ fn listing_capture_integrity(
     let scripts = if metadata["structured_source_status"] == "captured" {
         let Some(scripts) = metadata["structured_source_scripts"]
             .as_array()
-            .filter(|scripts| scripts.len() <= 8 && scripts.iter().all(Value::is_string))
+            .filter(|scripts| {
+                scripts.len() <= waypoint_browser::MAX_STRUCTURED_SCRIPTS
+                    && scripts.iter().all(Value::is_string)
+            })
         else {
             return "unavailable";
         };
@@ -947,7 +950,7 @@ fn listing_capture_integrity(
     } else {
         &[]
     };
-    for i in 0..8 {
+    for i in 0..waypoint_browser::MAX_STRUCTURED_SCRIPTS {
         let name = format!("structured-{:04}.json.txt", i + 1);
         let expected = scripts
             .get(i)
@@ -2850,7 +2853,9 @@ impl AttemptRecord {
                         let scripts = capture["structured_source_scripts"]
                             .as_array()
                             .ok_or("Invalid structured source capture")?;
-                        if scripts.len() > 8 || scripts.iter().any(|s| s.as_str().is_none()) {
+                        if scripts.len() > waypoint_browser::MAX_STRUCTURED_SCRIPTS
+                            || scripts.iter().any(|s| s.as_str().is_none())
+                        {
                             return Err("Invalid structured source capture".into());
                         }
                         for (index, script) in scripts.iter().enumerate() {
@@ -6343,7 +6348,12 @@ mod tests {
             assert!(source_path.starts_with(root.path().canonicalize().unwrap()));
             fs::remove_dir_all(source_path).unwrap();
             let png = b"\x89PNG\r\n\x1a\nfictional-data".to_vec();
-            let metadata=json!({"requested_url":"https://example.org/redirect/2","source_url":"https://example.org/jobs/1","segments":1,"full_dimensions_captured":false,"page_text_status":"captured","page_text":"Fictional original page text","structured_source_status":"captured","structured_source_scripts":["{\"@type\":\"JobPosting\",\"description\":\"<p>Fictional role</p>\"}"]}).to_string();
+            let mut captured = json!({"requested_url":"https://example.org/redirect/2","source_url":"https://example.org/jobs/1","segments":1,"full_dimensions_captured":false,"page_text_status":"captured","page_text":"Fictional original page text","structured_source_status":"captured","structured_source_scripts":["{\"@type\":\"JobPosting\",\"description\":\"<p>Fictional role</p>\"}"]});
+            let scripts = captured["structured_source_scripts"]
+                .as_array_mut()
+                .unwrap();
+            scripts.resize(waypoint_browser::MAX_STRUCTURED_SCRIPTS, json!("{}"));
+            let metadata = captured.to_string();
             assert!(ws
                 .save_job_capture(&id, metadata.as_bytes(), std::slice::from_ref(&png))
                 .unwrap());
@@ -6425,6 +6435,12 @@ mod tests {
                     serde_json::from_slice(&fs::read(dir.join("capture-hashes.json")).unwrap())
                         .unwrap();
                 assert_eq!(manifest["algorithm"], "SHA-256");
+                let last = format!(
+                    "structured-{:04}.json.txt",
+                    waypoint_browser::MAX_STRUCTURED_SCRIPTS
+                );
+                assert_eq!(fs::read(dir.join(&last)).unwrap(), b"{}");
+                assert_eq!(manifest["files"][&last], waypoint_domain::sha256_hex(b"{}"));
                 assert_eq!(manifest["version"], 2);
                 for name in [
                     "capture.json",

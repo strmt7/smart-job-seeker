@@ -171,6 +171,33 @@ fn sample_requires_published_application_link_on_the_right_regional_post() {
     }
 }
 
+/// Load one explicitly selected feed from the private, hash-bound sample.
+pub(crate) fn frozen_board(provider: &str, board: &str) -> (PathBuf, String, Value) {
+    assert!(matches!(provider, "greenhouse" | "lever" | "lever-eu"));
+    let root = PathBuf::from(std::env::var_os("WAYPOINT_SAMPLE_DIR").unwrap())
+        .canonicalize()
+        .unwrap();
+    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .canonicalize()
+        .unwrap();
+    assert!(root != target && root.starts_with(target) && is_board_name(board));
+    let path = root.join(format!("{provider}-{board}.private.json"));
+    assert!(fs::symlink_metadata(&path).unwrap().is_file());
+    let limit = waypoint_net::DEFAULT_MAX_BYTES;
+    let mut bytes = vec![];
+    fs::File::open(path)
+        .unwrap()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let digest = sha256_hex(&bytes);
+    assert!(bytes.len() <= limit);
+    assert_eq!(digest, std::env::var("WAYPOINT_SAMPLE_SHA256").unwrap());
+    let raw: Value = serde_json::from_slice(&bytes).unwrap();
+    (root, digest, raw)
+}
+
 #[test]
 #[ignore = "anonymous GETs for a preselected public posting sample, no application actions"]
 fn observe_saved_destinations() {
@@ -187,27 +214,7 @@ fn observe_saved_destinations() {
     ));
     let registry = default_registry();
     let plan = waypoint_connectors::discovery_plan(&registry, &provider, &board).unwrap();
-    let root = PathBuf::from(std::env::var_os("WAYPOINT_SAMPLE_DIR").unwrap())
-        .canonicalize()
-        .unwrap();
-    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target")
-        .canonicalize()
-        .unwrap();
-    assert!(root != target && root.starts_with(target) && is_board_name(&board));
-    let path = root.join(format!("{provider}-{board}.private.json"));
-    assert!(fs::symlink_metadata(&path).unwrap().is_file());
-    let limit = waypoint_net::DEFAULT_MAX_BYTES;
-    let mut bytes = vec![];
-    fs::File::open(path)
-        .unwrap()
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .unwrap();
-    let digest = sha256_hex(&bytes);
-    assert!(bytes.len() <= limit);
-    assert_eq!(digest, std::env::var("WAYPOINT_SAMPLE_SHA256").unwrap());
-    let raw: Value = serde_json::from_slice(&bytes).unwrap();
+    let (root, digest, raw) = frozen_board(&provider, &board);
     let source = if greenhouse { &raw["jobs"] } else { &raw };
     let mut rows = source.as_array().unwrap().iter().collect::<Vec<_>>();
     // Sample by source URL digest before seeing any responses or parser results.

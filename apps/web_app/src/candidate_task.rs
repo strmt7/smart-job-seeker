@@ -926,7 +926,36 @@ fn declared_posting_url_matches(declared: &Value, reached: &str) -> bool {
     };
     address.username().is_empty()
         && address.password().is_none()
-        && url::Url::parse(reached).is_ok_and(|reached| address == reached)
+        && waypoint_connectors::greenhouse_pay::same_listing(address.as_str(), reached)
+}
+
+/// Recognize a single schema type or any member of a multi-type node.
+fn has_schema_type(node: &Value, name: &str) -> bool {
+    let matches = |kind: &Value| {
+        kind.as_str().is_some_and(|s| {
+            s == name || s.rsplit_once('/').is_some_and(|(_, suffix)| suffix == name)
+        })
+    };
+    let kind = &node["@type"];
+    matches(kind)
+        || kind
+            .as_array()
+            .is_some_and(|values| values.iter().any(matches))
+}
+
+/// Ignore unrelated metadata churn, but never combine the original source
+/// with a different or newly ambiguous listing captured at the same address.
+fn require_same_structured_listing(
+    original: &[String],
+    latest: &[String],
+    url: &str,
+) -> Result<(), String> {
+    if original != latest
+        && structured_or_fallback(original, url)? != structured_or_fallback(latest, url)?
+    {
+        return Err("The structured listing data changed while the page was being interpreted; inspect it again".into());
+    }
+    Ok(())
 }
 
 fn parse_structured(
@@ -956,17 +985,26 @@ fn parse_structured(
             if let Some(graph) = object.get("@graph") {
                 pending.push(graph);
             }
-            let kind = object.get("@type");
-            let is_job = kind
-                .and_then(Value::as_str)
-                .is_some_and(|s| s == "JobPosting" || s.ends_with("/JobPosting"))
-                || kind.and_then(Value::as_array).is_some_and(|items| {
-                    items.iter().any(|item| {
-                        item.as_str()
-                            .is_some_and(|s| s == "JobPosting" || s.ends_with("/JobPosting"))
-                    })
-                });
-            if is_job {
+            // Only a page's explicit primary entity can describe the opening.
+            // Recommendations, breadcrumbs and collection items are unrelated.
+            if has_schema_type(value, "WebPage") {
+                if let Some(main) = object.get("mainEntity") {
+                    let entries = main
+                        .as_array()
+                        .map_or_else(|| std::slice::from_ref(main), Vec::as_slice);
+                    for entry in entries.iter().filter(|e| has_schema_type(e, "JobPosting")) {
+                        if object
+                            .get("url")
+                            .filter(|v| !v.is_null())
+                            .is_some_and(|v| !declared_posting_url_matches(v, url))
+                        {
+                            return Err(UNVERIFIED_STRUCTURED_URL.into());
+                        }
+                        pending.push(entry);
+                    }
+                }
+            }
+            if has_schema_type(value, "JobPosting") {
                 if !found.is_empty() {
                     return Err("Multiple structured job postings found; review manually".into());
                 }
@@ -1191,7 +1229,7 @@ pub fn captured_posting_evidence(capture: &Value) -> Result<Option<Value>, Strin
     let scripts = capture["structured_source_scripts"]
         .as_array()
         .ok_or("Saved structured source is invalid")?;
-    if scripts.len() > 8 {
+    if scripts.len() > waypoint_browser::MAX_STRUCTURED_SCRIPTS {
         return Err("Saved structured source exceeds the limit".into());
     }
     let mut values = Vec::with_capacity(scripts.len());
@@ -2067,7 +2105,7 @@ fn capture_listing_once(
     let raw_size: usize = scripts.iter().map(String::len).sum();
     if scripts.is_empty() {
         metadata["structured_source_status"] = json!("unavailable");
-    } else if scripts.len() > 8
+    } else if scripts.len() > waypoint_browser::MAX_STRUCTURED_SCRIPTS
         || raw_size > 256 * 1024
         || serde_json::to_vec(scripts)
             .ok()
@@ -2528,15 +2566,12 @@ fn inspect_listing(
                 return Err("The selected listing section changed while it was being interpreted; inspect it again".into());
             }
         }
-        let latest_scripts = browser
-            .structured_data_scripts()
-            .map_err(|e| e.to_string())?;
-        let (latest, partial) = structured_or_fallback(&latest_scripts, &current)?;
-        if latest.is_some() || partial != incomplete_structured {
-            return Err("The structured listing data changed while the page was being interpreted; inspect it again".into());
-        }
-        ensure_listing_address(browser, &current)?;
     }
+    let latest_scripts = browser
+        .structured_data_scripts()
+        .map_err(|e| e.to_string())?;
+    require_same_structured_listing(&scripts, &latest_scripts, &current)?;
+    ensure_listing_address(browser, &current)?;
     let warnings_before = job["extraction_warnings"].as_array().map_or(0, Vec::len);
     attach_page_closure_hint(&mut job, &capture.metadata);
     if capture.metadata["page_text_status"] == "truncated"
@@ -2629,6 +2664,9 @@ pub fn complete(id: &str, value: Value) -> Result<(), String> {
 #[cfg(all(windows, test))]
 #[path = "listing_native_qualification.rs"]
 mod native_qualification;
+
+#[cfg(all(test, windows, feature = "sqlcipher"))]
+mod structured_sample;
 
 #[cfg(test)]
 mod tests {
@@ -4251,6 +4289,40 @@ mod tests {
     }
 
     #[test]
+    fn structured_primary_entity_and_late_conflicts_survive_capture() {
+        let url = "https://example.org/careers/1";
+        let role = json!({"@type":["Thing","https://schema.org/JobPosting"],
+            "title":"Μηχανικός","url":url,"hiringOrganization":{"name":"Example"}});
+        let mut page = json!({"@type":"WebPage","url":url,"mainEntity":role,
+            "relatedLink":role,"itemListElement":[role]});
+        let mut scripts = vec!["{}".to_owned(); 8];
+        scripts.push(page.to_string());
+        assert_eq!(parse(&scripts, url).unwrap().unwrap()["title"], "Μηχανικός");
+        let capture = json!({"source_url":url,"structured_source_status":"captured",
+            "structured_source_scripts":scripts});
+        assert_eq!(
+            captured_posting_evidence(&capture).unwrap().unwrap()["title"],
+            "Μηχανικός"
+        );
+        let mut updated = scripts.clone();
+        updated[0] = r#"{"@type":"Organization"}"#.into();
+        super::require_same_structured_listing(&scripts, &updated, url).unwrap();
+        updated.push(role.to_string());
+        assert!(super::require_same_structured_listing(&scripts, &updated, url).is_err());
+        updated.pop();
+        updated[8] = role.to_string().replace("Μηχανικός", "Architect");
+        assert!(super::require_same_structured_listing(&scripts, &updated, url).is_err());
+        assert!(super::require_same_structured_listing(&scripts, &[], url).is_err());
+        page["url"] = json!("https://example.org/careers/2");
+        assert!(parse(&[page.to_string()], url).is_err());
+        page["url"] = json!(url);
+        page["mainEntity"] = json!([role, role]);
+        assert!(parse(&[page.to_string()], url).is_err());
+        page["mainEntity"] = Value::Null;
+        assert!(parse(&[page.to_string()], url).unwrap().is_none());
+    }
+
+    #[test]
     fn structured_posting_url_must_match_the_reached_role() {
         let reached = "https://example.test/careers?job=2#role";
         let mut posting = json!({
@@ -4290,6 +4362,39 @@ mod tests {
             structured_or_fallback(&[posting.to_string()], reached).unwrap_err(),
             UNVERIFIED_STRUCTURED_URL
         );
+    }
+
+    #[test]
+    fn source_tokens_do_not_change_the_reached_listing_or_mask_another_role() {
+        let reached = "https://example.test/jobs/123?lang=el&job=2#role";
+        let mut posting = json!({"@type":"JobPosting","title":"Developer","hiringOrganization":{"name":"Example"}});
+        posting["url"] = json!("https://example.test/jobs/123?lang=el&gh_src=abc123&job=2#role");
+        let body = posting.to_string();
+        let parsed = parse(std::slice::from_ref(&body), reached)
+            .unwrap()
+            .unwrap();
+        assert_eq!(parsed["url"], reached);
+        let capture = json!({"source_url":reached,"structured_source_status":"captured","structured_source_scripts":[body]});
+        assert_eq!(
+            captured_posting_evidence(&capture).unwrap().unwrap()["title"],
+            "Developer"
+        );
+        for query in [
+            "lang=el&gh_src=abc123&job=3",
+            "lang=el&gh_src=abc123&job=2&job=3",
+            "lang=el&gh_src=a&gh_src=b&job=2",
+            "lang=el&gh_src=a%26job=3&job=2",
+            "lang=el&gh_src=a&job=%32",
+            "lang=el&gh_src=&job=2",
+            "lang=el&gh_jid=123&job=2",
+            "lang=el&gh_src=a&job=2&locale=gr",
+        ] {
+            posting["url"] = json!(format!("https://example.test/jobs/123?{query}#role"));
+            assert_eq!(
+                parse(&[posting.to_string()], reached).unwrap_err(),
+                UNVERIFIED_STRUCTURED_URL
+            );
+        }
     }
 
     #[test]
