@@ -70,3 +70,30 @@ Rerun the journeys with rebuilt embedded assets, real browser zoom and
 long translated content before treating the interface as qualified. Check
 account-specific options, recovery messages and the remaining Windows
 tray and installer surfaces separately. No mail or applications were sent.
+
+## Form review notes
+
+The second pass compared [Teal's notes](https://help.tealhq.com/en/articles/9530145-job-tracker-taking-notes)
+and [Huntr's job card](https://help.huntr.co/en/articles/12640406-understanding-the-job-card)
+with the actual reuse rules here. A note can inform future forms across
+jobs. The editor now explains that scope and separates the choices the
+model can use from optional permission to share written details.
+Saved and similar notes reuse the editor's exact wording. Editing controls
+open under the selected note. Changes require a fresh check before saving
+a new note. Saving locks the draft until the request settles.
+
+The isolated Windows browser used current web files, a new empty workspace
+and fictional note responses. The open editor and its saved and similar
+notes fit at 1376, 920, 768, 390 and 320 CSS pixels. A first pass showed
+a clipped option at 320 despite no page overflow, also a concern in the
+[GOV.UK select discussion](https://github.com/alphagov/govuk-design-system/issues/6008).
+A repeat showed the shorter text and wrapping details. An earlier runner
+attempt failed Windows known-folder discovery before launch. The successful
+runner kept workspace paths private to the app process and let the browser
+owner locate its normal recovery directory. The browser reported cleanup
+and both owned processes exited.
+
+All 204 UI test files and the accessible-name inventory passed on this
+revision of the web files. Simulated responses exercised repeat saves,
+Greek details, consent, expiry, stale results and focus after edits.
+Reopening real persisted notes after an upgrade remains separate work.

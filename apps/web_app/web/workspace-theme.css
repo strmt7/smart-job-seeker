@@ -341,6 +341,18 @@ button,summary,a,input,select,textarea {
 button { max-width: 100%; overflow-wrap: anywhere; }
 button:active:not(:disabled) { filter: brightness(.87); transform: translateY(1px); }
 button:disabled { filter: none; transform: none; }
+#experience-form label:not(.experience-confirm) { flex: 1 1 245px; min-width: 0; }
+#experience-form select { width: 100%; }
+#experience-panel textarea { display: block; width: 100%; margin-top: 5px; min-height: 64px; }
+#experience-panel .experience-record > .footnote { padding: 0; margin: 4px 0 8px; }
+#experience-form { align-items: flex-start; }
+#experience-form > label:has(textarea) { flex-grow: 2; }
+#experience-panel .experience-record { margin-top: 12px; background: var(--surface); }
+.experience-record > .note-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+.experience-record > details { margin-top: 10px; border-top: 1px solid var(--line); }
+.experience-record > details > summary { color: var(--accent); cursor: pointer; padding: 10px 0; }
+.experience-record > details > label { display: block; margin-top: 12px; }
+.experience-record > details > label > :is(select,input:not([type=checkbox])) { width: 100%; }
 #experience-list button[aria-disabled="true"],
 .attempt-read-control[aria-disabled="true"],
 button[data-attempt-page][aria-disabled="true"],

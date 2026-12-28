@@ -11715,7 +11715,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     || /The form changed (?:before|after) filling;/.test(error.message));
   if (changed) {
     panel.append(element('p', 'The form changed. Choose “Inspect current page” to check the new fields and review your answers again.', 'review-label'));
-    const lesson = element('button', 'Review a lesson from this change');
+    const lesson = element('button', 'Make a note about this change');
     lesson.type = 'button';
     lesson.addEventListener('click', prepareChangedFormLesson);
     panel.append(lesson);
@@ -16611,11 +16611,40 @@ document.querySelector('.settings-nav a[href="#local-tools"]').addEventListener(
 const experiencePanel=document.querySelector('#experience-panel');
 const experienceForm=document.querySelector('#experience-form');
 const experienceStatus=document.querySelector('#experience-status');
+const experienceDraftStatus=document.querySelector('#experience-draft-status');
 const experienceList=document.querySelector('#experience-list');
 const relatedExperienceList=document.querySelector('#experience-related-list');
 const relatedExperienceStatus=document.querySelector('#experience-related-status');
 let relatedExperienceRequest=0;
 let experienceListRequest=0;
+/**
+ * Show saved and similar notes using the same choices as the editor.
+ * @param {HTMLElement} row - Container for one note.
+ * @param {object} e - Reviewed experience from the workspace.
+ * @param {string} state - Current use or platform match.
+ */
+function describeFormNote(row,e,state){
+ const choice=name=>Array.from(experienceForm.elements[name].options)
+  .find(option=>option.value===(e[name]??''))?.textContent || 'Unknown';
+ row.append(element('strong',state+' · '+choice('observation')),
+  element('p',[choice('platform'),choice('stage'),choice('control')].join(' · '),'footnote'),
+  element('p',choice('response')+'. '+choice('outcome')+'.'));
+ if(e.note)row.append(element('p',e.note,'note-details'));
+}
+
+/**
+ * Check optional details against the workspace's single-line storage format.
+ * @param {string|null} value - User-entered details.
+ * @param {boolean} share - Explicit permission to pass details to the local model.
+ * @returns {{note:string|null,use_note_in_model:boolean}} Validated details.
+ */
+function formNoteDetails(value,share){
+ const note=String(value??'').trim();
+ if(share&&!note)throw new Error('Add details or uncheck the option to share them with the local model.');
+ if(/\p{Cc}/u.test(note))throw new Error('Keep the details on one line and remove tabs.');
+ if(note && ([...note].length>280 || new TextEncoder().encode(note).length>512))throw new Error('Shorten the details. Some characters take more space than others.');
+ return {note:note||null,use_note_in_model:share};
+}
 /**
  * Formats a local calendar date without shifting its day through UTC.
  * @param {Date} date - Existing local date.
@@ -16647,21 +16676,27 @@ function clearRelatedExperiences(){relatedExperienceRequest++;relatedExperienceL
  * Prepares an unsaved changed-form lesson for explicit human review.
  * @returns {void} Sets review defaults, clears prior context and opens the lesson editor without saving.
  */
-function prepareChangedFormLesson(){experienceForm.elements.stage.value='enter_information';experienceForm.elements.platform.value='';experienceForm.elements.observation.value='form_changed';experienceForm.elements.response.value='inspect_manually';experienceForm.elements.outcome.value='unknown';experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;clearRelatedExperiences();experienceStatus.textContent='Review the control type and any existing note. No lesson has been saved.';experiencePanel.open=true;location.hash='#applications-section';syncWorkspaceNavigation();experiencePanel.scrollIntoView();}
-experienceForm.addEventListener('change',clearRelatedExperiences);
+function prepareChangedFormLesson(){experienceForm.elements.stage.value='enter_information';experienceForm.elements.platform.value='';experienceForm.elements.observation.value='form_changed';experienceForm.elements.response.value='inspect_manually';experienceForm.elements.outcome.value='unknown';experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;clearRelatedExperiences();experienceDraftStatus.textContent='Check the field type and any details you’ve already entered. This note hasn’t been saved.';experiencePanel.open=true;location.hash='#applications-section';syncWorkspaceNavigation();experiencePanel.scrollIntoView();}
+experienceForm.addEventListener('change',event=>{
+ clearRelatedExperiences();
+ if(event.target!==experienceForm.elements.confirmed){
+  experienceForm.elements.confirmed.checked=false;
+  experienceDraftStatus.textContent='';
+ }
+});
 document.querySelector('#experience-related').addEventListener('click',async()=>{
  const fields=new FormData(experienceForm),request=++relatedExperienceRequest;
- relatedExperienceList.replaceChildren();relatedExperienceStatus.textContent='Looking for related lessons…';
+ relatedExperienceList.replaceChildren();relatedExperienceStatus.textContent='Finding similar notes…';
  try{
   const data=await api('/api/form-experiences/related',{stage:fields.get('stage'),control:fields.get('control'),platform:fields.get('platform')||null});
   if(request!==relatedExperienceRequest)return;
   for(const item of data.experiences){
-   const e=item.experience,label=x=>String(x||'unknown').replaceAll('_',' ');
-   relatedExperienceList.append(element('p',`${label(e.observation)} → ${label(e.response)} · reported outcome: ${label(e.outcome)} (${item.same_platform?'same platform hint':'platform not matched'})`,'review-label'));
-   if(e.note)relatedExperienceList.append(element('p',`Context: ${e.note}`));
+   const row=element('div',null,'notice experience-record');
+   describeFormNote(row,item.experience,item.same_platform?'Same platform':'No platform match');
+   relatedExperienceList.append(row);
   }
-  relatedExperienceStatus.textContent=data.experiences.length?'Related observations are hints; check the current form. Search again after changing or removing a lesson.':'No related lessons found.';
- }catch(error){if(request===relatedExperienceRequest)relatedExperienceStatus.textContent=`Could not find related lessons: ${error.message}`;}
+  relatedExperienceStatus.textContent=data.experiences.length?'Check that these notes still apply to this form.':'No similar notes found.';
+ }catch(error){if(request===relatedExperienceRequest)relatedExperienceStatus.textContent=`Couldn’t find similar notes: ${error.message}`;}
 });
 /**
  * Reads and renders retained reviewed form lessons and revision-bound correction controls.
@@ -16670,7 +16705,7 @@ document.querySelector('#experience-related').addEventListener('click',async()=>
  */
 async function loadExperiences(restore=null){
  const request=++experienceListRequest;
- experienceStatus.textContent='Loading lessons…';
+ experienceStatus.textContent='Loading notes…';
  try{
   const data=await api('/api/form-experiences/list',{});
   if(request!==experienceListRequest)return;
@@ -16680,21 +16715,21 @@ async function loadExperiences(restore=null){
   for(const item of data.experiences){
    const row=element('div',null,'notice experience-record');
    const e=item.experience;
-   const label=x=>String(x||'unknown').replaceAll('_',' ');
    const expiry=Number.isSafeInteger(e.expires_at)?new Date(e.expires_at*1000):null;
    const expired=expiry && e.expires_at<=data.as_of;
    const future=Number.isSafeInteger(e.observed_at) && e.observed_at>data.as_of;
-   let state=e.enabled?'Enabled':'Disabled';
-   if(e.enabled && expired)state='Expired';
-   if(e.enabled && future)state='Waiting for observation time';
-   row.append(element('p',`${state} · ${label(e.stage)} · ${label(e.control)} · ${label(e.platform)}: ${label(e.observation)} → ${label(e.response)} · reported outcome: ${label(e.outcome)}`));
-   if(future)row.append(element('p',`Observation recorded for ${new Date(e.observed_at*1000).toLocaleString()}`,'footnote'));
+   const state=!e.enabled?'Off':expired?'Expired':future?'Not active yet':'Active';
+   describeFormNote(row,e,state);
+   if(future)row.append(element('p',`Saved with a future date of ${new Date(e.observed_at*1000).toLocaleString()}`,'footnote'));
    if(expiry)row.append(element('p',`${expired?'Expired on':'Expires on'} ${expiry.toLocaleString()}`,'footnote'));
-   if(e.note)row.append(element('p',`Context: ${e.note}`));
+   const editor=element('details');
+   editor.append(element('summary','Edit note'));
+   editor.open=Boolean(restoreFocus && item.id===restore.id);
+   row.append(editor);
    const actions=[];
    let changing=false;
    const action=(text,operation,changes)=>{
-    const button=element('button',text);
+    const button=element('button',text,'button-secondary');
     button.type='button';
     if(restoreFocus && item.id===restore.id && operation===restore.operation)replacementButton=button;
     actions.push(button);
@@ -16716,46 +16751,48 @@ async function loadExperiences(restore=null){
       for(const action of actions)action.disabled=false;
      }
     });
-    row.append(button);
+    editor.append(button);
    };
-   const editLabel=element('label','Correct reported outcome');
+   const editLabel=element('label','Did it help?');
    const edit=document.createElement('select');
-   for(const [value,text] of [['unknown','Not established'],['helped','Helped in this case'],['did_not_help','Did not help']]){const option=document.createElement('option');option.value=value;option.textContent=text;edit.append(option);}
-   edit.value=e.outcome;editLabel.append(edit);row.append(editLabel);
-   action('Save corrected outcome','correct-outcome',()=>({outcome:edit.value}));
-   const noteLabel=element('label','Correct context (optional)');
-   const noteInput=document.createElement('input');noteInput.maxLength=280;noteInput.value=e.note||'';noteLabel.append(noteInput);row.append(noteLabel);
+   for(const option of experienceForm.elements.outcome.options)edit.append(option.cloneNode(true));
+   edit.value=e.outcome;editLabel.append(edit);editor.append(editLabel);
+   action('Save result','correct-outcome',()=>({outcome:edit.value}));
+   const noteLabel=element('label','Details (optional)');
+   const noteInput=document.createElement('textarea');noteInput.rows=2;noteInput.maxLength=280;noteInput.value=e.note||'';noteLabel.append(noteInput);editor.append(noteLabel);
    const modelNoteLabel=element('label',null,'experience-note-permission');
    const modelNote=document.createElement('input');modelNote.type='checkbox';modelNote.checked=Boolean(e.use_note_in_model);
-   modelNoteLabel.append(modelNote,element('span','Allow the local model to consider this note'));row.append(modelNoteLabel);
-   action('Save corrected context','correct-note',()=>({note:noteInput.value.trim()||null,use_note_in_model:modelNote.checked}));
-   const expiryLabel=element('label','Stop using from (optional)');
+   modelNoteLabel.append(modelNote,element('span','Let the local model read my written details'));editor.append(modelNoteLabel);
+   action('Save details','correct-note',()=>formNoteDetails(noteInput.value,modelNote.checked));
+   const expiryLabel=element('label','Stop using on (optional)');
    const expiryInput=document.createElement('input');
    const savedDate=expiry?lessonCalendarDate(expiry):'';
    expiryInput.type='date';expiryInput.max='9999-12-31';expiryInput.value=savedDate;
-   expiryLabel.append(expiryInput);row.append(expiryLabel);
+   expiryLabel.append(expiryInput);editor.append(expiryLabel);
    action('Save expiry','correct-expiry',()=>{
     if(!expiryInput.reportValidity() || expiryInput.value===savedDate)return null;
     return {expires_at:lessonExpiryTimestamp(expiryInput.value)};
    });
-   action(e.enabled?'Disable lesson':'Enable lesson','set-enabled',()=>({enabled:!e.enabled}));
-   action('Remove lesson','revoke',()=>window.confirm('Remove this lesson from future use? Old encrypted backups may still contain it.')?{}:null);
+   action(e.enabled?'Turn off note':'Turn on note','set-enabled',()=>({enabled:!e.enabled}));
+   action('Delete note','revoke',()=>window.confirm('Delete this note? It may still be in older encrypted backups.')?{}:null);
    experienceList.append(row);
   }
-  experienceStatus.textContent=data.experiences.length?`${data.experiences.length} reviewed lessons. Relevant lessons may be supplied to the local model during form inspection; verify every suggestion.`:'No reviewed lessons yet.';
+  experienceStatus.textContent=data.experiences.length?`${data.experiences.length} saved ${data.experiences.length===1?'note':'notes'}. Check suggestions against the current form.`:'No saved notes yet.';
   if(restoreFocus)(replacementButton || experiencePanel.querySelector('summary'))?.focus();
- }catch(error){if(request===experienceListRequest)experienceStatus.textContent=`Could not load lessons: ${error.message}`;}
+ }catch(error){if(request===experienceListRequest)experienceStatus.textContent=`Couldn’t load notes: ${error.message}`;}
 }
 experiencePanel.addEventListener('toggle',()=>{
  if(experiencePanel.open)void loadExperiences();else experienceListRequest++;
 });
 experienceForm.addEventListener('submit',async event=>{
  event.preventDefault();const fields=new FormData(experienceForm),button=experienceForm.querySelector('button');
- if(!fields.has('confirmed'))return;
- button.disabled=true;experienceStatus.textContent='Saving lesson…';
+ if(button.disabled || !fields.has('confirmed'))return;
+ const locked=Array.from(experienceForm.querySelectorAll('input,textarea,select,button')).filter(input=>!input.disabled);
+ for(const input of locked)input.disabled=true;
+ experienceDraftStatus.textContent='Saving note…';
  try{
-  await api('/api/form-experiences/save',{confirmed:true,experience:{stage:fields.get('stage'),control:fields.get('control'),platform:fields.get('platform')||null,observation:fields.get('observation'),response:fields.get('response'),outcome:fields.get('outcome'),note:String(fields.get('note')||'').trim()||null,use_note_in_model:fields.has('use_note_in_model'),expires_at:lessonExpiryTimestamp(fields.get('expires_on'))}});
-  experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;experienceForm.elements.note.value='';experienceForm.elements.expires_on.value='';clearRelatedExperiences();await loadExperiences();
- }catch(error){experienceStatus.textContent=`Could not save lesson: ${error.message}`;}
- finally{button.disabled=false;}
+  await api('/api/form-experiences/save',{confirmed:true,experience:{stage:fields.get('stage'),control:fields.get('control'),platform:fields.get('platform')||null,observation:fields.get('observation'),response:fields.get('response'),outcome:fields.get('outcome'),...formNoteDetails(fields.get('note'),fields.has('use_note_in_model')),expires_at:lessonExpiryTimestamp(fields.get('expires_on'))}});
+  experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;experienceForm.elements.note.value='';experienceForm.elements.expires_on.value='';clearRelatedExperiences();experienceDraftStatus.textContent='Note saved.';await loadExperiences();
+ }catch(error){experienceDraftStatus.textContent=`Couldn’t save note: ${error.message}`;}
+ finally{for(const input of locked)input.disabled=false;}
 });

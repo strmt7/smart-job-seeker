@@ -27,13 +27,21 @@ panel.open=true;
 panel.querySelector=get;
 const formControl = get('#experience-form');
 formControl.elements = {confirmed:control(), use_note_in_model:control(), note:control(), expires_on:control()};
-formControl.querySelector = () => control();
+// Read the actual editor choices so saved cards stay aligned with the form.
+for(const [,name,body] of form[0].matchAll(/<select name="([^"]+)">([\s\S]*?)<\/select>/g)){
+ formControl.elements[name]={options:Array.from(body.matchAll(/<option value="([^"]*)">([^<]+)<\/option>/g),
+  ([,value,textContent])=>({value,textContent,cloneNode:()=>({value,textContent})}))};
+}
+const editorOf=row=>row.children.find(item=>item.type==='details');
+const saveNote=control();
+formControl.querySelector = () => saveNote;
+formControl.querySelectorAll = () => [saveNote,...Object.values(formControl.elements)];
 const data = new Map([['stage','enter_information'],['control','text'],['platform','workable'],['observation','ambiguous_label'],['response','inspect_context'],['outcome','unknown'],['confirmed','on']]);
 class FormDataStub { get(key){ return data.get(key) ?? null; } has(key){ return data.has(key); } }
 let listed = {experiences:[],as_of:0};
 let delayChange=false, changeResponse, delayLists=false;
 const listResponses=[];
-const context = {document:mockDocument, FormData:FormDataStub,
+const context = {TextEncoder,document:mockDocument, FormData:FormDataStub,
  api:async(path, payload)=>{
   requests.push({path,payload});
   if(delayChange&&path==='/api/form-experiences/correct-expiry')return new Promise(resolve=>{changeResponse=resolve;});
@@ -42,13 +50,26 @@ const context = {document:mockDocument, FormData:FormDataStub,
  }, element:control, window:{confirm:()=>true}};
 vm.runInNewContext(source.slice(start), context);
 (async()=>{
+ assert.equal(context.formNoteDetails(' Αθήνα ',false).note,'Αθήνα');
+ assert.throws(()=>context.formNoteDetails('Π'.repeat(257),true),/Shorten/);
+ assert.throws(()=>context.formNoteDetails('A\nB',false),/one line/);
+ assert.throws(()=>context.formNoteDetails(' ',true),/uncheck/);
  await get('#experience-related').click();
  assert.equal(requests[0].payload.platform, 'workable');
  data.delete('confirmed');
  await formControl.submit({preventDefault(){}});
  assert.ok(!requests.some(request => request.path === '/api/form-experiences/save'));
  data.set('confirmed','on');
+ const savingNote=formControl.submit({preventDefault(){}});
+ assert.equal(saveNote.disabled,true);
  await formControl.submit({preventDefault(){}});
+ await savingNote;
+ assert.equal(saveNote.disabled,false);
+ assert.equal(get('#experience-draft-status').textContent,'Note saved.');
+ assert.equal(requests.filter(request=>request.path==='/api/form-experiences/save').length,1);
+ formControl.elements.confirmed.checked=true;
+ formControl.change({target:formControl.elements.note});
+ assert.equal(formControl.elements.confirmed.checked,false);
  const saved = requests.find(request => request.path === '/api/form-experiences/save');
  assert.equal(saved.payload.experience.platform, 'workable');
  assert.equal(saved.payload.confirmed, true);
@@ -64,16 +85,23 @@ vm.runInNewContext(source.slice(start), context);
   observed_at:deadline+3600,enabled:true},same_platform:false}]};
  await context.loadExperiences();
  const [future]=get('#experience-list').children;
- assert.match(future.children[0].textContent,/^Waiting for observation time/);
- assert.ok(future.children.some(child=>child.textContent.includes('Observation recorded for')));
+ assert.match(future.children[0].textContent,/^Not active yet/);
+ assert.ok(future.children.some(child=>child.textContent.includes('Saved with a future date of')));
  listed={as_of:deadline,experiences:[{id:'reviewed',revision:4,experience:{...saved.payload.experience,
   expires_at:deadline,enabled:true,note:'Fictional retained context'},same_platform:false}]};
  await context.loadExperiences();
  const [row]=get('#experience-list').children;
  assert.match(row.children[0].textContent,/^Expired/);
  assert.ok(row.children.some(child=>child.textContent.includes('Fictional retained context')));
- const expiryInput=row.children.find(child=>child.children.some(input=>input.type==='date')).children[0];
- const saveExpiry=row.children.find(child=>child.textContent==='Save expiry');
+ assert.equal(editorOf(row).open,false);
+ assert.equal(row.children[0].textContent,'Expired · Unclear question');
+ assert.equal(row.children[1].textContent,'Workable · Fill in details · Text field');
+ assert.equal(row.children[2].textContent,'Read nearby text. Not sure yet.');
+ assert.match(get('#experience-status').textContent,/^1 saved note\./);
+ await get('#experience-related').click();
+ assert.equal(get('#experience-related-list').children[0].children[0].textContent,'No platform match · Unclear question');
+ const expiryInput=editorOf(row).children.find(child=>child.children.some(input=>input.type==='date')).children[0];
+ const saveExpiry=editorOf(row).children.find(child=>child.textContent==='Save expiry');
  assert.equal(expiryInput.value,'2042-06-02');
  await saveExpiry.click();
  assert.ok(!requests.some(request=>request.path==='/api/form-experiences/correct-expiry'));
@@ -93,10 +121,11 @@ vm.runInNewContext(source.slice(start), context);
  assert.equal(corrected.payload.expires_at,null);
  assert.equal(corrected.payload.confirmed,true);
  const [refreshed]=get('#experience-list').children;
- const refreshedExpiry=refreshed.children.find(child=>child.textContent==='Save expiry');
+ assert.equal(editorOf(refreshed).open,true);
+ const refreshedExpiry=editorOf(refreshed).children.find(child=>child.textContent==='Save expiry');
  assert.notEqual(refreshedExpiry,saveExpiry);
  assert.equal(mockDocument.activeElement,refreshedExpiry);
- const nextDate=refreshed.children.find(child=>child.children.some(input=>input.type==='date')).children[0];
+ const nextDate=editorOf(refreshed).children.find(child=>child.children.some(input=>input.type==='date')).children[0];
  nextDate.value='2042-06-03';
  const secondSave=refreshedExpiry.click();
  const other=get('#another-control');
@@ -116,7 +145,7 @@ vm.runInNewContext(source.slice(start), context);
 
  delayLists=false;
  await context.loadExperiences();
- const remove=get('#experience-list').children[0].children.find(child=>child.textContent==='Remove lesson');
+ const remove=editorOf(get('#experience-list').children[0]).children.find(child=>child.textContent==='Delete note');
  remove.focus();
  listed={experiences:[],as_of:deadline};
  await remove.click();
