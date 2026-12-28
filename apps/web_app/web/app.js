@@ -9323,13 +9323,42 @@ function boardCompletionText(result) {
  * @param {object|null} check - Listing check status.
  * @returns {string} Bounded observation notice or empty text.
  */
-function listingBoardCheckText(check){return {found:'At refresh time, the exact saved listing URL appeared in the board response. Availability and application access are unverified.',not_seen:'At refresh time, the exact saved listing URL was not in this board response. It may have moved or be absent from the response; this does not establish closure.',changed:'The saved listing changed or could not be checked; review it again.',unavailable:'The board response could not be checked for this listing.'}[check?.status]||'';}
+function listingBoardCheckText(check) {
+  return {
+    found: 'The board still listed this exact link. We haven’t checked whether you can apply.',
+    not_seen: 'The saved link was missing from this update. The job may have moved or may still be open.',
+    changed: 'The saved job changed or couldn’t be checked. Review the link again.',
+    unavailable: 'We couldn’t check this job on the board.',
+  }[check?.status] || '';
+}
 /**
  * Renders the retained source discovery results and exact-listing check evidence.
  * @param {object[]} history - Saved discovery reports.
  * @returns {void} Replaces the discovery results region.
  */
-function renderDiscoveryHistory(history){const box=document.querySelector('#discovery-results');box.replaceChildren();for(const item of history || []){box.append(element('p',`${item.source}:${item.board} — ${item.summary}${item.source==='jobicy'?(item.has_more===true?' · First 50 only; more matches may exist.':' · First page only; listings are from the last 7 days.'):''}`));const check=listingBoardCheckText(item.listing_check);if(check)box.append(element('p',check,'review-label'));}}
+function renderDiscoveryHistory(history) {
+  const box = document.querySelector('#discovery-results');
+  const providers = new Map([
+    ['greenhouse', 'Greenhouse'], ['lever', 'Lever'], ['lever-eu', 'Lever EU'],
+    ['ashby', 'Ashby'], ['jobicy', 'Jobicy'],
+  ]);
+  box.replaceChildren();
+  for (const item of history || []) {
+    const source = providers.get(item.source) || item.source;
+    const board = item.board ? ' · ' + item.board : '';
+    let summary = item.summary;
+    if (item.source === 'jobicy' && !item.skipped && item.coverage?.sources?.some(
+      entry => ['ok', 'filtered', 'empty'].includes(entry.state)
+    )) {
+      summary += item.has_more === true
+        ? '. Checked up to 50 listings. More may be available.'
+        : '. This search covers the first page of listings from the past 7 days.';
+    }
+    box.append(element('p', `${source}${board} — ${summary}`));
+    const check = listingBoardCheckText(item.listing_check);
+    if (check) box.append(element('p', check, 'review-label'));
+  }
+}
 /**
  * Collects board reports while refreshing saved jobs independently of the status loop.
  * @param {string} id Exact discovery run to collect.

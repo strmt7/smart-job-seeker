@@ -202,6 +202,9 @@ fn check_robots(
 }
 
 #[cfg(test)]
+mod posting_replay;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

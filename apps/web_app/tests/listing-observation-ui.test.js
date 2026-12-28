@@ -44,10 +44,10 @@ assert.equal(refreshBoard(selectedJob,{source:'lever-eu',board:'example'}).label
 calls.shift()();
 assert.ok(panels.every(panel=>panel.open));
 assert.deepEqual(JSON.parse(calls.shift()),{targets:[{source:'lever-eu',board:'example'}],plan:null,id:'fictional'});
-const resultText=vm.runInNewContext(`(${find('listingBoardCheckText')})`);
-assert.match(resultText({status:'found'}),/exact saved listing URL.*availability/i);
-assert.match(resultText({status:'not_seen'}),/does not establish closure/i);
-assert.match(resultText({status:'unavailable'}),/could not be checked/i);
+const resultText=vm.runInNewContext(`(${source.match(/^function listingBoardCheckText\([^]*?^}/m)[0]})`);
+assert.match(resultText({status:'found'}),/exact link.*haven’t checked whether you can apply/i);
+assert.match(resultText({status:'not_seen'}),/missing.*may still be open/i);
+assert.match(resultText({status:'unavailable'}),/couldn’t check/i);
 
 test('Jobicy publisher availability is not presented as an employer vacancy check', () => {
  const note = source.match(/^function jobicyAvailabilityNote\([^]*?^}/m)?.[0];

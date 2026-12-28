@@ -13,6 +13,22 @@ tracked files and 15 library crates. This is a review of the changes,
 product paths, evidence and all 47 criteria in the [queue](ACTIVE_DEVELOPMENT_PLAN.json).
 It is not a line-by-line certification. All 14 packages have unfinished work.
 
+## Progress since this review
+
+The [real posting replay](g6/POSTING_REPLAY_2026-12-28.md) reached the first
+vacancy-data milestone. Twelve nonempty feeds supplied 6,567 distinct postings.
+The encrypted workspace preserved every listing on restart and repeat import.
+A thirteenth feed was empty. These figures do not establish how many jobs
+are still open or how many applications Muse can complete. The [appearance
+review](g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the updated workspace.
+
+Next, use the retained responses to select issuer-confirmed copies, distinct
+jobs with similar wording and listings with changed destinations. Verify the
+public routes read-only through the app and record ambiguous results. Include
+free-web discovery and unfamiliar publishers. Measure duplicate proposals
+across boards with independent labels, especially the 4,725 listings with
+bounded comparisons. Do not select only listings with related-role metadata.
+
 ## What remains
 
 | Area | Verified progress | Missing before deployment |
@@ -127,10 +143,13 @@ old statistics historical. Avoid searching entire drives.
 as a baseline for the original scope. It allowed 24–46 focused engineering days
 to a supervised assessment and another 18–38 days for delivery and confirmation.
 It excluded collecting a replacement corpus, delays in source permissions,
-independent review and clean-host access. The larger real-data campaign adds
-collection, labeling and replay time. Re-estimate after the first 100 and
-1,000 postings and a complete installed journey. There is no defensible
-deployment date or percentage yet.
+independent review and clean-host access. The first 6,567 records took about 3½ minutes of serial encrypted replay
+after collection and development. Even allowing for more providers, this step
+alone does not justify extending the estimate. The large unknowns are the time
+to resolve individual routes, independently label the sample, and fix errors
+in complete installed journeys. Re-estimate after the first 100 real route
+checks and one complete installed rehearsal. There is no defensible deployment
+date or percentage yet.
 
 ## Research applied
 

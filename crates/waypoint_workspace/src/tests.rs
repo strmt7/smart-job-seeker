@@ -56,11 +56,20 @@ fn fetched_board_rolls_back_changes_to_existing_and_new_jobs_with_the_receipt() 
     ws.set_state(&job.id, ApplicationState::Shortlisted)
         .unwrap();
     let updated = greenhouse_payload("Revised role");
-    let error = ws.import_fetched_board(&target, GH_URL, Ok(updated.clone()), 101, |outcome| {
-        assert_eq!((outcome.inserted, outcome.updated), (1, 1));
-        Ok(((), Some(String::new()))) // Refused after the job and observation writes.
-    });
+    let mut processed = 0;
+    let error = ws.import_fetched_board_with_progress(
+        &target,
+        GH_URL,
+        Ok(updated.clone()),
+        101,
+        || processed += 1,
+        |outcome| {
+            assert_eq!((outcome.inserted, outcome.updated), (1, 1));
+            Ok(((), Some(String::new()))) // Refused after the job and observation writes.
+        },
+    );
     assert!(error.is_err());
+    assert_eq!(processed, 2);
     assert_eq!(ws.last_outcome().unwrap().parsed, 1);
     drop(ws);
 
@@ -1013,6 +1022,7 @@ fn european_lever_refresh_preserves_a_legacy_listing_and_its_user_state() {
     Workspace::persist_posting(
         &mut ws.store,
         &old_posting,
+        &mut Default::default(),
         100,
         &mut DiscoveryOutcome::default(),
     )
@@ -1131,7 +1141,7 @@ fn out_of_order_board_response_preserves_newer_listing_and_route() {
     let late = ws.discover(&target, &older, 150);
     assert_eq!(late.superseded, 1);
     assert_eq!(late.updated, 0);
-    assert!(late.summary().contains("1 older observations skipped"));
+    assert!(late.summary().contains("Older results skipped: 1"));
     let job = ws.jobs().unwrap().remove(0);
     assert_eq!(job.title, "Senior Engineer");
     assert_eq!(job.last_seen.as_deref(), Some("200"));
@@ -1569,12 +1579,13 @@ fn same_requisition_from_different_sources_does_not_overwrite_job() {
     let lever = parse_discovery_payload("lever", "shared", r#"[{"id":"same-id","text":"Backend Engineer","hostedUrl":"https://jobs.lever.co/shared/same-id","categories":{"location":"Berlin"}}]"#).unwrap().remove(0);
     let ashby = parse_discovery_payload("ashby", "shared", r#"{"jobs":[{"id":"same-id","title":"Data Engineer","jobUrl":"https://jobs.ashbyhq.com/shared/same-id","location":"Berlin"}]}"#).unwrap().remove(0);
     let mut outcome = DiscoveryOutcome::default();
-    Workspace::persist_posting(&mut ws.store, &lever, 100, &mut outcome).unwrap();
+    let mut batch = Default::default();
+    Workspace::persist_posting(&mut ws.store, &lever, &mut batch, 100, &mut outcome).unwrap();
     let mut existing = ws.jobs().unwrap().remove(0);
     existing.state = ApplicationState::Shortlisted;
     ws.store.upsert_job(&existing).unwrap();
-    Workspace::persist_posting(&mut ws.store, &ashby, 101, &mut outcome).unwrap();
-    Workspace::persist_posting(&mut ws.store, &ashby, 102, &mut outcome).unwrap();
+    Workspace::persist_posting(&mut ws.store, &ashby, &mut batch, 101, &mut outcome).unwrap();
+    Workspace::persist_posting(&mut ws.store, &ashby, &mut batch, 102, &mut outcome).unwrap();
     let jobs = ws.jobs().unwrap();
     assert_eq!(jobs.len(), 2);
     let lever_job = jobs.iter().find(|job| job.source == "lever").unwrap();

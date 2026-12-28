@@ -54,20 +54,29 @@ pub struct CoverageReport {
 }
 
 impl CoverageReport {
+    /// Counts sources with incomplete, failed or stale results. A verified
+    /// empty feed counts as a successful response.
+    pub fn incomplete_count(&self) -> usize {
+        self.sources
+            .iter()
+            .filter(|s| !matches!(s.state, SourceFetchState::Ok | SourceFetchState::Empty))
+            .count()
+    }
+
     /// Human-facing summary that always names a denominator.
     pub fn summary_line(&self) -> String {
         let total: u64 = self.sources.iter().map(|s| s.results).sum();
-        let failed: usize = self
-            .sources
-            .iter()
-            .filter(|s| !matches!(s.state, SourceFetchState::Ok | SourceFetchState::Empty))
-            .count();
-        format!(
-            "{} results from {} sources checked; {} sources degraded",
-            total,
-            self.sources.len(),
-            failed
-        )
+        let results = if total == 1 { "result" } else { "results" };
+        let count = self.sources.len();
+        let sources = if count == 1 { "source" } else { "sources" };
+        let mut line = format!("{total} {results} from {count} {sources} checked");
+        let incomplete = self.incomplete_count();
+        if incomplete != 0 {
+            line.push_str(&format!(
+                ". Incomplete results for {incomplete} of {count} {sources}"
+            ));
+        }
+        line
     }
 
     /// Any stale or failed source blocks a "fully verified" claim.
@@ -118,7 +127,7 @@ mod tests {
         };
         assert_eq!(
             r.summary_line(),
-            "49 results from 3 sources checked; 2 sources degraded"
+            "49 results from 3 sources checked. Incomplete results for 2 of 3 sources"
         );
         assert!(!r.all_fresh_and_ok());
     }
@@ -135,9 +144,6 @@ mod tests {
             }],
         };
         assert!(r.all_fresh_and_ok());
-        assert_eq!(
-            r.summary_line(),
-            "0 results from 1 sources checked; 0 sources degraded"
-        );
+        assert_eq!(r.summary_line(), "0 results from 1 source checked");
     }
 }

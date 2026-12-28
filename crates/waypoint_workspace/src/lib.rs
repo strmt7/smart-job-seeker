@@ -72,6 +72,12 @@ impl Fetcher for LiveFetcher {
 }
 
 impl LiveFetcher {
+    /// Returns the bounded fetcher for sequential publisher feeds, including
+    /// any required robots request in the same per-board deadline.
+    pub fn for_board_discovery() -> Self {
+        Self { timeout_ms: 30_000 }
+    }
+
     /// Reads the supplied URL with this fetcher’s timeout in milliseconds and response byte limit.
     /// Returns text for successful HTTP status.
     /// # Errors
@@ -182,25 +188,37 @@ pub struct DiscoveryOutcome {
 impl DiscoveryOutcome {
     /// One-line truth for the UI, always naming a denominator.
     pub fn summary(&self) -> String {
-        let mut summary = format!(
-            "{} new, {} updated, {} unchanged from {} sources ({} fetched, {} parsed); {} degraded, {} drift, {} budget-refused, {} untrusted URLs dropped",
-            self.inserted,
-            self.updated,
-            self.unchanged,
-            self.coverage.sources.len(),
-            self.fetched,
-            self.parsed,
-            self.coverage
-                .sources
-                .iter()
-                .filter(|s| !matches!(s.state, SourceFetchState::Ok | SourceFetchState::Empty))
-                .count(),
-            self.drift,
-            self.budget_refused,
-            self.rejected_urls
-        );
-        if self.superseded > 0 {
-            summary.push_str(&format!(". {} older observations skipped", self.superseded));
+        let count = self.coverage.sources.len();
+        let sources = if count == 1 { "source" } else { "sources" };
+        let listings = if self.parsed == 1 {
+            "listing"
+        } else {
+            "listings"
+        };
+        let incomplete = self.coverage.incomplete_count();
+        let mut summary = if self.fetched == 0 {
+            format!("No response from {count} {sources}")
+        } else {
+            format!(
+                "{} new, {} updated, {} unchanged. Read {} {listings} from {count} {sources}",
+                self.inserted, self.updated, self.unchanged, self.parsed
+            )
+        };
+        if incomplete != 0 {
+            summary.push_str(&format!(
+                ". Incomplete results for {incomplete} of {count} {sources} ({} reached)",
+                self.fetched
+            ));
+        }
+        for (number, reason) in [
+            (self.drift, "Responses in an unexpected format"),
+            (self.budget_refused, "Searches skipped at the request limit"),
+            (self.rejected_urls, "Unsafe links skipped"),
+            (self.superseded, "Older results skipped"),
+        ] {
+            if number != 0 {
+                summary.push_str(&format!(". {reason}: {number}"));
+            }
         }
         if self.unresolved_postings > 0 {
             let count = self.unresolved_postings;
@@ -2036,7 +2054,7 @@ impl Workspace {
             if !postings.is_empty() {
                 let before_import = outcome.clone();
                 let import = self.store.atomic_write(|store| {
-                    Self::persist_board(store, postings, now_unix, &mut status, &mut outcome)
+                    Self::persist_board(store, postings, now_unix, &mut status, &mut outcome, || {})
                 });
                 if let Err(error) = import {
                     outcome = before_import;
@@ -2066,6 +2084,30 @@ impl Workspace {
         observed_at: i64,
         report: impl FnOnce(&DiscoveryOutcome) -> Result<(T, Option<String>), WorkspaceError>,
     ) -> Result<T, WorkspaceError> {
+        self.import_fetched_board_with_progress(
+            target,
+            request_url,
+            response,
+            observed_at,
+            || {},
+            report,
+        )
+    }
+
+    /// Like [Self::import_fetched_board], calling `on_row` after processing each
+    /// posting. This is a liveness signal inside the transaction. Only the
+    /// committed checkpoint proves that the board was saved.
+    /// # Errors
+    /// Rolls back the complete board on persistence or checkpoint failure.
+    pub fn import_fetched_board_with_progress<T>(
+        &mut self,
+        target: &DiscoveryTarget,
+        request_url: &str,
+        response: Result<String, FetchFailure>,
+        observed_at: i64,
+        on_row: impl FnMut(),
+        report: impl FnOnce(&DiscoveryOutcome) -> Result<(T, Option<String>), WorkspaceError>,
+    ) -> Result<T, WorkspaceError> {
         let mut outcome = DiscoveryOutcome::default();
         let (mut status, postings) = self.discovery_postings(
             target,
@@ -2085,7 +2127,14 @@ impl Workspace {
         let value = self
             .store
             .atomic_write(|store| -> Result<T, WorkspaceError> {
-                Self::persist_board(store, postings, observed_at, &mut status, &mut outcome)?;
+                Self::persist_board(
+                    store,
+                    postings,
+                    observed_at,
+                    &mut status,
+                    &mut outcome,
+                    on_row,
+                )?;
                 outcome.coverage.sources.push(status);
                 let (value, checkpoint) = report(&outcome)?;
                 if let Some(content) = checkpoint {
@@ -2164,14 +2213,18 @@ impl Workspace {
         observed_at: i64,
         status: &mut SourceStatus,
         outcome: &mut DiscoveryOutcome,
+        mut on_row: impl FnMut(),
     ) -> Result<(), WorkspaceError> {
+        let mut batch = waypoint_store::duplicates::DuplicateBatch::default();
         for posting in postings {
             status.record_posting(Self::persist_posting(
                 store,
                 &posting,
+                &mut batch,
                 observed_at,
                 outcome,
             )?);
+            on_row();
         }
         Ok(())
     }
@@ -2180,6 +2233,7 @@ impl Workspace {
     fn persist_posting(
         store: &mut Store,
         posting: &RawPosting,
+        batch: &mut waypoint_store::duplicates::DuplicateBatch,
         now_unix: i64,
         outcome: &mut DiscoveryOutcome,
     ) -> Result<bool, WorkspaceError> {
@@ -2253,7 +2307,7 @@ impl Workspace {
                 };
                 store.upsert_observed_job(&job, posting.description.as_deref())?;
                 store.set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
-                store.find_possible_duplicates(&job)?;
+                store.find_possible_duplicates_in_batch(&job, batch)?;
                 store.record_observation(
                     &id,
                     &now,
@@ -2317,7 +2371,7 @@ impl Workspace {
                             store.upsert_job(&corrected)?;
                         }
                         if metadata_changed || moved {
-                            store.find_possible_duplicates(&corrected)?;
+                            store.find_possible_duplicates_in_batch(&corrected, batch)?;
                         }
                         if let Some(description) = posting.description.as_deref() {
                             store.restore_missing_job_description(&id, description)?;
@@ -2392,7 +2446,7 @@ impl Workspace {
                         } else {
                             store.upsert_observed_job(&merged, posting.description.as_deref())?;
                         }
-                        store.find_possible_duplicates(&merged)?;
+                        store.find_possible_duplicates_in_batch(&merged, batch)?;
                         store.record_observation(
                             &id,
                             &now,

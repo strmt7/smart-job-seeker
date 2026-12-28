@@ -1,5 +1,11 @@
 # Known limitations register (T050)
 
+The [December posting replay](docs/g6/POSTING_REPLAY_2026-12-28.md)
+verified 6,567 public listings across separate encrypted workspaces. The
+ordinary duplicate check reported bounded comparisons for 4,725 listings.
+Cross-site duplicate accuracy, full-content feeds in a combined workspace and
+real application reachability need separate measurement.
+
 The [current review](docs/DEPLOYMENT_PLAN_2026-12-28.md) distinguishes
 missing features from missing evidence. The [complete Muse development run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md)
 lost an earlier address value after a dependent selection. The

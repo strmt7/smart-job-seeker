@@ -2,7 +2,7 @@
 use crate::{normalize_job_search, Store, StoredJob};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use unicode_normalization::UnicodeNormalization;
 use waypoint_domain::{
     posting_identity::{is_requisition_reference_label, GreenhousePostingIds},
@@ -212,6 +212,33 @@ fn words(s: &str) -> BTreeSet<String> {
 
 fn normalized_description_words(description: &str) -> BTreeSet<String> {
     words(&description.chars().take(30_000).nfc().collect::<String>())
+}
+
+/// Reuse tokenization during one board import. The actual saved text is the key.
+/// A user edit can leave the publisher's content hash and listing ID unchanged.
+#[derive(Default)]
+pub struct DuplicateBatch {
+    descriptions: HashMap<String, BTreeSet<String>>,
+    estimated_bytes: usize,
+}
+
+impl DuplicateBatch {
+    fn description_score(&mut self, source: &BTreeSet<String>, text: String) -> Option<u32> {
+        let score = |words: &BTreeSet<String>| (words.len() >= 20).then(|| overlap(source, words));
+        if let Some(words) = self.descriptions.get(&text) {
+            return score(words);
+        }
+        let words = normalized_description_words(&text);
+        let result = score(&words);
+        // Account for keys, strings and approximate tree storage. Once full,
+        // compare remaining descriptions normally without retaining more data.
+        let cost = 128 + text.capacity() + words.iter().map(|w| 64 + w.capacity()).sum::<usize>();
+        if self.estimated_bytes + cost <= 16 * 1024 * 1024 {
+            self.descriptions.insert(text, words);
+            self.estimated_bytes += cost;
+        }
+        result
+    }
 }
 
 fn overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> u32 {
@@ -543,6 +570,18 @@ impl Store {
         &self,
         job: &StoredJob,
     ) -> rusqlite::Result<Vec<PossibleDuplicate>> {
+        self.find_possible_duplicates_in_batch(job, &mut DuplicateBatch::default())
+    }
+
+    /// Index `job` as in [Self::find_possible_duplicates], sharing only derived
+    /// description words in the caller's short-lived `batch`.
+    /// # Errors
+    /// Reports lookup, comparison-state or persistence failure.
+    pub fn find_possible_duplicates_in_batch(
+        &self,
+        job: &StoredJob,
+        batch: &mut DuplicateBatch,
+    ) -> rusqlite::Result<Vec<PossibleDuplicate>> {
         let employer_tokens = employer_words(&job.employer);
         let mut tokens: Vec<String> = employer_tokens
             .iter()
@@ -768,8 +807,7 @@ impl Store {
                 let source_words = description_words.as_ref().expect("description was loaded");
                 if source_words.len() >= 20 {
                     let other_description = self.job_description(&other.id)?.unwrap_or_default();
-                    let other_words = normalized_description_words(&other_description);
-                    (other_words.len() >= 20).then(|| overlap(source_words, &other_words))
+                    batch.description_score(source_words, other_description)
                 } else {
                     None
                 }
@@ -1642,6 +1680,25 @@ fn coverage_counts(row: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, u64, u64, 
 mod tests {
     use super::*;
     use waypoint_domain::{ApplicationState, JobIdentityId};
+
+    #[test]
+    fn batch_reuses_exact_text_and_preserves_scores_when_full_or_edited() {
+        let first = (0..35).map(|i| format!("λέξη{i} ")).collect::<String>();
+        let edited = first.replace("λέξη", "word");
+        let words = normalized_description_words(&first);
+        let mut batch = DuplicateBatch::default();
+        assert_eq!(batch.description_score(&words, first.clone()), Some(100));
+        let size = batch.estimated_bytes;
+        assert!(size > 0);
+        assert_eq!(batch.description_score(&words, first.clone()), Some(100));
+        assert_eq!(batch.estimated_bytes, size);
+        assert_eq!(batch.description_score(&words, edited.clone()), Some(0));
+        batch.estimated_bytes = 16 * 1024 * 1024;
+        let mixed = format!("{first}{edited}");
+        assert_eq!(batch.description_score(&words, mixed), Some(66));
+        assert_eq!(batch.description_score(&words, "short".into()), None);
+        assert_eq!(batch.descriptions.len(), 2);
+    }
 
     fn job(id: &str, title: &str, employer: &str, requisition: Option<&str>) -> StoredJob {
         StoredJob {

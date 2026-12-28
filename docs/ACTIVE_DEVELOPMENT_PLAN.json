@@ -2480,6 +2480,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/POSTING_REPLAY_2026-12-28.md",
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
         "docs/g1/STRATA_SEARCH_2026-12-15.md",
         "docs/g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md",
@@ -2511,8 +2512,9 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Verify the three 1 December study digests against any newly located records. Otherwise freeze a fresh dated public sample. Trace an exact role, a copy and a changed route through discovery, import and restart. Start with 100 distinct postings, then 1,000 and 5,000. Group by first confirmed failure and recheck affected families plus unaffected controls. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Use the dated public freeze to trace an exact role, a copy, a similar distinct role and a changed route through compiled discovery, import and restart. Include independent free-web results. Measure real route outcomes, ambiguous duplicates and bounded comparisons separately. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
+        "28 December: 6,567 postings across 12 nonempty feeds survived encrypted import, restart and repeat import. One other feed was empty. All 3,066 known same-role Greenhouse pairs were retrievable across both review paths. Real listing destinations and cross-publisher duplicate accuracy remain unqualified.",
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
         "A publisher ID and listing address that agree now identify Jobicy revisions independently of the employer name. A compiled reopen kept the old saved ID, archived shortlist and exact 1,156-byte unsent draft. An unresolved ID is reported with the board result. A failed board write rolls back before retry.",

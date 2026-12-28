@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
         Arc, Mutex,
     },
@@ -26,6 +26,7 @@ struct Task {
     binding: Option<String>,
     rx: Receiver<Message>,
     cancel: Arc<AtomicBool>,
+    processed_rows: Arc<AtomicUsize>,
     total: usize,
     history: Vec<Value>,
     listing: Option<(String, String)>,
@@ -241,23 +242,42 @@ pub fn pending(ws: &Workspace) -> Result<Value, String> {
         },
     })
 }
-struct BoundedFetcher;
-impl Fetcher for BoundedFetcher {
-    fn get(&self, url: &str) -> Result<String, FetchFailure> {
-        LiveFetcher { timeout_ms: 15_000 }.get_with_limit(url, 4 * 1024 * 1024)
+/// Only a newly processed posting extends the wait for space in the mailbox.
+/// Polling the UI or simply holding a transaction open cannot renew it.
+fn delivery_expired(
+    now: Instant,
+    deadline: &mut Instant,
+    previous: &mut usize,
+    rows: usize,
+) -> bool {
+    if rows != *previous {
+        *previous = rows;
+        *deadline = now + REPORT_DELIVERY_TIMEOUT;
     }
+    now >= *deadline
 }
+
 /// Sends a completed report or terminal message within the delivery deadline.
 /// A stop request prevents new fetches while the worker delivers this message.
 /// Returns false when delivery times out or the receiver disconnects.
-fn send_bounded(sender: &SyncSender<Message>, mut message: Message) -> bool {
-    let deadline = Instant::now() + REPORT_DELIVERY_TIMEOUT;
+fn send_bounded(
+    sender: &SyncSender<Message>,
+    processed: &AtomicUsize,
+    mut message: Message,
+) -> bool {
+    let mut previous = processed.load(Ordering::Relaxed);
+    let mut deadline = Instant::now() + REPORT_DELIVERY_TIMEOUT;
     loop {
         match sender.try_send(message) {
             Ok(()) => return true,
             Err(TrySendError::Full(m)) => {
                 message = m;
-                if Instant::now() >= deadline {
+                if delivery_expired(
+                    Instant::now(),
+                    &mut deadline,
+                    &mut previous,
+                    processed.load(Ordering::Relaxed),
+                ) {
                     return false;
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -296,7 +316,9 @@ pub fn start(
     start_bound_with_fetcher(
         id,
         targets,
-        Arc::new(BoundedFetcher),
+        // Full employer feeds can exceed a page-sized response budget.
+        // Keep the shared network cap and the single sequential board worker.
+        Arc::new(LiveFetcher::for_board_discovery()),
         Some(ws),
         listing,
         binding,
@@ -381,11 +403,13 @@ fn start_bound_with_fetcher(
     let (admit, admitted) = mpsc::sync_channel(1);
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
+    let processed_rows = Arc::new(AtomicUsize::new(0));
     let total = targets.len();
     let next = Task {
         id,
         binding,
         rx,
+        processed_rows: processed_rows.clone(),
         cancel,
         total,
         history: Vec::new(),
@@ -404,7 +428,7 @@ fn start_bound_with_fetcher(
             }
             let provider = discovery_provider(&target.source);
             if limited_sources.contains(provider) {
-                if !send_bounded(&tx, Message::Skipped(target)) {
+                if !send_bounded(&tx, &processed_rows, Message::Skipped(target)) {
                     return;
                 }
                 continue;
@@ -419,6 +443,7 @@ fn start_bound_with_fetcher(
                     }
                     if !send_bounded(
                         &tx,
+                        &processed_rows,
                         Message::Board {
                             target,
                             url: plan.url,
@@ -433,6 +458,7 @@ fn start_bound_with_fetcher(
                     let result = Err(FetchFailure::Network(e.to_string()));
                     if !send_bounded(
                         &tx,
+                        &processed_rows,
                         Message::Board {
                             target,
                             url: String::new(),
@@ -445,7 +471,7 @@ fn start_bound_with_fetcher(
                 }
             }
         }
-        let _ = send_bounded(&tx, Message::Done);
+        let _ = send_bounded(&tx, &processed_rows, Message::Done);
     }).map_err(|error| format!("Could not start the board discovery worker: {error}"))?;
     let reserve = || -> Result<(), String> {
         if let Some(workspace) = workspace {
@@ -536,19 +562,32 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
             } else {
                 None
             };
-            let report = ws.import_fetched_board(&target, &url, result, observed_at, |outcome| {
-                let summary = if rate_limited {
-                    format!("{} Provider returned HTTP 429; further boards from this provider will be skipped.", outcome.summary())
-                } else {
-                    outcome.summary()
-                };
-                let report = json!({"source":target.source,"board":target.board,"summary":summary,
-                    "coverage":outcome.coverage,"parsed":outcome.parsed,"rejected_urls":outcome.rejected_urls,
-                    "unresolved_postings":outcome.unresolved_postings + outcome.unresolved_greenhouse_postings,
-                    "has_more":more,"listing_check":listing_check});
-                let checkpoint = task.next_checkpoint(&report).map_err(WorkspaceError::Journal)?;
-                Ok((report, checkpoint))
-            });
+            let report = ws.import_fetched_board_with_progress(
+                &target,
+                &url,
+                result,
+                observed_at,
+                || {
+                    task.processed_rows.fetch_add(1, Ordering::Relaxed);
+                },
+                |outcome| {
+                    let mut summary = outcome.summary();
+                    if rate_limited {
+                        summary.push_str(
+                            ". This provider asked us to slow down (HTTP 429). We skipped its remaining boards.",
+                        );
+                    }
+                    let report = json!({
+                        "source": target.source, "board": target.board, "summary": summary,
+                        "coverage": outcome.coverage, "parsed": outcome.parsed,
+                        "rejected_urls": outcome.rejected_urls,
+                        "unresolved_postings": outcome.unresolved_postings + outcome.unresolved_greenhouse_postings,
+                        "has_more": more, "listing_check": listing_check
+                    });
+                    let checkpoint = task.next_checkpoint(&report).map_err(WorkspaceError::Journal)?;
+                    Ok((report, checkpoint))
+                },
+            );
             let Ok(report) = report else {
                 let result = task.checkpoint_failed();
                 return finish(&mut tasks, result);
@@ -696,6 +735,18 @@ mod tests {
             result,
             observed_at: 1_798_000_000,
         }
+    }
+
+    #[test]
+    fn delivery_timeout_counts_inactivity_even_when_many_rows_were_already_processed() {
+        let start = Instant::now();
+        let mut deadline = start + REPORT_DELIVERY_TIMEOUT;
+        let mut previous = 15;
+        let tick = deadline;
+        assert!(!delivery_expired(tick, &mut deadline, &mut previous, 16));
+        assert_eq!(deadline, tick + REPORT_DELIVERY_TIMEOUT);
+        let stalled = deadline;
+        assert!(delivery_expired(stalled, &mut deadline, &mut previous, 16));
     }
 
     #[test]
@@ -1045,6 +1096,7 @@ mod tests {
                 binding: None,
                 rx,
                 cancel: Arc::new(AtomicBool::new(false)),
+                processed_rows: Arc::default(),
                 total: 2,
                 history: Vec::new(),
                 listing: None,
@@ -1194,6 +1246,7 @@ mod tests {
             binding: None,
             rx: receiver,
             cancel: Arc::new(AtomicBool::new(false)),
+            processed_rows: Arc::default(),
             total: 1,
             history: Vec::new(),
             listing: None,
@@ -1243,7 +1296,10 @@ mod tests {
                 seen = true;
                 assert_eq!(ws.job_count().unwrap(), 1);
                 if result["source"] == "lever" {
-                    degraded = result["summary"].as_str().unwrap().contains("1 degraded");
+                    degraded = result["summary"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Incomplete results for 1 of 1 source");
                 }
             }
             if result["status"] == "complete" {
@@ -1395,6 +1451,7 @@ mod tests {
             binding: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
+            processed_rows: Arc::default(),
             total: 2,
             history: vec![json!({"source":"greenhouse","board":"fixture","summary":"1 saved"})],
             listing: None,

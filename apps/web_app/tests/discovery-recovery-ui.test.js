@@ -20,7 +20,7 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  await vm.runInNewContext('startDiscovery',context)([]);
  assert.equal(storage.get('waypoint-discovery'),exactId);assert.equal(node('#discovery-resume').hidden,false);assert.equal(pendingLookups,0);
  await vm.runInNewContext('recoverDiscovery',context)();
- assert.equal(polls,3);assert.deepEqual(node('#discovery-results').children.map(x=>x.text),['greenhouse:fixture — 1 saved','lever:missing — 1 degraded']);
+ assert.equal(polls,3);assert.deepEqual(node('#discovery-results').children.map(x=>x.text),['Greenhouse · fixture — 1 saved','Lever · missing — 1 degraded']);
  assert.equal(node('#discovery-progress').textContent,completedText);
  assert.equal(storage.has('waypoint-discovery'),false);assert.ok(messages.includes('Lost start response'));assert.ok(messages.includes('Lost status response'));
  pendingActive=false;
@@ -37,6 +37,12 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
    : completedText);
  }
  assert.equal(polls,5);assert.equal(storage.has('waypoint-discovery'),false);
+ const render=vm.runInNewContext('renderDiscoveryHistory',context);
+ const jobicy={source:'jobicy',board:'designer',summary:'Two jobs',has_more:true};
+ render([{...jobicy,coverage:{sources:[{state:'ok'}]}},{...jobicy,skipped:'rate_limited',summary:'Skipped'}]);
+ assert.deepEqual(node('#discovery-results').children.map(x=>x.text),[
+  'Jobicy · designer — Two jobs. Checked up to 50 listings. More may be available.',
+  'Jobicy · designer — Skipped']);
  const summary=vm.runInNewContext('boardCompletionText',context);
  const observed=(state,results,fields={})=>({...fields,coverage:{sources:[{state,results}]}});
  const mixed=[observed('empty',0,{parsed:0,rejected_urls:0}),observed('filtered',0),observed('filtered',2),
