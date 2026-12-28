@@ -3040,33 +3040,65 @@ function duplicateReviewEvidence(job,other) {
   row.append(header(name,'row'), ...[job,other].map(item => element('td',read(item) || 'Not stated')));
   body.append(row);
  };
- const sources = new Map([['greenhouse','Greenhouse'],['ashby','Ashby'],['lever','Lever'],
-  ['lever-eu','Lever EU'],['jobicy','Jobicy'],['user_supplied_url','Saved link']]);
  fact('Title', item => item.title);
  fact('Company', item => item.employer);
  fact('Location', item => item.location);
- fact('Source', item => sources.get(item.source) || item.source?.replace(/_/g,' '));
+ fact('Source', item => listingSourceName(item.source));
  if (job.requisition_id || other.requisition_id) fact('Job ID', item => item.requisition_id);
- fact('Posted', item => duplicateDate(item.posted_at, true));
- fact('First seen', item => duplicateDate(item.first_seen));
- fact('Last seen', item => duplicateDate(item.last_seen));
+ fact('Posted', item => listingDate(item.posted_at, true));
+ fact('First seen', item => listingDate(item.first_seen));
+ fact('Last seen', item => listingDate(item.last_seen));
  table.append(head,body);
  return [table,element('p','Dates use UTC. Reposts can have new dates or job IDs. Check that the job is still open.','footnote')];
 }
 
 /**
- * Formats a saved comparison date without using the local timezone.
+ * Names the source consistently in the job list and comparison view.
+ * @param {string} source Connector identifier or saved source description.
+ * @returns {string} Display name, empty if unknown.
+ */
+function listingSourceName(source) {
+ switch (source) {
+  case 'greenhouse': return 'Greenhouse';
+  case 'ashby': return 'Ashby';
+  case 'lever': return 'Lever';
+  case 'lever-eu': return 'Lever EU';
+  case 'jobicy': return 'Jobicy';
+  case 'manual': case 'user_supplied_url': return 'Saved link';
+  default: return typeof source === 'string' ? source.trim().replace(/_/g,' ') : '';
+ }
+}
+
+/**
+ * Formats a saved listing date without using the local timezone.
  * @param {string} value Stored Unix seconds or the board's original date.
  * @param {boolean} published Allow connector formats only for publication dates.
  * @returns {string|null} UTC day, or null if the stored value is ambiguous or invalid.
  */
-function duplicateDate(value, published = false) {
+function listingDate(value, published = false) {
  if (typeof value !== 'string') return null;
  let time = null;
  if (/^\d{1,10}$/.test(value)) time = Number(value) * 1000;
  else if (published && /^unix:\d{13}$/.test(value)) time = Number(value.slice(5));
  else if (published) time = listingCalendarTime(value);
  return time > 0 ? new Date(time).toISOString().slice(0,10) : null;
+}
+
+const shortJobDate = new Intl.DateTimeFormat('en-GB', {
+ day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
+
+/**
+ * Renders an already validated UTC day in the job list.
+ * @param {string} day ISO date from listingDate.
+ * @param {string} label Meaning of the date.
+ * @param {string} className Visibility preference selector.
+ * @returns {HTMLTimeElement} Compact date with an exact machine-readable value.
+ */
+function jobListDate(day, label, className) {
+ const time = element('time', label + ' ' + shortJobDate.format(new Date(day)), className);
+ time.dateTime = day;
+ return time;
 }
 
 /**
@@ -5335,6 +5367,16 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  title.append(selectJob);
  const location = job.location ? job.location.split('\n').join(' · ') : 'Location not stated';
  details.append(title, element('p', [job.employer, location].filter(Boolean).join(' · '), 'job-byline'));
+ const sourceName = listingSourceName(job.source);
+ const posted = listingDate(job.posted_at, true);
+ const seen = listingDate(job.first_seen);
+ if (sourceName || posted || seen) {
+   const facts = element('p', '', 'footnote job-facts');
+   if (sourceName) facts.append(element('span', sourceName, 'list-source'));
+   if (posted) facts.append(jobListDate(posted, 'Posted', 'list-posted'));
+   if (seen) facts.append(jobListDate(seen, 'First seen', 'list-seen'));
+   details.append(facts);
+ }
  if (typeof row.remote_status === 'boolean') {
    details.append(element('p', remoteStatusText(row.remote_status), 'footnote'));
  }

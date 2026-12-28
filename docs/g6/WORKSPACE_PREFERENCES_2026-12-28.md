@@ -75,3 +75,31 @@ on each side. Those rows now use 9, 12 and 15 px for compact, standard and
 relaxed spacing, preserving control sizes. In the same local sequence
 (`design-fql4wj7_`) the offset stayed at zero and the heading began at
 188 px. The original hosted layout assertion remains in place.
+
+## Separate job list settings
+
+[Teal’s dashboard](https://help.tealhq.com/en/articles/9524944-exploring-the-dashboard)
+distinguishes saving a job from applying to it. [Huntr’s job card](https://help.huntr.co/en/articles/12640406-understanding-the-job-card)
+puts the company and title first. In Smart Jobseeker those stay visible,
+while Settings → Job list now controls scores, availability, job stage,
+source, posting date and first seen. The last three start off. The source
+can report a creation date, and first seen records local discovery. Neither
+date proves availability. See the [date check](SEARCH_TO_COMPARISON_2026-12-28.md).
+
+Job list and Appearance have independent resets and share the existing
+per-tab display record. A failed save updates both pages. Panel sizes
+remain separate. Expanding comparison details uses the same timing and
+reduced-motion preference as the other settings pages.
+
+The first pass showed six repetitive labels and numeric dates. The next
+grouped source and dates together and used short month names in the list.
+A check first read the hidden Profile heading. We scoped it to Settings
+and verified the heading cleared the sticky navigation at 920 pixels.
+The isolated Windows source review used fictional listings with a zoned
+date, milliseconds, an invalid date and missing values. We checked reload,
+both resets, reduced motion, rendered dates and enlarged text at 1280,
+920, 851, 768, 600, 390 and 320 CSS pixels. The initial desktop view used
+1376 pixels. Private captures are under `target/interface-review-fq1pl_uo`
+in `design-j0o0yam4` and `design-moef80ri`. The 204 UI test files passed.
+The separate packaged layout check now exercises the new menu, exact dates
+and reset isolation.

@@ -66,10 +66,14 @@
     accent: ['forest', 'blue', 'plum', 'slate'],
     text: ['default', 'large', 'larger'],
   };
-  const indicators = ['scores', 'availability', 'stages'];
+  const listDefaults = Object.freeze({
+    scores: true, availability: true, stages: true,
+    source: false, posted: false, seen: false,
+  });
+  const indicators = Object.keys(listDefaults);
   const displayDefaults = () => ({
     ...Object.fromEntries(Object.entries(choices).map(([key, values]) => [key, values[0]])),
-    ...Object.fromEntries(indicators.map(key => [key, true])),
+    ...listDefaults,
   });
   /**
    * Reads supported display preferences from the supplied storage adapter.
@@ -158,11 +162,11 @@
     module.exports = { readSizes, splitSize, readDisplay, setupJobTools };
   if (!root.document) return;
   const document = root.document;
-  const preferenceStatus = document.querySelector('#layout-preferences-status');
-  const savedNotice = preferenceStatus?.textContent || '';
+  const notices = [...document.querySelectorAll('#layout-preferences-status, #list-preferences-status')]
+    .map(node => [node, node.textContent]);
   const storageUnavailable = () => {
-    if (preferenceStatus)
-      preferenceStatus.textContent =
+    for (const [node] of notices)
+      node.textContent =
         'This browser blocked saving preferences. Changes apply until this page is refreshed.';
   };
   let storage;
@@ -186,7 +190,9 @@
     try {
       if (!storage) throw Error('Browser storage unavailable');
       storage.setItem(key, value);
-      if (preferenceStatus) preferenceStatus.textContent = savedNotice;
+      for (const [node, message] of notices) {
+        if (node.textContent !== message) node.textContent = message;
+      }
     } catch (_) {
       storageUnavailable();
     }
@@ -417,7 +423,12 @@
     });
   }
   document.getElementById('reset-display')?.addEventListener('click', () => {
-    Object.assign(display, displayDefaults());
+    const defaults = displayDefaults();
+    for (const key of Object.keys(choices)) display[key] = defaults[key];
+    applyDisplay(true);
+  });
+  document.getElementById('reset-list')?.addEventListener('click', () => {
+    Object.assign(display, listDefaults);
     applyDisplay(true);
   });
   document.querySelector('#reset-panel-sizes')?.addEventListener('click', () => {
