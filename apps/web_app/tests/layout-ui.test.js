@@ -31,9 +31,15 @@ for (const width of [710, 850, 1024, 1440, 2560, 3840]) {
 }
 console.log('Pane sizes preserve both minimums, maximum proportions and safe tab preferences.');
 
+const defaults = { density: 'standard', motion: 'system', accent:'forest', text:'default', scores:true, availability:true, stages:true };
 assert.deepEqual(readDisplay(saved('{"density":"compact","motion":"reduced"}')), {
-  density: 'compact',
+  ...defaults, density: 'compact',
   motion: 'reduced',
 });
 for (const raw of ['null', '{', '{"density":"invalid","motion":true}', 'x'.repeat(129)])
-  assert.deepEqual(readDisplay(saved(raw)), { density: 'standard', motion: 'system' });
+  assert.deepEqual(readDisplay(saved(raw)), defaults);
+
+const custom = {density:'relaxed',motion:'smooth',accent:'plum',text:'larger',scores:false,availability:false,stages:false};
+assert.deepEqual(readDisplay(saved(JSON.stringify(custom))),custom);
+assert.deepEqual(readDisplay(saved('{"scores":"false","text":"small","accent":"red","ignored":1}')),defaults);
+assert.deepEqual(readDisplay(saved(JSON.stringify({...custom,extra:'x'.repeat(256)}))),defaults);

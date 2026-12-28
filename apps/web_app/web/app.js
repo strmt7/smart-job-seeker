@@ -5380,7 +5380,9 @@ while(details.childNodes.length>compactCount)more.append(details.childNodes[comp
 if(job.id===activeJobId)card.classList.add('selected');
 else more.append(jobDetailsActions(row, reviewEntry));
 if(more.childNodes.length>1)details.append(more);
-side.append(element('span',job.state === 'discovered' ? 'Saved' : job.state.replaceAll('_',' '),'job-state'));
+ const stage = element('span', job.state === 'discovered' ? 'Saved' : job.state.replaceAll('_', ' '), 'job-state');
+ if (job.state === 'discovered' || job.state === 'shortlisted') stage.classList.add('job-list-stage');
+ side.append(stage);
  if(row.archived===true)side.append(element('span','Archived','job-state'));
 if(needsReview)side.append(element('span',reviewEntry.reason_count>1?`Manual review · ${reviewEntry.reason_count}`:'Manual review','job-review-badge'));
 card.addEventListener('click',event=>{if(!event.target.closest('button,a,input,summary,details,label'))openJobDetails(job.id);});

@@ -808,8 +808,28 @@ async function checkSavedEmailDownload(address) {
       throw Error('Changing settings sections lost an unsaved edit');
     await pythonPath.clear();
     await page.locator('.settings-nav a[href="#settings-interface"]').click();
-    await page.locator('#display-density').selectOption('compact');
-    await page.locator('#display-motion').selectOption('reduced');
+    await page.locator('#display-text input[value="larger"]').check();
+    await page.locator('#display-accent input[value="plum"]').check();
+    await page.locator('#display-density input[value="relaxed"]').check();
+    for (const id of ['scores', 'stages', 'availability'])
+      await page.locator('#display-' + id).uncheck();
+    const appearanceOK = await page.evaluate(() => {
+      const { accent, text, density } = document.documentElement.dataset;
+      const labels = [...document.querySelectorAll('#jobs :is(.job-select, .job-review-select)')];
+      const details = [...document.querySelectorAll('#jobs :is(.score, .job-list-stage, .job-availability)')];
+      const saved = JSON.parse(sessionStorage.getItem('smart-jobseeker-display-v1'));
+      return saved.accent === 'plum' && saved.availability === false && accent === saved.accent &&
+        text === 'larger' && density === 'relaxed' && labels.length && details.length &&
+        labels.every(label => label.getBoundingClientRect().right <=
+          label.closest('.job').querySelector('.job-title').getBoundingClientRect().left) &&
+        details.every(detail => getComputedStyle(detail).display === 'none');
+    });
+    if (!appearanceOK) throw Error('Enlarged job list or saved display options did not match');
+    await page.locator('#reset-display').click();
+    if (!(await page.locator('#jobs .job-list-stage').first().isVisible()))
+      throw Error('Restore appearance did not restore job stages');
+    await page.locator('#display-density input[value="compact"]').check();
+    await page.locator('#display-motion input[value="reduced"]').check();
     await settle();
     const appearanceOptions = await page.evaluate(() => ({
       density: document.documentElement.dataset.density,
@@ -827,14 +847,14 @@ async function checkSavedEmailDownload(address) {
     await page.mouse.up();
     if (reducedStyle.transition !== '0s' || reducedStyle.transform !== 'none')
       throw Error('Reduced motion did not disable transitions and pressed movement');
-    await page.locator('#display-motion').selectOption('system');
+    await page.locator('#display-motion input[value="system"]').check();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     if ((await resetButton.evaluate((el) => getComputedStyle(el).transitionDuration)) !== '0s')
       throw Error('System reduced-motion preference was ignored');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     if ((await resetButton.evaluate((el) => getComputedStyle(el).transitionDuration)) === '0s')
       throw Error('Standard interaction feedback did not resume');
-    await page.locator('#display-motion').selectOption('reduced');
+    await page.locator('#display-motion input[value="reduced"]').check();
     await audit('appearance-motion-preferences', '#settings-interface>h2');
     await resetButton.click();
     if ((await page.locator('.pdf-page-frame').evaluate((el) => el.style.height)) !== '')
@@ -858,7 +878,7 @@ async function checkSavedEmailDownload(address) {
         return window.__layoutOriginalSetItem.call(this, key, value);
       };
     });
-    await page.locator('#display-density').selectOption('standard');
+    await page.locator('#display-density input[value="standard"]').check();
     if (
       !(await page.locator('#layout-preferences-status').innerText()).includes(
         'blocked saving preferences',
@@ -872,7 +892,7 @@ async function checkSavedEmailDownload(address) {
       Storage.prototype.setItem = window.__layoutOriginalSetItem;
       delete window.__layoutOriginalSetItem;
     });
-    await page.locator('#display-density').selectOption('compact');
+    await page.locator('#display-density input[value="compact"]').check();
     if (
       !(await page.locator('#layout-preferences-status').innerText()).includes('Saved for this tab')
     )

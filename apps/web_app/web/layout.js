@@ -1,4 +1,4 @@
-/* Shared pane sizing. Preferences contain proportions only and last for this tab. */
+/* Pane sizing and display preferences for this tab. No job or profile data. */
 (function (root) {
   'use strict';
   const defaults = Object.freeze({ jobs: 0.32, library: 0.44, review: 0.5 });
@@ -59,19 +59,35 @@
     return lower > upper ? null : {available, lower, upper};
   }
 
+  const displayKey = 'smart-jobseeker-display-v1';
+  const choices = {
+    density: ['standard', 'compact', 'relaxed'],
+    motion: ['system', 'reduced', 'smooth'],
+    accent: ['forest', 'blue', 'plum', 'slate'],
+    text: ['default', 'large', 'larger'],
+  };
+  const indicators = ['scores', 'availability', 'stages'];
+  const displayDefaults = () => ({
+    ...Object.fromEntries(Object.entries(choices).map(([key, values]) => [key, values[0]])),
+    ...Object.fromEntries(indicators.map(key => [key, true])),
+  });
   /**
    * Reads supported display preferences from the supplied storage adapter.
    * @param {Storage} storage Adapter exposing getItem.
-   * @returns {object} Density and motion settings, defaulting on absent or invalid values.
+   * @returns {object} Valid display preferences with defaults for missing or obsolete fields.
    */
   function readDisplay(storage) {
-    const result = { density: 'standard', motion: 'system' };
+    const result = displayDefaults();
     try {
-      const raw = storage.getItem('smart-jobseeker-display-v1');
-      if (!raw || raw.length > 128) return result;
+      const raw = storage.getItem(displayKey);
+      if (!raw || raw.length > 256) return result;
       const saved = JSON.parse(raw);
-      if (saved?.density === 'compact') result.density = 'compact';
-      if (saved?.motion === 'reduced') result.motion = 'reduced';
+      for (const [key, values] of Object.entries(choices)) {
+        if (values.includes(saved?.[key])) result[key] = saved[key];
+      }
+      for (const key of indicators) {
+        if (typeof saved?.[key] === 'boolean') result[key] = saved[key];
+      }
     } catch (_) {}
     return result;
   }
@@ -375,26 +391,35 @@
   });
 
   const display = readDisplay(reader);
-  const density = document.querySelector('#display-density');
-  const motion = document.querySelector('#display-motion');
-  const applyDisplay = () => {
-    document.documentElement.dataset.density = display.density;
-    document.documentElement.dataset.motion = display.motion;
-    if (density) density.value = display.density;
-    if (motion) motion.value = display.motion;
+  const radios = [...document.querySelectorAll('.display-choice input[type=radio]')]
+    .map(control => [control.name.replace(/^display-/, ''), control]);
+  const switches = indicators.map(key => [key, document.getElementById('display-' + key)]);
+  const applyDisplay = (save = false) => {
+    for (const [key, value] of Object.entries(display)) {
+      document.documentElement.dataset[key] = String(value);
+    }
+    for (const [key, radio] of radios) radio.checked = display[key] === radio.value;
+    for (const [key, control] of switches) if (control) control.checked = display[key];
+    if (save) writePreference(displayKey, JSON.stringify(display));
     schedule();
   };
-  for (const [control, key, values] of [
-    [density, 'density', ['standard', 'compact']],
-    [motion, 'motion', ['system', 'reduced']],
-  ]) {
-    control?.addEventListener('change', () => {
-      if (!values.includes(control.value)) return;
-      display[key] = control.value;
-      applyDisplay();
-      writePreference('smart-jobseeker-display-v1', JSON.stringify(display));
+  for (const [key, radio] of radios) {
+    radio.addEventListener('change', () => {
+      if (!radio.checked || !choices[key]?.includes(radio.value)) return;
+      display[key] = radio.value;
+      applyDisplay(true);
     });
   }
+  for (const [key, control] of switches) {
+    control?.addEventListener('change', () => {
+      display[key] = control.checked;
+      applyDisplay(true);
+    });
+  }
+  document.getElementById('reset-display')?.addEventListener('click', () => {
+    Object.assign(display, displayDefaults());
+    applyDisplay(true);
+  });
   document.querySelector('#reset-panel-sizes')?.addEventListener('click', () => {
     Object.assign(sizes, defaults);
     for (const split of splits) split.cancel();
