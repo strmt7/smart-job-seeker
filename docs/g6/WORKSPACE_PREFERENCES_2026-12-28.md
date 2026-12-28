@@ -59,3 +59,19 @@ reviewed selected comparisons visually. The main review folder contains
 synthetic records and stays out of Git. The script reported closed and
 its temporary scratch was removed. Windows DPI, real browser zoom, spoken
 output, translated workspace text and installed builds still need testing.
+
+## Compact spacing after restoring panel sizes
+
+The [Windows layout run](https://github.com/strmt7/smart-job-seeker/actions/runs/52332755980)
+at `38a82cfa` completed 360 cases with browser zoom enabled. One failed.
+At 1440 × 900 and 100% zoom, `appearance-motion-preferences` reported a
+clipped heading. The report recorded no script errors and verified cleanup.
+
+Replaying the motion and reset sequence with the source assets in the
+headless workspace (`design-pw9sauli`) revealed a 77 px scroll offset.
+The heading began at 111 px while the sticky navigation ended at 118 px.
+The spacing preference left the appearance rows at 15 px vertical padding
+on each side. Those rows now use 9, 12 and 15 px for compact, standard and
+relaxed spacing, preserving control sizes. In the same local sequence
+(`design-fql4wj7_`) the offset stayed at zero and the heading began at
+188 px. The original hosted layout assertion remains in place.

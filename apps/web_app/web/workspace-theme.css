@@ -576,7 +576,9 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 #settings-interface h3 { margin: 23px 0 5px; font-size: 19px; letter-spacing: -.02em; }
 #settings-interface > p.footnote { padding: 0; margin: 0 0 10px; font-size: 13px; }
 .display-options { display: grid; grid-template-columns: minmax(0,1fr); margin: 0; gap: 0; }
-.display-row { display: grid; grid-template-columns: minmax(145px,1fr) minmax(315px,1.52fr); align-items: center; gap: 16px; min-width: 0; margin: 0; padding: 15px 0; border-bottom: 1px solid var(--line); color: var(--ink); }
+.display-row { display: grid; grid-template-columns: minmax(145px,1fr) minmax(315px,1.52fr); align-items: center; gap: 16px; min-width: 0; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); color: var(--ink); }
+:root[data-density="compact"] .display-row { padding-block: 9px; }
+:root[data-density="relaxed"] .display-row { padding-block: 15px; }
 .display-row strong { display: block; font-size: calc(14px + var(--reading-step,0px)); font-weight: 650; }
 .display-row small { display: block; font-size: calc(12px + var(--reading-step,0px)); line-height: 1.45; color: var(--muted); font-weight: 400; margin-top: 3px; }
 .display-choice { display: grid; grid-auto-columns: minmax(0,1fr); grid-auto-flow: column; border-radius: 9px; border: 1px solid #c6d2d4; background: var(--surface); }
