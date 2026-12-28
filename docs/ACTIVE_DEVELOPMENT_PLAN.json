@@ -326,6 +326,20 @@
     }
   },
   "latest_cpu_verification": {
+    "saved_posting_public_destinations": {
+      "source": "4e545f931b7b9b2fcb2484e3b38a931535950150",
+      "evidence": "docs/g6/APPLICATION_DESTINATIONS_2026-12-28.md",
+      "initial_distinct_destinations": 100,
+      "initial_matching_headings": 100,
+      "initial_native_email_and_file": 0,
+      "local_control_subset_with_email_hint_and_file": 50,
+      "revised_distinct_destinations": 20,
+      "revised_matching_heading_and_control_signals": 20,
+      "employers": 6,
+      "platforms": 1,
+      "browser_interactions": 0,
+      "external_submissions": 0
+    },
     "longitudinal_archived_board_reappearance": {
       "source": "03cd3ec3fd434f1236e8c6740215362e5c72d432",
       "production_workspace_library_source": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
@@ -1346,94 +1360,12 @@
       "layout_artifact_id": 15960939087,
       "browser_artifact_id": 15960206320,
       "connector_decoded_log_sha256": "35b2af97b5898e7f4fcd6f48714c0b2ed23241e3d63a9b9cce564f522142cc25"
-    },
-    "rendered_accessible_name_qualification": {
-      "source": "f02485cbba5eb85e834113e2c2b3dec900835df6",
-      "compiled_production_source": "ca6c6a4a76c1f21a822b9754143f9a700044d1c8",
-      "layout_script_source": "d0a160ef",
-      "basic_view_widths": [
-        1280,
-        412
-      ],
-      "basic_view_samples": 12,
-      "basic_control_observations": 322,
-      "expanded_view_samples": 12,
-      "expanded_control_observations": 1110,
-      "unnamed_basic_or_expanded_controls": 0,
-      "tracked_view_samples": 10,
-      "tracked_control_observations": 438,
-      "tracked_unnamed": 0,
-      "full_layout_cases": 358,
-      "viewport_only_cases": 90,
-      "viewport_only_accessible_checks": 10,
-      "quick_viewport_cases": 18,
-      "quick_accessible_checks": 0,
-      "receiver_validates_complete_expected_names": true,
-      "actual_windows_screen_reader": false,
-      "javascript_scripts": 430,
-      "python_tool_tests_passed": 201,
-      "python_platform_skips": 20,
-      "native_model_starts": 0,
-      "source_structure": {
-        "first_party_files": 995,
-        "lines": 321990,
-        "functions": 15239,
-        "server_addresses": 245,
-        "explicit_client_pairs": 204,
-        "explicit_client_calls": 252,
-        "indirect_sites": 42,
-        "expanded_indirect_requests": 45,
-        "computed_routes": 3,
-        "distinct_traced_route_method_pairs": 40,
-        "inventory_sha256": "8dda9e7d88e30071e53b8e26c9ba3900521063f3d946c316bcb28102979b1637",
-        "http_methods_sha256": "ac5dc7b0411d18902f25ed9fc45604628313b6de850a5a07ed08389abf698ab9",
-        "indirect_review_sha256": "0178f19788fa7341c098f4e7888f5d3471a105d825f90ee8bad58afcb6a39f8d"
-      },
-      "rust_visible_unchanged": 1948,
-      "js_top_documented": 587,
-      "js_nested_documented": 184,
-      "python_public_named": 542,
-      "powershell_production_help_unchanged": 28,
-      "evidence_sha256": {
-        "basic_browser_tree": "a1c1d934cc2ae8ec03e6be161611e698dde6895e392141ba7251352f5df87119",
-        "expanded_browser_tree": "fe4bf33195f981e48f242b6136d7b9832bd244144ad5bc044b8bc3ae0413fed3",
-        "initial_fixture_mistaken_dialog": "7526e0f66bc1158262c8c60244cde5f0e8ce3cd39572bde77dd779de7dd66dc1",
-        "compiled_matrix": "1413008b536c21206812815f016f0b59812d033013ca7676fe8fab4bdc4f8831",
-        "viewport_only": "2b0f5ba6b960ed989e17b0e12b4b443ab10ce7e2ff0a7a523e6ae5b226f53cde",
-        "quick_viewport": "a27c813782692579a7b19f5912d04c9d6bfb16c7de8460065edbd565478eaf83",
-        "js": "2229ea15154c62838fdd30314177579dffc67ae5d0dd45bd0c2f7e1a5985489f",
-        "focused_python": "853e6e1bd26ce317f072e23bbb00ac1e0bea8796362f0beb4cac23a1a2eaa720",
-        "python_full": "055292279182f5eb7b64232758da2a86035b4b84bf8ad1420169d537a6a00725",
-        "python_wrong_interpreter": "4fce383982a219f9b7ad6dd291958e92a04d6aae5e9b8879ad117e63ffabfece"
-      },
-      "earlier_form_editor_hosted_coverage": {
-        "source": "0aa05cd8663ad7a1b404a3a387143056777037be",
-        "coverage_run_id": 47586329994,
-        "coverage_job_id": 145882097298,
-        "coverage_conclusion": "success",
-        "coverage_tests": 1783,
-        "coverage_ignored": 470,
-        "coverage_result_rows": 28,
-        "coverage_artifact_id": 15961068385,
-        "coverage_artifact_bytes": 999752,
-        "coverage_log_sha256": "11c808f4d1aa9822ff6fde2c6e9fafe766befd662635deefa1e4bf6f51e06ebb",
-        "ci_run_id": 47586329638,
-        "ci_status_at_recording": "completed",
-        "ci_conclusion": "success",
-        "ci_build_job_id": 145882096907,
-        "ci_jobs_passed": 5,
-        "ci_tests": 1786,
-        "ci_ignored": 470,
-        "ci_test_result_rows": 45,
-        "ci_clippy_zero_warnings": true,
-        "ci_connector_decoded_log_sha256": "296e1769af94a61687abaad4625a442177c62d8da4df77096fc50b0794766a88"
-      }
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 390,
-    "sha256": "41b696cd49d6651fc47c85d6ae562affff9fb2add9c1d697d2724bc2823bc8da",
+    "record_count": 391,
+    "sha256": "dbad40b05fd5aa886549ea888e03cd2a81d0bef52d28b6a6b176ba1b7a820f3b",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
@@ -2459,6 +2391,8 @@
       "title": "Broad discovery and real application-route verification",
       "paths": [
         "apps/web_app/src/application_check.rs",
+        "apps/web_app/src/application_destination_sample.rs",
+        "crates/waypoint_domain/src/posting_identity.rs",
         "apps/web_app/src/candidate_task.rs",
         "apps/web_app/src/discovery_task.rs",
         "apps/web_app/src/saved_listing_binding.rs",
@@ -2480,6 +2414,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/APPLICATION_DESTINATIONS_2026-12-28.md",
         "docs/g6/POSTING_REPLAY_2026-12-28.md",
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
         "docs/g1/STRATA_SEARCH_2026-12-15.md",
@@ -2512,8 +2447,9 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Use the dated public freeze to trace an exact role, a copy, a similar distinct role and a changed route through compiled discovery, import and restart. Include independent free-web results. Measure real route outcomes, ambiguous duplicates and bounded comparisons separately. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Compare the revised checks against another platform and independent free-web results. Trace the same opening, an alternate listing, a similarly titled distinct opening and a changed route through discovery, import, restart and rendered inspection. Keep denied, uncertain and closed results separate. Label cross-board duplicate proposals, including cases with bounded comparisons. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
+        "28 December: Reopened 120 real postings from six employers on one platform. All 120 returned matching headings. The revised checker found contact and upload controls together on 20 fresh pages after verifying the host migration. No rendered interaction or ability to submit was tested.",
         "28 December: 6,567 postings across 12 nonempty feeds survived encrypted import, restart and repeat import. One other feed was empty. All 3,066 known same-role Greenhouse pairs were retrievable across both review paths. Real listing destinations and cross-publisher duplicate accuracy remain unqualified.",
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",

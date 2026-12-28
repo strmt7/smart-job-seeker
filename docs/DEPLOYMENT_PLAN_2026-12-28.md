@@ -22,6 +22,11 @@ A thirteenth feed was empty. These figures do not establish how many jobs
 are still open or how many applications Muse can complete. The [appearance
 review](g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the updated workspace.
 
+[Destination checks](g6/APPLICATION_DESTINATIONS_2026-12-28.md) reopened
+120 distinct listings across six employers on one platform. All titles
+matched. The revised static check found contact and upload controls
+together on 20 fresh destinations. Rendered behavior remains unverified.
+
 Next, use the retained responses to select issuer-confirmed copies, distinct
 jobs with similar wording and listings with changed destinations. Verify the
 public routes read-only through the app and record ambiguous results. Include
