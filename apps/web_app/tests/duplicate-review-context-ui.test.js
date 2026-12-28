@@ -16,7 +16,9 @@ function element(tag,text=''){
 const first={id:'first',title:'Primary listing',employer:'Fixture'};
 const second={id:'second',title:'Other listing',employer:'Fixture'};
 const requests=[], opened=[];
-const row=vm.runInNewContext(`${source.slice(start,end)}; duplicateReviewPair`,{
+const calendar = source.slice(source.indexOf('function listingCalendarTime('),source.indexOf('function inspectedListingDeadlineNotice('));
+const row=vm.runInNewContext(`${calendar}
+${source.slice(start,end)}; duplicateReviewPair`,{
  element,
  openJobDetails:(id)=>opened.push(id),
  priorDuplicateDecisionText:describe,
@@ -27,16 +29,40 @@ const row=vm.runInNewContext(`${source.slice(start,end)}; duplicateReviewPair`,{
 });
 (async()=>{
  const panel=row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17,other:second});
- assert.match(panel.children[0].textContent,/Other listing/);
- const actions=panel.children.find(node=>node.children.length===3);
+ assert.match(panel.children[0].textContent,/Are these the same job/);
+ const actions=panel.children.find(node=>node.tag==='div' && node.children.length===3);
  await actions.children.find(node=>node.textContent==='Same job, keep this').listeners.click();
  assert.deepEqual(requests,[{path:'/api/duplicates/decide',body:{keep_or_first:'first',other:'second',same:true,revision:17}}]);
  const dated=row({...first,source:'ashby',posted_at:'1704067200',first_seen:'1704153600',last_seen:'1704240000'},{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17,other:{...second,source:'jobicy',posted_at:'1706745600',first_seen:'invalid',last_seen:null}});
- const dates=dated.children.map(node=>node.textContent).join('\n');
- assert.match(dates,/Sources: this listing ashby · other listing jobicy/);
- assert.match(dates,/Source-reported posting dates \(UTC\): this listing 2024-01-01 · other listing 2024-02-01/);
- assert.match(dates,/First observed in this workspace: this listing 2024-01-02 · other listing not stated/);
- assert.match(dates,/Dates and identifiers alone do not prove/);
+ const facts = panel => {
+  const table=panel.children.find(n=>n.tag==='table');
+  assert.equal(table.children[0].tag,'caption');
+  const columns=table.children[1].children[0].children;
+  assert.ok(columns.every(n=>n.scope==='col'));
+  assert.deepEqual(columns.map(n=>n.textContent),['Details','This job','Other job']);
+  const result={};
+  for(const entry of table.children[2].children){
+   const [label,a,b]=entry.children;
+   assert.equal(label.scope,'row');
+   result[label.textContent]=[a.textContent,b.textContent];
+  }
+  return result;
+ };
+ const dates=facts(dated);
+ assert.deepEqual(dates.Source,['Ashby','Jobicy']);
+ assert.deepEqual(dates.Posted,['2024-01-01','2024-02-01']);
+ assert.deepEqual(dates['First seen'],['2024-01-02','Not stated']);
+ assert.deepEqual(dates['Last seen'],['2024-01-03','Not stated']);
+ assert.deepEqual(dates.Title,['Primary listing','Other listing']);
+ assert.ok(dated.children.some(n=>n.textContent.includes('Dates use UTC')));
+ const publication=(a,b)=>facts(row({...first,posted_at:a},{job_a:'first',job_b:'second',status:'pending',revision:17,reason:'Fixture',other:{...second,posted_at:b}})).Posted;
+ assert.deepEqual(publication('2026-03-22T23:59:59-05:00','unix:1706745600000'),['2026-03-23','2024-02-01']);
+ assert.deepEqual(publication('2024-02-29','2026-10-10T00:01:00+02:00'),['2024-02-29','2026-10-09']);
+ for(const value of ['2025-02-29','2026-11-31','2026-10-10T10:20','unix:123','1706745600000','0','malformed']) {
+  assert.deepEqual(publication(value,null),['Not stated','Not stated']);
+ }
+ const details=dated.children.find(n=>n.tag==='details');
+ assert.equal(details.children[1].textContent,'Fixture');
  const kept={job_a:'first',job_b:'second',status:'same',preferred_job:'second',other:second};
  const jump=row(first,kept).children.find(node=>node.textContent==='Open kept listing');
  assert.equal(jump.type,'button');

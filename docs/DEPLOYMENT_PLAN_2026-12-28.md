@@ -27,12 +27,14 @@ review](g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the updated workspace.
 matched. The revised static check found contact and upload controls
 together on 20 fresh destinations. Rendered behavior remains unverified.
 
-Next, use the retained responses to select issuer-confirmed copies, distinct
-jobs with similar wording and listings with changed destinations. Verify the
-public routes read-only through the app and record ambiguous results. Include
-free-web discovery and unfamiliar publishers. Measure duplicate proposals
-across boards with independent labels, especially the 4,725 listings with
-bounded comparisons. Do not select only listings with related-role metadata.
+[General search and duplicate review](g6/SEARCH_TO_COMPARISON_2026-12-28.md)
+recovered both search batches after restart and one exact employer copy.
+Three pairs with equal titles all needed review. Next, check unrelated
+platforms, changed links and negative examples. Trace an employer copy
+through automatic extraction and the rendered comparison. Measure duplicate
+proposals across providers with independent labels, especially the 4,725
+listings with bounded comparisons. Include postings without related-role
+metadata.
 
 ## What remains
 

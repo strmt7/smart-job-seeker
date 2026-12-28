@@ -991,13 +991,24 @@ function showListingEmailLinks(panel,result,job){const email=result?.email_links
  * @returns {boolean} True after the parsed deadline, with a conservative two-day allowance for date-only values.
  */
 function listingDeadlinePast(value,now=Date.now()){
- if(typeof value!=='string'||!Number.isFinite(now))return false;
- const match=/^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(value);
- if(!match)return false;
- const day=Date.parse(`${match[1]}T00:00:00Z`);
- if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==match[1])return false;
- const deadline=value===match[1]?day+48*60*60*1000:Date.parse(value);
- return Number.isFinite(deadline)&&now>deadline;
+ if (!Number.isFinite(now)) return false;
+ const instant = listingCalendarTime(value);
+ return instant !== null && now > instant + (value.length === 10 ? 48*60*60*1000 : 0);
+}
+
+/**
+ * Parses the calendar dates and zoned timestamps supplied by job boards.
+ * @param {string} value ISO day or timestamp with a UTC offset.
+ * @returns {number|null} Unix milliseconds or null for a malformed date or missing timezone.
+ */
+function listingCalendarTime(value) {
+ if (typeof value !== 'string') return null;
+ const match = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(value);
+ if (!match) return null;
+ const day = Date.parse(match[1] + 'T00:00:00Z');
+ if (!Number.isFinite(day) || new Date(day).toISOString().slice(0,10) !== match[1]) return null;
+ const instant = value === match[1] ? day : Date.parse(value);
+ return Number.isFinite(instant) ? instant : null;
 }
 /**
  * Formats deadline evidence from a listing inspection, distinguishing structured and advisory excerpts.
@@ -3012,21 +3023,50 @@ function duplicateComparison(job, other, revision) {
  * @returns {HTMLElement[]} Source and date evidence for the pair.
  */
 function duplicateReviewEvidence(job,other) {
-  const date = value => {
-    if(typeof value!=='string' || !/^\d{1,13}$/.test(value))return 'not stated';
-    const seconds=Number(value);
-    if(!Number.isSafeInteger(seconds) || seconds<=0)return 'not stated';
-    const utc=new Date(seconds*1000);
-    return Number.isFinite(utc.getTime())?utc.toISOString().split('T')[0]:'not stated';
-  };
-  const source = value => typeof value==='string' && value.trim()?value.replace(/_/g,' '):'not stated';
-  if(![job,other].some(item=>item.source || item.posted_at || item.first_seen || item.last_seen))return [];
-  return [
-    element('p',`Sources: this listing ${source(job.source)} · other listing ${source(other.source)}.`,'footnote'),
-    element('p',`Source-reported posting dates (UTC): this listing ${date(job.posted_at)} · other listing ${date(other.posted_at)}.`,'footnote'),
-    element('p',`First observed in this workspace: this listing ${date(job.first_seen)} · other listing ${date(other.first_seen)}. Last observed: this listing ${date(job.last_seen)} · other listing ${date(other.last_seen)}.`,'footnote'),
-    element('p','Different dates can reflect reposting, syndication or corrections. Dates and identifiers alone do not prove two jobs are the same or still available.','footnote')
-  ];
+ const table = element('table', '', 'duplicate-facts');
+ table.append(element('caption', 'Compare listings', 'visually-hidden'));
+ const header = (text,scope) => {
+  const cell = element('th',text);
+  cell.scope = scope;
+  return cell;
+ };
+ const columns = element('tr','');
+ columns.append(header('Details','col'), header('This job','col'), header('Other job','col'));
+ const head = element('thead','');
+ head.append(columns);
+ const body = element('tbody','');
+ const fact = (name, read) => {
+  const row = element('tr','');
+  row.append(header(name,'row'), ...[job,other].map(item => element('td',read(item) || 'Not stated')));
+  body.append(row);
+ };
+ const sources = new Map([['greenhouse','Greenhouse'],['ashby','Ashby'],['lever','Lever'],
+  ['lever-eu','Lever EU'],['jobicy','Jobicy'],['user_supplied_url','Saved link']]);
+ fact('Title', item => item.title);
+ fact('Company', item => item.employer);
+ fact('Location', item => item.location);
+ fact('Source', item => sources.get(item.source) || item.source?.replace(/_/g,' '));
+ if (job.requisition_id || other.requisition_id) fact('Job ID', item => item.requisition_id);
+ fact('Posted', item => duplicateDate(item.posted_at, true));
+ fact('First seen', item => duplicateDate(item.first_seen));
+ fact('Last seen', item => duplicateDate(item.last_seen));
+ table.append(head,body);
+ return [table,element('p','Dates use UTC. Reposts can have new dates or job IDs. Check that the job is still open.','footnote')];
+}
+
+/**
+ * Formats a saved comparison date without using the local timezone.
+ * @param {string} value Stored Unix seconds or the board's original date.
+ * @param {boolean} published Allow connector formats only for publication dates.
+ * @returns {string|null} UTC day, or null if the stored value is ambiguous or invalid.
+ */
+function duplicateDate(value, published = false) {
+ if (typeof value !== 'string') return null;
+ let time = null;
+ if (/^\d{1,10}$/.test(value)) time = Number(value) * 1000;
+ else if (published && /^unix:\d{13}$/.test(value)) time = Number(value.slice(5));
+ else if (published) time = listingCalendarTime(value);
+ return time > 0 ? new Date(time).toISOString().slice(0,10) : null;
 }
 
 /**
@@ -3056,19 +3096,24 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
   }
   return entry;
  }
- entry.append(element('p', `Possible duplicate: ${description}. ${pair.reason}`, 'review-label'));
- if (pair.status !== 'pending' || !other) return entry;
- if (other.canonical_url) entry.append(element('p', other.canonical_url, 'footnote'));
- const previous = priorDuplicateDecisionText(pair, job.id);
- if (previous) entry.append(element('p', previous, 'footnote'));
- if (job.requisition_id || other.requisition_id) {
-  entry.append(element('p', `Saved identifiers: this listing ${job.requisition_id || 'not stated'} · other listing ${other.requisition_id || 'not stated'}.`, 'footnote'));
+ if (pair.status !== 'pending' || !other) {
+  entry.append(element('p', `Possible duplicate: ${description}. ${pair.reason}`, 'review-label'));
+  return entry;
  }
+ entry.append(element('h4','Are these the same job?'));
+ const previous = priorDuplicateDecisionText(pair, job.id);
+ if (previous) entry.append(element('p', previous, 'review-label'));
  entry.append(...duplicateReviewEvidence(job,other));
+ const details = element('details','','duplicate-sources');
+ details.append(element('summary','Why these look similar'),element('p',pair.reason,'footnote'));
+ for (const [label,listing] of [['This job',job],['Other job',other]]) {
+  if (listing.canonical_url) details.append(element('p',`${label} · ${listing.canonical_url}`,'footnote'));
+ }
+ entry.append(details);
  const actions = element('div', '', 'multi-paging');
  const {compare, resultBox} = duplicateComparison(job, other, pair.revision);
- const keep = element('button', 'Same job, keep this');
- const different = element('button', 'Different jobs');
+ const keep = element('button', 'Same job, keep this', 'button-secondary');
+ const different = element('button', 'Different jobs', 'button-secondary');
  for (const [button, same] of [[keep, true], [different, false]]) {
   button.type = 'button';
   button.addEventListener('click', async () => {
