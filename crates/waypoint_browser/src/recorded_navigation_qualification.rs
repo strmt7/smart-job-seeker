@@ -2105,10 +2105,73 @@ fn recorded_grouped_labels_follow_current_native_associations() {
 }
 
 #[test]
-#[ignore = "explicit isolated archive with 130 controls and cumulative answer checks"]
-fn recorded_long_form_entry_preserves_prior_answers() {
+#[ignore = "isolated multi-answer changes before focus and while typing"]
+fn recorded_retained_middle_answer_blocks_entry_when_changed_or_replaced() {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
-    let url = "https://fictional.invalid/history";
+    let url = "https://fictional.invalid/offices";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <form><label for="north">North</label><input id="north">
+        <label for="west">West</label><input id="west">
+        <label for="south">South</label><input id="south">
+        <label for="east">East</label><input id="east"></form>
+        <script>
+        const middle = document.querySelector('#west'), next = document.querySelector('#east');
+        let focuses = 0;
+        next.onfocus = () => focuses++;
+        next.oninput = () => {
+            if (next.value) middle.replaceWith(middle.cloneNode(true));
+        };
+        </script>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("middle"),
+        url,
+        html,
+        None,
+        None,
+    );
+    let form = driver.open(url).unwrap();
+    let mut captures = Vec::new();
+    for (selector, value) in [("#north", "A"), ("#west", "B"), ("#south", "C")] {
+        let prior = captures.iter().collect::<Vec<_>>();
+        let entry = driver
+            .rehearse_recorded_field_progressive(&form, selector, value, &prior, |_| Ok(()))
+            .unwrap();
+        captures.push(entry);
+    }
+    let prior = captures.iter().collect::<Vec<_>>();
+    // A changed value alone must prevent focus, even if the form still looks identical.
+    evaluate(&mut driver, "middle.value = 'changed'");
+    assert!(driver
+        .rehearse_recorded_field_progressive(&form, "#east", "Kent", &prior, |_| Ok(()))
+        .is_err());
+    assert_eq!(
+        evaluate(&mut driver, "[focuses, next.value]"),
+        json!([0, ""])
+    );
+    evaluate(&mut driver, "middle.value = 'B'");
+    // A replacement with the same label, value and selector must stop the next character.
+    let result =
+        driver.rehearse_recorded_field_progressive(&form, "#east", "Kent", &prior, |_| Ok(()));
+    let state = evaluate(
+        &mut driver,
+        "[middle.isConnected, ...Array.from(document.querySelectorAll('input'), f => f.value)]",
+    );
+    let verified = prior
+        .iter()
+        .map(|capture| driver.verify_recorded_field(capture).is_ok())
+        .collect::<Vec<_>>();
+    let replay = driver.rehearsal_replay_report().unwrap();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    assert!(result.is_err());
+    assert_eq!(state, json!([false, "A", "B", "C", "K"]));
+    assert_eq!(verified, [true, false, true]);
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+fn long_office_form() -> String {
     let mut html =
         String::from(r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,><form>"#);
     for index in 0..130 {
@@ -2117,6 +2180,89 @@ fn recorded_long_form_entry_preserves_prior_answers() {
         ));
     }
     html.push_str("</form>");
+    html
+}
+
+#[test]
+#[ignore = "isolated long form with matched answer lengths and prior counts"]
+fn recorded_long_form_retained_answer_matrix() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/preferences";
+    let html = long_office_form();
+    // Keep the page, target, prior values and scroll destination fixed. Start
+    // each cell with a new browser so no unverified answers carry over.
+    for (count, answer) in [
+        (0, "Os"),
+        (4, "Os"),
+        (4, "Oslo Central"),
+        (0, "Oslo Central"),
+    ] {
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(format!("matrix-{count}-{}", answer.len())),
+            url,
+            &html,
+            None,
+            None,
+        );
+        let form = driver.open(url).unwrap();
+        assert_eq!(form.schema.fields.len(), 130);
+        let mut captures = Vec::new();
+        let mut expected = Vec::new();
+        for (index, value) in [(0, "A"), (32, "B"), (65, "C"), (98, "D")]
+            .into_iter()
+            .take(count)
+        {
+            let id = format!("f{index}");
+            let prior = captures.iter().collect::<Vec<_>>();
+            let capture = driver
+                .rehearse_recorded_field_progressive(
+                    &form,
+                    &format!("#{id}"),
+                    value,
+                    &prior,
+                    |_| Ok(()),
+                )
+                .unwrap();
+            captures.push(capture);
+            expected.push(json!([id, value]));
+        }
+        let prior = captures.iter().collect::<Vec<_>>();
+        driver.begin_recorded_call_timing().unwrap();
+        let started = std::time::Instant::now();
+        let entry =
+            driver.rehearse_recorded_field_progressive(&form, "#f129", answer, &prior, |_| Ok(()));
+        let elapsed = started.elapsed().as_millis();
+        let timing = driver.take_recorded_call_timing().unwrap();
+        println!(
+            "matrix prior={count} chars={} elapsed_ms={elapsed} timing={timing}",
+            answer.len()
+        );
+        assert_eq!(timing["omitted"], 0);
+        driver.verify_recorded_field(&entry.unwrap()).unwrap();
+        for capture in &captures {
+            driver.verify_recorded_field(capture).unwrap();
+        }
+        expected.push(json!(["f129", answer]));
+        let actual = evaluate(
+            &mut driver,
+            "Array.from(document.querySelectorAll('input'), f => [f.id,f.value]).filter(pair=>pair[1])",
+        );
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(actual, json!(expected));
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
+#[test]
+#[ignore = "explicit isolated archive with 130 controls and cumulative answer checks"]
+fn recorded_long_form_entry_preserves_prior_answers() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/history";
+    let html = long_office_form();
     let mut driver = launch_conditional_archive(
         config,
         &python,

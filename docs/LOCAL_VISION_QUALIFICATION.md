@@ -20,6 +20,7 @@ the full release matrix. Run GPU checks separately from builds.
 | Approval or recovery across reveals | [Narrow workspace](#three-reviews-in-a-narrow-workspace) | Earlier values preserved, fresh approval, reopened records |
 | Saved job, interruption or redraw | [Workspace cases](#choosing-a-workspace-case) | Select the specific mutation and compare against an unchanged run |
 | Stop a preview during field inspection | [Compiled preview recovery](g1/FIELD_INSPECTION_STOP_2026-12-28.md) | Cancelled record, reopened copy, field sample and screenshot digest. No model required. |
+| Retain answers on a long page or across frames | [Saved form cases](g1/RETAINED_ANSWER_COST_2026-12-28.md#repeat-on-windows) | Compare key events, native control identities, values and exact attachment bytes. |
 
 ## Career history suggestions
 

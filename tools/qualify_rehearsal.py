@@ -388,35 +388,85 @@ def finish_evidence(evidence: dict, folder: Path, canary=None):
             (folder / 'result.private.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
 
 
-def qualify_long_form(engine: Path, python: Path, files: dict[str, str]) -> int:
-    """Run isolated fictional prefill and long-form readback under the standard Windows job."""
+RECORDED_CASES = {
+    'retained-answers': 'recorded_long_form_retained_answer_matrix',
+    'changed-answer': 'recorded_retained_middle_answer_blocks_entry_when_changed_or_replaced',
+    'nested-attachments': 'planned_navigation_verifies_attachment_bytes_in_a_nested_frame',
+    'parent-change': 'mixed_form_refuses_parent_change_on_hover',
+}
+
+
+def recorded_inputs(folder: Path, engine: Path, files: dict[str, str], case: str) -> Path:
+    """Create one isolated test's input tree. Never reuse another case's paths or digest."""
+    content = folder / 'content'
+    content.mkdir()
+    entry = content / 'index.html'
+    entry.write_text(FIXTURE, encoding='utf-8')
+    config = dict(schema=1, engine_root=str(engine), engine_files=files,
+                  content_root=str(content), content_files={entry.name: digest(entry)},
+                  entry=entry.name, seconds=90)
+    if case == 'nested-attachments':
+        attachments = folder / 'rehearsal-attachments'
+        attachments.mkdir()
+        names = ('sample-resume.pdf', 'sample-cover-letter.pdf')
+        for name, width in zip(names, (612, 595), strict=True):
+            (attachments / name).write_bytes(fictional_pdf(page_width=width))
+        config.update(schema=2, attachments=dict(
+            root=str(attachments), files={name: digest(attachments / name) for name in names}))
+    path = folder / 'configuration.private.json'
+    path.write_text(json.dumps(config), encoding='utf-8')
+    return path
+
+
+def qualify_form_case(engine: Path, python: Path, files: dict[str, str], case: str | None) -> int:
+    """Run one named, isolated form check under the standard Windows job."""
     target = REPO / 'target'
     shell = shutil.which('pwsh')
     if not shell or not engine.resolve(strict=True).is_relative_to(target.resolve(strict=True)):
-        raise ValueError('Long-form checks require PowerShell 7 and an engine under target')
-    test = 'isolated_long_form_checks_late_changes'
+        raise ValueError('Form checks require PowerShell 7 and an engine under target')
+    test = RECORDED_CASES[case] if case else 'isolated_long_form_checks_late_changes'
     build = REPO / 'apps/web_app/scripts/build-windows.ps1'
     command = [shell, '-NoProfile', '-NonInteractive', '-File', str(build),
                '-Test', '-TestFilter', test, '-Ignored', '-NoCapture']
-    environment = dict(os.environ, WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
-                       WAYPOINT_NATIVE_VISION_BROWSER=str(engine), WAYPOINT_PDF_PYTHON=str(python),
-                       CARGO_BUILD_JOBS='2', CARGO_INCREMENTAL='0', CARGO_TERM_COLOR='never')
+    environment = {k: v for k, v in os.environ.items() if not k.startswith(('WAYPOINT_', 'SJS_STRATA_'))}
+    environment.update(WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY='1', CARGO_BUILD_JOBS='1',
+                       CARGO_INCREMENTAL='0', CARGO_TERM_COLOR='never', PYTHONUTF8='1')
     sources = [Path(__file__), build, REPO / 'apps/web_app/src/form_preview.rs',
                REPO / 'apps/web_app/tests/form-long-review.html', REPO / 'crates/waypoint_browser/src/lib.rs',
                REPO / 'crates/waypoint_browser/src/single_choice.js',
                REPO / 'crates/waypoint_browser/src/rehearsal_worker.py',
                REPO / 'apps/web_app/src/suggestions.rs', REPO / 'crates/waypoint_browser/src/form_label_context.rs']
+    if case:
+        command.append('-BrowserLibrary')
+        sources = [Path(__file__), build, REPO / 'tools/owned_process.py', REPO / 'Cargo.lock',
+                   REPO / 'crates/waypoint_applications/src/driver.rs',
+                   REPO / 'crates/waypoint_browser/Cargo.toml']
+        sources.extend(p for p in (REPO / 'crates/waypoint_browser/src').rglob('*')
+                       if p.suffix in {'.rs', '.js', '.py'})
+    else:
+        environment.update(WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
+                           WAYPOINT_NATIVE_VISION_BROWSER=str(engine), WAYPOINT_PDF_PYTHON=str(python))
     hashes = {p.relative_to(REPO).as_posix(): digest(p) for p in sources}
     folder = Path(tempfile.mkdtemp(dir=target, prefix='long-check-'))
     print(folder, flush=True)
     log = folder / 'native.private.log'
     receipt = {'complete': False, 'test': test, 'engine_files': files, 'source_sha256': hashes}
     try:
-        run_with_private_scratch(command, environment, log, receipt, 360, 12 * 1024**3, 5 * 1024**3)
+        if case:
+            config = recorded_inputs(folder, engine, files, case)
+            receipt['config_sha256'] = digest(config)
+            environment.update(WAYPOINT_REHEARSAL_CONFIG=str(config), WAYPOINT_REHEARSAL_PYTHON=str(python),
+                               WAYPOINT_REHEARSAL_CONFIG_SHA256=receipt['config_sha256'])
+        run_with_private_scratch(command, environment, log, receipt, 360,
+                                 (4 if case else 12) * 1024**3, physical_reserve_bytes())
         if receipt['run']['exit_code'] or inventory(engine) != files or any(
                 digest(REPO / path) != value for path, value in hashes.items()):
-            raise RuntimeError('Long-form review failed or inputs changed. Inspect ' + str(log))
-        receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
+            raise RuntimeError('Form check failed or inputs changed. Inspect ' + str(log))
+        text = log.read_text(encoding='utf-8')
+        if case and (digest(config) != receipt['config_sha256']
+                     or f'test recorded_navigation_qualification::{test} ...' not in text):
+            raise RuntimeError('Recorded form configuration changed or test identity is missing')
+        receipt['tests'] = test_denominator(text, 'rust', 1)
         receipt['complete'] = True
         return 0
     finally:
@@ -435,8 +485,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, required=True)
     parser.add_argument('--python', type=Path, default=Path(sys.executable))
-    parser.add_argument('--long-form-only', action='store_true',
-                        help='Prefill three blanks among 130 fictional controls and reject a late discrepancy offline')
+    selected = parser.add_mutually_exclusive_group()
+    selected.add_argument('--long-form-only', action='store_true',
+                          help='Prefill three blanks among 130 fictional controls and reject a late discrepancy offline')
+    selected.add_argument('--recorded-case', choices=RECORDED_CASES,
+                          help='Run one saved-form browser test with fresh fictional inputs')
     parser.add_argument('--network-controls', action='store_true',
         help='Run the matched unrestricted browser comparisons on a dedicated Windows runner (session 0)')
     parser.add_argument('--public-egress', action='store_true',
@@ -446,15 +499,15 @@ def main() -> int:
         parser.error('This qualification requires 64-bit Windows')
     session_id = windows_session_id()
     network_controls = args.network_controls or args.public_egress
-    if args.long_form_only and network_controls:
-        parser.error('The long-form check is isolated and cannot run network controls')
+    if (args.long_form_only or args.recorded_case) and network_controls:
+        parser.error('Isolated form checks cannot run network controls')
     if network_controls and session_id != 0:
         parser.error('Unrestricted browser controls require a non-interactive Windows session (session 0).')
     if not args.python.is_absolute() or not args.python.is_file():
         parser.error('Python must be an explicit absolute executable')
     files = inventory(args.engine)
-    if args.long_form_only:
-        return qualify_long_form(args.engine, args.python, files)
+    if args.long_form_only or args.recorded_case:
+        return qualify_form_case(args.engine, args.python, files, args.recorded_case)
     cargo = shutil.which('cargo')
     if not cargo:
         parser.error('Cargo is required for the Rust integration checks')

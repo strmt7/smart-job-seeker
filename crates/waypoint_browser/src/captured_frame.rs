@@ -285,11 +285,9 @@ impl RecordedNavigation<'_> {
                 return Err(review().into());
             }
         }
-        for capture in self.entries {
-            driver
-                .verify_recorded_field(capture)
-                .map_err(ClickFailure::FieldChanged)?;
-        }
+        driver
+            .verify_recorded_fields(self.entries)
+            .map_err(ClickFailure::FieldChanged)?;
         if driver.recorded_field_backend(selector)? != self.button {
             return Err(review().into());
         }
@@ -1269,10 +1267,7 @@ impl CdpDriver {
             if self.inspect_current()? != *before || self.recorded_document()? != document {
                 return Ok(Stopped(DocumentChanged));
             }
-            if verified_fields
-                .iter()
-                .any(|capture| self.verify_recorded_field(capture).is_err())
-            {
+            if self.verify_recorded_fields(verified_fields).is_err() {
                 return Ok(Stopped(FieldChanged));
             }
             if let Some(reason) = replay_stop(self)? {
@@ -1389,11 +1384,7 @@ impl CdpDriver {
                         && prior.on_container == inline.is_none()
                         && prior.schema == before.schema.schema_hash_input()
                 });
-                if baseline.is_some()
-                    && verified_fields
-                        .iter()
-                        .any(|capture| self.verify_recorded_field(capture).is_err())
-                {
+                if baseline.is_some() && self.verify_recorded_fields(verified_fields).is_err() {
                     return Ok(Stopped(FieldChanged));
                 }
                 let options = controls
@@ -1507,10 +1498,7 @@ impl CdpDriver {
         if self.recorded_document()? != document || self.inspect_current()? != *before {
             return Ok(Stopped(DocumentChanged));
         }
-        if verified_fields
-            .iter()
-            .any(|capture| self.verify_recorded_field(capture).is_err())
-        {
+        if self.verify_recorded_fields(verified_fields).is_err() {
             return Ok(Stopped(FieldChanged));
         }
         if let Some(scope) = &embedded_fields {
@@ -2184,9 +2172,7 @@ impl CdpDriver {
         if self.inspect_current()? != *form {
             return Err(review_combobox());
         }
-        for capture in verified_fields {
-            self.verify_recorded_field(capture)?;
-        }
+        self.verify_recorded_fields(verified_fields)?;
         let (options, open) = self.load_recorded_combobox_options(
             RecordedChoiceTarget {
                 selector,
@@ -2209,9 +2195,7 @@ impl CdpDriver {
         {
             return Err(review_combobox());
         }
-        for capture in verified_fields {
-            self.verify_recorded_field(capture)?;
-        }
+        self.verify_recorded_fields(verified_fields)?;
         if !stable(self)? {
             return Err(review_combobox());
         }
@@ -2594,9 +2578,7 @@ impl CdpDriver {
             return Err(review());
         }
         self.stop_if_non_read_request_observed(network_before)?;
-        for capture in verified_fields {
-            self.verify_recorded_field(capture)?;
-        }
+        self.verify_recorded_fields(verified_fields)?;
         #[cfg(windows)]
         self.verify_recorded_transport_activity(Some(transport_before))?;
         let mut choice_state = crate::conditional_field::RecordedChoiceState::default();
@@ -2879,9 +2861,7 @@ impl CdpDriver {
                     "The edited control changed its native identity during entry".into(),
                 ));
             }
-            for capture in verified_fields {
-                self.verify_recorded_field(capture)?;
-            }
+            self.verify_recorded_fields(verified_fields)?;
             current
         } else {
             check_scope(self, "after field entry")?;
@@ -3340,6 +3320,20 @@ impl CdpDriver {
         capture: &RecordedFieldCapture,
     ) -> Result<(), DriverError> {
         self.verify_recorded_field_state(capture).map(|_| ())
+    }
+
+    /// Recheck the retained answers at a single action boundary. An empty
+    /// set has no work here. Typing and menu checks that also need the
+    /// current target call `recheck_recorded_answers` directly, even when
+    /// there are no earlier answers. Never reuse a snapshot across actions.
+    fn verify_recorded_fields(
+        &mut self,
+        entries: &[&RecordedFieldCapture],
+    ) -> Result<(), DriverError> {
+        if !entries.is_empty() {
+            self.recheck_recorded_answers(entries)?;
+        }
+        Ok(())
     }
 
     /// Re-read all retained values, then bind them to one current form snapshot.

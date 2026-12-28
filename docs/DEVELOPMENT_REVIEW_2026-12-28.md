@@ -32,6 +32,9 @@ assessment. It did not revalidate every source line or run every suite.
    [experiment](g1/ENTRY_AND_RECOVERY_2026-12-28.md). The subsequent
    [long-form test](g1/LONG_FORM_INSPECTION_2026-12-28.md) finished five
    entries on a 130-control page twice, after two earlier timeouts.
+   The [matched check](g1/RETAINED_ANSWER_COST_2026-12-28.md) removed
+   six repeated page scans when checking four earlier answers. The
+   longer entry still took about 11 seconds on the first revised run.
 2. **Recovery.** The saved review could display the original image, but
    an aggregate report could not establish which changed answer it showed.
    The grader now links the observed warning to the stopped section,

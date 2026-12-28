@@ -1,5 +1,6 @@
 """Qualification summaries must prove that the selected live tests ran."""
 import importlib.util
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -15,6 +16,42 @@ with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import qualify_history_ui
     from native_qualification_profile import NativeQualificationProfile
     from qualify_document_journey import verify_browser_runtimes
+
+
+class TestRecordedCases(unittest.TestCase):
+    def test_attachment_inputs_are_distinct_and_local_to_the_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for case in ('nested-attachments', 'parent-change'):
+                folder = root / case
+                folder.mkdir()
+                path = qualification.recorded_inputs(folder, root, {}, case)
+                config = json.loads(path.read_bytes())
+                self.assertEqual(config['content_files']['index.html'],
+                                 qualification.digest(folder / 'content/index.html'))
+                if case == 'parent-change':
+                    self.assertNotIn('attachments', config)
+                    self.assertEqual(config['schema'], 1)
+                    continue
+                self.assertEqual(config['schema'], 2)
+                material = config['attachments']
+                self.assertEqual(Path(material['root']), folder / 'rehearsal-attachments')
+                self.assertEqual(set(material['files']), {'sample-resume.pdf', 'sample-cover-letter.pdf'})
+                self.assertEqual(len(set(material['files'].values())), 2)
+                for name, expected in material['files'].items():
+                    self.assertEqual(qualification.digest(Path(material['root']) / name), expected)
+
+    def test_recorded_cases_are_isolated_and_named(self):
+        for extra in (['retained-answers', '--network-controls'], ['parent-change', '--public-egress'],
+                      ['changed-answer', '--long-form-only'], ['arbitrary']):
+            with self.subTest(extra=extra), patch.object(qualification, 'os', SimpleNamespace(name='nt')), \
+                    patch.object(qualification, 'windows_session_id', return_value=0), \
+                    patch.object(sys, 'argv', ['check', '--engine', 'unused', '--recorded-case', *extra]), \
+                    patch.object(sys, 'stderr'), patch.object(qualification, 'inventory') as inventory:
+                with self.assertRaises(SystemExit) as failure:
+                    qualification.main()
+                self.assertEqual(failure.exception.code, 2)
+                inventory.assert_not_called()
 
 
 class TestDocumentNativeProof(unittest.TestCase):
