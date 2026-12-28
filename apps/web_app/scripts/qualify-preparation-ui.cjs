@@ -331,6 +331,24 @@ async function qualify() {
         cleanup_pending:false,rendered_external_requests:external.length,page_errors:errors.length};
     };
 
+    async function verifyScreenshot(detail, button, expected) {
+      await detail.getByRole('button',{name:button,exact:true}).click();
+      const image = detail.locator('img.attempt-screenshot:visible');
+      await image.waitFor({state:'visible'});
+      const {src,width,height} = await image.evaluate(async node => {
+        await node.decode();
+        return {src:node.currentSrc,width:node.naturalWidth,height:node.naturalHeight};
+      });
+      assert(src.startsWith('data:image/png;base64,'));
+      const hash = createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex');
+      assert.equal(hash,expected.sha256);
+      if (expected.final_summary?.document_image) {
+        const size = expected.final_summary.document_image;
+        assert.deepEqual([width,height],[size.width,size.height]);
+      }
+      return hash;
+    }
+
     // Check the saved record through its own workspace after process restart.
     // An earlier answer may have changed while opening a later conditional field.
     const verifyChangedEntry = async preview => {
@@ -369,28 +387,15 @@ async function qualify() {
         await press('Back to field');
         assert.equal(await select.inputValue(),String(entry.view - 1));
       }
-      async function verifyScreenshot(button, expected) {
-        await press(button);
-        const image = detail.locator('img.attempt-screenshot:visible');
-        await image.waitFor({state:'visible'});
-        const src = await image.evaluate(async node => {
-          await node.decode();
-          return node.currentSrc;
-        });
-        assert(src.startsWith('data:image/png;base64,'));
-        const hash = createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex');
-        assert.equal(hash,expected.sha256);
-        return hash;
-      }
       const last = fields.at(-1);
       if (last.status === 'entry_unverified' && last.failure_observation?.status === 'observed'
           && last.view === stop.view && !last.sensitive && last.image && last.image !== entry.image
           && preview.views.at(-1).fields.some(f => f.label === last.label && ['text','select'].includes(f.kind)
             && !f.sensitive && !f.label_truncated && f.control?.selector === last.control?.selector)) {
-        await verifyScreenshot('Last screenshot',last);
+        await verifyScreenshot(detail,'Last screenshot',last);
         assert(await warning.isVisible());
       }
-      const hash = await verifyScreenshot('Original screenshot',entry);
+      const hash = await verifyScreenshot(detail,'Original screenshot',entry);
       assert(await detail.getByAltText(`Saved view of ${label}`,{exact:true}).isVisible());
       assert(await warning.isVisible());
       assert.equal(await detail.getByText('Summary answers verified',{exact:true}).count(),0);
@@ -456,7 +461,8 @@ async function qualify() {
       await page.setViewportSize({width:390,height:844});
       await page.getByText('Summary answers verified',{exact:true}).waitFor({state:'visible'});
       await page.locator('.source-copy').screenshot({path:path.join(display,'verified-reopen-narrow.private.png')});
-      await page.getByRole('button',{name:'View overview image',exact:true}).click();
+      const fullPage = captures.at(-1).final_summary?.document_image?.scope === 'scrolling_root';
+      await page.getByRole('button',{name:fullPage ? 'View full page' : 'View overview image',exact:true}).click();
       const image = page.locator('.source-copy-result img.inspectable-image');
       await image.waitFor({state:'visible'});
       await page.waitForFunction(() => document.querySelector('.source-copy-result img.inspectable-image')?.naturalWidth > 0);
@@ -612,7 +618,18 @@ async function qualify() {
       page = await openPage(workspace,true);
       await openJob();
       const reopened = await verifyReopened(terminal);
-      const changed = await verifyChangedEntry(reopened.result.preview);
+      const savedPreview = reopened.result.preview;
+      const changed = await verifyChangedEntry(savedPreview);
+      const review = savedPreview.views.at(-1);
+      let documentHash;
+      if (review?.final_summary?.document_image?.scope === 'scrolling_root') {
+        const detail = page.locator('.source-copy');
+        const select = detail.getByLabel('Saved page view',{exact:true});
+        await select.selectOption(String(savedPreview.views.length - 1));
+        documentHash = await verifyScreenshot(detail,'View full page',review);
+        const status = review.final_review ? 'Summary answers verified' : 'Summary needs review';
+        assert(await detail.getByText(status,{exact:true}).isVisible());
+      }
       await page.locator('.source-copy').screenshot({path:path.join(root,'reopened-preparation.private.png')});
       if (isolated) {
         assert.equal(isolated.result.starts, 1);
@@ -626,6 +643,7 @@ async function qualify() {
       assert.deepEqual(errors,[]);
       evidence = {task_id:started.task_id,preparation:before.preparation,terminal:terminal.status,
         ...(changed ? {changed_entry_review:changed} : {}),
+        ...(documentHash ? {review_document_sha256:documentHash} : {}),
         saved_source:reopened.source_page,candidate_snapshot_sha256:reopened.candidate_snapshot_sha256,
         workspace_reopened:true,active_history_reloaded:withHistory && !unavailableModel,
         active_contacts_reloaded:withContacts && withFrozenInputs && !unavailableModel,

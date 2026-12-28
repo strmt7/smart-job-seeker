@@ -68,7 +68,14 @@ measured up to eight earlier answers. An independent
 [screenshot experiment](g1/WHOLE_PAGE_REVIEW_2026-12-28.md) found that
 seeing the footer changed one incorrect final-review decision. This
 motivated a scrolling document capture and a second check after
-inference. The compiled rehearsals predate that change.
+inference. The six compiled rehearsals predate that change.
+
+The [scrolling pair](g1/WHOLE_PAGE_REVIEW_2026-12-28.md#compiled-follow-up)
+then separated step recognition from answer verification. Both steps
+were identified correctly. The final review failed twice because Muse
+reported one printed answer twice. Three prompt variants did not resolve
+it. Both reopened images matched their originals. An image match does
+not make the answer correct.
 
 ## Implementation sequence
 
@@ -79,7 +86,7 @@ failure class, teardown and exact artifact identities at each step.
 
 | Priority and scope | Next engineering work | Evidence needed before advancing |
 | --- | --- | --- |
-| 1 · R03, R04 · recorded entry | Compare a genuine final review with a visually identical intermediate step whose only cue is below the fold. Use the compiled app and reopen both. Repeat with clipped child frames, an independent scroller, changed footers and pages larger than one image. | Bind each screenshot and exact answer to its own page and control. Verify that only the complete final step qualifies. Keep prior invalidations, wrong actions and incomplete attempts visible. |
+| 1 · R03, R04 · recorded entry | Freeze sparse single rows, real repeated rows, unrelated extras and offscreen answers. Compare separate page classification and row transcription with the current joint read on the same images. Then test clipped frames, independent scrolling, footer changes and oversized pages. | Preserve contradictions and originals. Reject ambiguous and extra rows. Require exact answers and the right step after reopening. Keep prior invalidations, wrong actions and incomplete attempts visible. |
 | 2 · R01, R13 · runtime and cost | Test a reset during the first Unicode insertion. Measure frame remounts and cancellation inside an outstanding browser request. Separate protocol calls, startup, model time and storage. | Preserve every mutation refusal and the stable case on matched inputs. Cancel while busy, recover only the same durable task and prove child exit, memory headroom and scratch cleanup. |
 | 3 · R02 · independent evidence | Obtain a separately curated, frozen schema 6 corpus. Verify permissions, family ancestry and archive bytes against every development exposure. Pin settings and keep expected answers outside model input. | Apply the [existing decision criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md#candidate-assessment-and-stop-rules--r14). At least 60 eligible journeys, ten families and 24 deliberate stops. Report exclusions, family rates and uncertainty. A failed blind case becomes regression material for the next revision. |
 | 4 · R05 · external effects | Test actual product routes against fictional receivers for input, attachment, navigation, cancellation and reconnection. Exercise revoked, changed and consumed approval bindings. | Demonstrate prevention before any unapproved effect, including script-triggered writes. Preserve ambiguous outcomes across restart. Keep real sites read-only. |

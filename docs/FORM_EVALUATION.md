@@ -819,6 +819,12 @@ and `scroll-final` must verify the answer and reopen. Check the actual
 PNG dimensions against `final_summary.document_image`, the footer text,
 the model's phase, the native recheck and the reopened state. An early
 failure or a missing phase cannot establish that the model used the footer.
+On a scrolling root review the panel opens **View full page** after
+restart and checks the decoded dimensions and the SHA-256 of the PNG.
+The grader checks `review_document_sha256` against the last review and
+the retained image. It counts `review_documents_reopened` separately.
+Historical receipts without this observation receive no reopen credit.
+Opening the image never changes the answer grade.
 Record the [whole-page comparison](g1/WHOLE_PAGE_REVIEW_2026-12-28.md)
 separately from held-out results.
 

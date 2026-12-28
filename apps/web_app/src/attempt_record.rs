@@ -1261,7 +1261,7 @@ fn verify_review_images(
         }
         let path = folder.join(name);
         let limit = remaining.min(MAX_SCREENSHOT_BYTES);
-        // Keep only the two zoom inputs. Compare the same bytes we hashed.
+        // Retain only images that need decoding. Compare the same bytes we hashed.
         let (digest, bytes, data) = if retain {
             let data = crate::recorded_preview::read(&path, limit).ok()?;
             (waypoint_domain::sha256_hex(&data), data.len(), data)
@@ -1272,7 +1272,25 @@ fn verify_review_images(
         remaining = remaining.checked_sub(bytes)?;
         (bytes >= 8 && image["sha256"] == digest).then_some(data)
     };
-    if let Some(overview) = view["final_summary"].get("overview_image") {
+    let summary = &view["final_summary"];
+    if let Some(document) = summary.get("document_image") {
+        if view["kind"] != "page"
+            || view["review_observation"] != true
+            || summary["scope"] != "offline_saved_summary"
+            || document["scope"] != "scrolling_root"
+            || summary.get("overview_image").is_some()
+        {
+            return Err(Overview);
+        }
+        let original = checked_image(view, true).ok_or(Overview)?;
+        let (width, height) =
+            crate::recorded_pixels::review_dimensions(&original).map_err(|_| Overview)?;
+        if document["width"].as_f64() != Some(f64::from(width))
+            || document["height"].as_f64() != Some(f64::from(height))
+        {
+            return Err(Overview);
+        }
+    } else if let Some(overview) = summary.get("overview_image") {
         if overview["source_sha256"] != view["sha256"]
             || overview["layout"] != "white_margin_2x"
             || overview.get("selection").is_some_and(|s| s != "automatic")
@@ -3927,6 +3945,43 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn scrolling_review_requires_the_whole_recorded_page() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("screenshots");
+        fs::create_dir(&folder).unwrap();
+        let image =
+            crate::recorded_pixels::write_image(&[255; 36], 3, 4, png::ColorType::Rgb).unwrap();
+        let data = STANDARD.decode(image).unwrap();
+        let path = folder.join("0001.png");
+        fs::write(&path, &data).unwrap();
+        let mut view = json!({"kind":"page","review_observation":true,
+            "image":"0001.png","sha256":waypoint_domain::sha256_hex(&data),
+            "final_summary":{"scope":"offline_saved_summary",
+                "document_image":{"scope":"scrolling_root","width":3.0,"height":4}}});
+        let check =
+            |view: &Value| verify_final_review_images(&folder, std::slice::from_ref(view), &[]);
+        check(&view).unwrap();
+        for (key, value) in [
+            ("/kind", json!("frame")),
+            ("/review_observation", json!(false)),
+            ("/final_summary/document_image/width", json!("3")),
+            ("/final_summary/document_image/height", json!(2)),
+            ("/final_summary/document_image/scope", json!("viewport")),
+        ] {
+            let mut changed = view.clone();
+            *changed.pointer_mut(key).unwrap() = value;
+            assert!(matches!(check(&changed), Err(ReviewImageIssue::Overview)));
+        }
+        let mut mixed = view.clone();
+        mixed["final_summary"]["overview_image"] = json!({});
+        assert!(check(&mixed).is_err());
+        let truncated = &data[..33];
+        fs::write(path, truncated).unwrap();
+        view["sha256"] = json!(waypoint_domain::sha256_hex(truncated));
+        assert!(matches!(check(&view), Err(ReviewImageIssue::Overview)));
+    }
 
     #[test]
     fn final_review_images_require_distinct_bound_files() {

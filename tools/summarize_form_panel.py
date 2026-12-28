@@ -23,6 +23,7 @@ from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES
                                     preparation_source_digest,
                                     private_file, private_object, verify_seeded_candidate, verify_strata_workspace)
 from qualify_rehearsal import INTERRUPTION_REASONS
+from verify_grouped_pixels import grouped_png_size
 
 REPO = Path(__file__).resolve().parents[1]
 # Match waypoint_store::source_runs::SOURCE_SUMMARY_BYTES.
@@ -386,6 +387,7 @@ def counts(rows):
     manual = len(rows) - len(eligible)
     verified_manual = outcomes['verified_declared_manual_review']
     reopened = sum(row.get('changed_entry_reopened') is True for row in rows)
+    pages = sum(row.get('review_document_reopened') is True for row in rows)
     resources = resource_summary(rows)
     return {
         **({'resources': resources} if resources else {}),
@@ -407,6 +409,7 @@ def counts(rows):
         'manual_review_rates': review_rates('manual', verified_manual, manual, scored - eligible_scored),
         'unqualified_journeys': outcomes['not_qualified'],
         **({'changed_entries_reopened': reopened} if reopened else {}),
+        **({'review_documents_reopened': pages} if pages else {}),
         'harness_failures': outcomes['harness_failure'],
         **({'refused_launches': dict(refused)} if refused else {}),
         'interruptions': dict(Counter(row['interruption_reason'] for row in rows if 'interruption_reason' in row)),
@@ -729,6 +732,29 @@ def check_manual_replay(row, preview):
         row['issues'] = [*row['issues'], 'Manual stop lacks evidence that replay served an archived response']
 
 
+def verify_document_reopen(preview, recovery, screenshots):
+    """Bind the reopened full-page image to the terminal review and retained PNG.
+
+    An older receipt without a rendered observation gets no diagnostic.
+    A match does not affect the answer grade or the application's review status.
+    """
+    if 'review_document_sha256' not in recovery:
+        return False
+    views = preview['views']
+    view = views[-1] if views else {}
+    summary = view.get('final_summary')
+    if (view.get('kind') != 'page' or view.get('review_observation') is not True
+            or not isinstance(summary, dict) or summary.get('scope') != 'offline_saved_summary'
+            or 'overview_image' in summary or view.get('sha256') != recovery['review_document_sha256']):
+        raise ValueError('Reopened page differs from the terminal review')
+    width, height = grouped_png_size(retained_image(view, screenshots))
+    document = summary.get('document_image')
+    if (not isinstance(document, dict) or document.get('scope') != 'scrolling_root'
+            or not exact_count(document.get('width'), width) or not exact_count(document.get('height'), height)):
+        raise ValueError('Reopened page differs from the recorded document size or scope')
+    return True
+
+
 def verify_changed_entry_reopen(preview, recovery, screenshots):
     """Bind the reopened warning to its original image and terminal stop.
 
@@ -958,6 +984,8 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
         check_manual_replay(result, terminal['result']['preview'])
         if verify_changed_entry_reopen(terminal['result']['preview'], recovery, record / 'screenshots'):
             result['changed_entry_reopened'] = True
+        if verify_document_reopen(terminal['result']['preview'], recovery, record / 'screenshots'):
+            result['review_document_reopened'] = True
         result['model_unused'] = unused
         result['enlarged_text_details'] = grade.get('enlarged_text_details', 0)
         result['enlarged_readbacks'] = grade.get('enlarged_readbacks', 0)

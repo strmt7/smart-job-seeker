@@ -784,7 +784,11 @@
       if (!supportedView(view)) return;
       const reviewOnly = view.review_observation === true;
       const summary = reviewOnly && view.final_summary?.scope === 'offline_saved_summary' ? view.final_summary : null;
-      show.textContent = summary ? 'View overview image' : 'View image';
+      const page = summary?.document_image;
+      const fullPage = view.kind === 'page' && page?.scope === 'scrolling_root'
+        && [page.width,page.height].every(size => Number.isSafeInteger(size) && size > 0)
+        && imagesIntact && savedImageReference(view) && !summary.overview_image;
+      show.textContent = fullPage ? 'View full page' : summary ? 'View overview image' : 'View image';
       const verifiedSummary = Number(select.value) === verifiedReview;
       const summaryLabel = verifiedSummary ? 'Summary answers verified' : 'Summary needs review';
       if (stopNotice) {
@@ -845,15 +849,21 @@
         if (!stopNotice) details.append(el('p', summaryLabel, verifiedSummary ? 'footnote' : 'review-label'));
         if (imagesIntact && expected !== null && matched !== null
             && (verifiedSummary || matched < expected)) {
-          const progress = expected === 1 && matched === 1 ? 'One prepared answer'
-            : `${matched} of ${expected} prepared ${expected === 1 ? 'answer' : 'answers'}`;
-          details.append(el('p', `${progress} verified in the saved summary.`, 'footnote'));
+          const progress = expected === 1
+            ? matched === 1 ? 'The answer matches the saved summary.' : 'We couldn’t verify the answer in the saved summary.'
+            : `${matched} of ${expected} prepared answers verified in the saved summary.`;
+          details.append(el('p', progress, 'footnote'));
         }
         const checkedFiles = count(summary.attachment_matched_count);
         if (imagesIntact && checkedFiles > 0 && matched !== null && checkedFiles <= matched) {
           details.append(el('p', `${checkedFiles} ${checkedFiles === 1 ? 'attachment matches its' : 'attachments match their'} prepared PDF${checkedFiles === 1 ? '' : 's'}.`, 'footnote'));
         }
-        if (typeof summary.reason === 'string') details.append(el('p', summary.reason.slice(0, 500), 'footnote'));
+        if (typeof summary.reason === 'string') {
+          const reason = summary.reason === 'The image did not establish a final application review screen'
+            ? 'We couldn’t confirm this was the final step. Check the page for more instructions.'
+            : summary.reason.slice(0, 500);
+          details.append(el('p', reason, 'footnote'));
+        }
         if (!verifiedSummary && Array.isArray(summary.comparisons)) {
           const reasons = {
             prepared_label_ambiguous: 'Repeated prepared label',
@@ -862,7 +872,7 @@
             native_value_differs: 'Summary value differs',
             outside_review_image: 'Outside the saved image',
             missing_from_image_read: 'Unreadable in the saved image',
-            visual_label_ambiguous: 'Image check found more than one match',
+            visual_label_ambiguous: 'More than one match in the screenshot. Check this answer.',
             visual_value_differs: 'Visible value differs',
             attachment_content_unverified: 'Attachment contents need review',
           };
@@ -1152,7 +1162,7 @@
               imageActions.className = 'source-copy-actions';
               imageActions.append(savedViewButton('View saved summary', reviewIndex));
             } else {
-              details.append(savedViewButton(reachedReview ? 'Open final review' : 'Open review view', reviewIndex));
+              details.append(savedViewButton(reachedReview ? 'Open final review' : 'Review saved page', reviewIndex));
             }
           }
         }

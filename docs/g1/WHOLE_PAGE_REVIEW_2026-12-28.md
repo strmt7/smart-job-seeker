@@ -118,4 +118,89 @@ The first attempt was refused before the seed stage. Windows reported
 the system reserve. No child started for that stage, all 2,009 staged
 items were removed, and the private receipt was retained under
 `preparation-panel-6epsh6iz`. This is a host interruption, with no case
-outcome. Use the same frozen pair when there is headroom.
+outcome.
+
+On the next run (`cjmd_7id`, revision `c9d2e770`) both cases entered
+the correct city, showed the review and reopened. Both screenshots were
+1280 × 1056. The first 900 rows matched pixel for pixel. Differences
+appeared only at y = 970–993. The model distinguished the final review
+from the intermediate step, and both native rechecks passed.
+
+| Case | Expected | Observed | UI seconds |
+|---|---|---|---:|
+| scroll-final | Verified final review | One city drawn, two identical observations. Stopped for review. | 184.242 |
+| scroll-step | Manual review | One observation, intermediate screen. Stopped for review. | 155.920 |
+
+This is **0/1 final reviews**, **1/1 expected manual outcomes**, two
+correct field entries and zero false readiness claims. Reopening the
+workspace did not yet check the rendered document bytes. The browser
+and UI completed normally. The panel exited unsuccessfully because of
+the unqualified final review.
+
+| Local evidence | SHA-256 |
+|---|---|
+| Compiled executable | `24c1d4bcc856ead5e0f94b6186b3bb21a46a0a3705f900e76f4ee6f828a1876a` |
+| Final receipt | `0be304c5a0afd5b4ffbccb7182b79ad887c55fd24da4b1a3d87096e9c785f236` |
+| Intermediate receipt | `fccb5308db58291a0c4b3e1b299b462ecf7c04f4d52b5f49e635abf8084d4abb` |
+| Independent regrade | `d670612e1bbe3bd615a5bfec739cd73a152ff73bd720c9b902e4aafdc603eb7b` |
+
+### Can a different reading instruction fix this?
+
+The [olmOCR study](https://olmocr.im/docs/olmocr.pdf) and reports from
+[WeKnora](https://github.com/Tencent/WeKnora/issues/4242) and
+[GLM-OCR](https://github.com/zai-org/GLM-OCR/issues/240) describe prompt
+sensitivity and repeated or missing text in other models. The reports
+suggest tests but do not diagnose Muse.
+
+The installed worker reproduced the duplicate on the retained final
+image without the browser. A shorter instruction emphasizing distinct
+locations still returned two cities and incorrectly added the page title
+to the section path. It preserved all 18 rows on the three earlier full
+pages and correctly read the intermediate screenshot. We rejected that
+change. Removing duplicate observations in postprocessing could conceal
+genuinely repeated fields. The comparison still rejects ambiguity.
+Local probe `reading-ifn9g68o` retained six responses with combined SHA-256
+`fc6c78756a06f7e5a8f13b84d09a8897a5130a8cd4462bafe52ab5ec02001fb1`.
+
+Two more paired probes kept the entire input PNG and the same model
+settings. Neither change was adopted.
+
+| Probe | Final page | Intermediate page | Response file SHA-256 |
+|---|---|---|---|
+| `reading-d04ozr_h`, add the vertical ranges of non-white pixels | Extra ungrouped city | Correct | `c4ead5affa81798e62b55503e69411d46b6d3ac6ee412577cad4df1c8ff4ce59` |
+| `reading-wd4hgpwq`, request transcription before phase | Repeated city | Extra city with an empty value | `0c04ea300759a87301f83f61aa6c0cf39df68a6d96d688bc6b99cb168d0eb431` |
+
+Both probes classified both steps correctly. In the first probe the
+pixel bands were identical for both images and contained no text. In the
+second, the prompt and required-property order changed together. These
+are development observations on one layout. They do not isolate a
+decoder fault or establish that a shared setting should change.
+
+### Reopened page verification
+
+The next compiled run, `5g05lldo`, kept the original prompt, installation
+and images. Both cases reopened the same attempt, selected its review and
+used **View full page**. The browser decoded each PNG at 1280 × 1056.
+The SHA-256 of each displayed PNG matched its own earlier capture. The
+independent grader found two reopened documents, two verified entries,
+one correct manual stop, one failed final review and no false readiness.
+The same city was still reported twice on the final screen. These are
+repeats of the same cases, not two new examples. UI times were 151.877 s
+and 145.880 s respectively for the final and intermediate case.
+
+Both runs reported zero external requests from the workspace and zero
+page errors. The model worker's lowest available RAM sample was
+14,197,489,664 bytes across this pair. Each run removed 2,009 staged
+items. Reopening an eligible final review now also checks the PNG
+against the recorded dimensions in Rust. The positive and corrupted
+image tests exercise that path separately. Neither of the two compiled
+examples reached a verified final review. A subsequent wording change
+for one unverified answer and the intermediate step passed the UI tests.
+
+| Local evidence | SHA-256 |
+|---|---|
+| Compiled executable | `b3a75763e3f3c26ad861ab62f945986cd26a60d1a4bc866f74f4929601c71dee` |
+| Compiled source | `699fbbf8536022daf7ef994ed8b06a095c4bfff81dc9b10cde0897aa4b00a1c4` |
+| Final receipt | `0667d0b70c0fdf8dda6670d49cd7b6660c30e9b00c746393589269f441d4beb3` |
+| Intermediate receipt | `3f921eb0429270d51a0fd968d7faae2dfa69b3bed71e57a37cd5e6d557055157` |
+| Independent regrade | `b4577747f19d056959fe86a34401d86cac83f2bad085783158c8024aab59d2cd` |

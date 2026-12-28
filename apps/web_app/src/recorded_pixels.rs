@@ -27,6 +27,14 @@ fn decode_png(bytes: &[u8]) -> Result<(Vec<u8>, OutputInfo), String> {
     bounded_raster(bytes)?.ok_or_else(|| "Focused PNG exceeds its raster budget".into())
 }
 
+/// Return the size of the complete, bounded review PNG, including offscreen content.
+/// A header alone cannot establish that the saved page can be displayed.
+pub(crate) fn review_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
+    let (_, info) = decode_png(bytes)?;
+    image_channels(&info)?;
+    Ok((info.width, info.height))
+}
+
 fn bounded_raster(bytes: &[u8]) -> Result<Option<(Vec<u8>, OutputInfo)>, String> {
     if bytes.len() > MAX_IMAGE_BYTES / 4 * 3 {
         return Err("Focused image exceeds the visual input budget".into());

@@ -561,7 +561,7 @@ function harness(api, onFinished, latest = () => null) {
     return {name:body.name,sha256:digest,image_base64:'fictional-image'};
   }});
   assert(find(review,node => node.textContent==='There’s nothing to fill in on the next page. Check what it asks you to do.'));
-  button(review,'Open review view').listeners.click();
+  button(review,'Review saved page').listeners.click();
   const reviewSelect = find(review,node => node.tag==='select');
   assert.equal(reviewSelect.value,'1');
   assert.equal(reviewSelect.focused,true);
@@ -699,10 +699,34 @@ function harness(api, onFinished, latest = () => null) {
       final_review_detail_issue:savedCandidate?.detailIssue,
       rehearsal:{scope:savedCandidate?.source.scope || 'fictional_saved_form',candidate_source:savedCandidate?.source,
         halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
-    button(panel,'Open review view')?.listeners.click();
+    button(panel,'Review saved page')?.listeners.click();
     return panel;
   };
   const pendingSummary = summaryPreview(false, summaryRecord);
+  {
+    const page = {scope:'scrolling_root',width:1280,height:1056};
+    const ambiguous = {...summaryRecord,document_image:page,expected_count:1,matched_count:0,
+      comparisons:[{key:{sections:['Contact'],label:'Email'},status:'visual_label_ambiguous'}]};
+    const panel = summaryPreview(false,ambiguous,{jobId:'job',attemptId:'saved',api:async (route,body) => {
+      assert.equal(route,'/api/attempts/screenshot');
+      assert.deepEqual({...body},{id:'job',attempt_id:'saved',name:terminal.image});
+      return {name:body.name,sha256:terminal.sha256,image_base64:'fixture'};
+    }});
+    assert(find(panel,node => node.textContent==='Contact · Email · More than one match in the screenshot. Check this answer.'));
+    assert(find(panel,node => node.textContent==='We couldn’t verify the answer in the saved summary.'));
+    const step = summaryPreview(false,{...ambiguous,matched_count:1,comparisons:[],
+      reason:'The image did not establish a final application review screen'});
+    assert(find(step,node => node.textContent==='We couldn’t confirm this was the final step. Check the page for more instructions.'));
+    assert(!find(step,node => node.textContent==='The answer matches the saved summary.'));
+    await button(panel,'View full page').listeners.click();
+    assert(find(panel,node => node.tag==='img'));
+    assert(find(panel,node => node.textContent==='Summary needs review'));
+    assert(!find(panel,node => node.textContent==='Summary answers verified'));
+    for (const invalid of [{scope:'frame'},{width:'1280'},{height:0},{width:-1}]) {
+      const bad = summaryPreview(false,{...ambiguous,document_image:{...page,...invalid}});
+      assert(button(bad,'View overview image') && !button(bad,'View full page'));
+    }
+  }
   const handoffView = {kind:'frame', scope_view:2, section:1, label:'Additional details'};
   const handoffStop = {status:'stopped', view:2, reason:'required_fields_unverified'};
   const handoffSelection = (sections, view=handoffView, additional=[]) => {
@@ -748,7 +772,7 @@ function harness(api, onFinished, latest = () => null) {
         sections:[{view:1,status:'stopped',reason:'no_forward_control'},
           {view:2,status:'stopped',reason:'no_editable_fields',review_view:3,rechecked_parent_view:1}]}
     },{});
-    button(panel,'Open review view')?.listeners.click();
+    button(panel,'Review saved page')?.listeners.click();
     return find(panel,node=>node.textContent==='Summary answers verified');
   };
   assert(mixedSummary(1,true));
@@ -888,7 +912,7 @@ function harness(api, onFinished, latest = () => null) {
     const historicalSelect = find(historical,node => node.tag==='select');
     historicalSelect.value='0';
     historicalSelect.listeners.change();
-    assert(button(historical,'Open review view'));
+    assert(button(historical,'Review saved page'));
   }
   const failedInventory = summaryPreview(true,verifiedRecord,{},isolatedReplay,
     {status:'incomplete',error:'Fictional PDF was unavailable.'},boundInputs);
@@ -968,7 +992,7 @@ function harness(api, onFinished, latest = () => null) {
   const unbound = harness(async () => {}).preview({views:[preview.views[0],{...terminal,observed_after_view:3}],rehearsal:{
     scope:'fictional_saved_form',sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}],
   }},{});
-  assert.equal(button(unbound,'Open review view'),undefined);
+  assert.equal(button(unbound,'Review saved page'),undefined);
 
   const modelStopped = harness(async () => {}).preview({...preview,
     model_admission:{mode:'unavailable',reason:'Saved model settings are invalid'},

@@ -249,7 +249,7 @@ async function bounded(promise,label,ms=15000){let timer;try{return await Promis
  const modelRefusal=page.locator('#model-refusal-evidence');
  const terminalSelect=terminalReview.getByRole('combobox',{name:'Saved page view'});
  await resizeViewport({width:320,height:1000});
- await terminalReview.getByRole('button',{name:'Open review view',exact:true}).click();
+ await terminalReview.getByRole('button',{name:'Review saved page',exact:true}).click();
  assert.equal(await terminalSelect.inputValue(),'1');
  assert.equal(await terminalSelect.evaluate(select=>select===document.activeElement),true);
  assert.equal(await terminalReview.getByText('Autofill stopped here. Check this part of the form before continuing.',{exact:true}).count(),1);

@@ -39,6 +39,39 @@ class ReopenedEntryTests(unittest.TestCase):
         self.preview = dict(views=[view, deepcopy(view)], rehearsal=dict(halted=True, sections=steps, fields=[first]))
         self.ui = dict(changed_entry_review=dict(entry=1, view=1, stopped_view=2, image_sha256=digest))
 
+    def test_document_reopen_binds_retained_size_scope_and_digest_without_credit(self):
+        # A header fixture is sufficient here. The browser independently decodes the rendered PNG.
+        self.image.write_bytes(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\5\0\0\0\4 \x08\x02'
+                               + bytes(19) + b'\0\0\0\0IEND\xaeB\x60\x82')
+        digest = hashlib.sha256(self.image.read_bytes()).hexdigest()
+        document = dict(scope='scrolling_root', width=1280, height=1056)
+        summary = dict(scope='offline_saved_summary', document_image=document)
+        view = dict(kind='page', review_observation=True, final_summary=summary,
+                    image=self.image.name, sha256=digest, final_review=False)
+        ui = dict(review_document_sha256=digest)
+
+        def verify(last=view, recovery=ui):
+            return grader.verify_document_reopen(dict(views=[{}, last]), recovery, self.images)
+
+        self.assertFalse(verify(recovery={}))
+        row = dict(expected='manual_review', outcome='not_qualified', review_document_reopened=verify(),
+                   critical_entry_or_uncertainty=0)
+        counts = grader.counts([row])
+        self.assertEqual(counts['review_documents_reopened'], 1)
+        self.assertEqual(counts['unqualified_journeys'], 1)
+        with self.assertRaises(ValueError):
+            verify(recovery=dict(review_document_sha256='0' * 64))
+        for change in (dict(kind='frame'), dict(review_observation=False), dict(final_summary=None),
+                       dict(final_summary=dict(summary, overview_image={})), dict(image='0002.png')):
+            with self.assertRaises(ValueError):
+                verify(dict(view, **change))
+        for change in (dict(width=1), dict(height=900), dict(width=1280.), dict(scope='viewport')):
+            with self.assertRaises(ValueError):
+                verify(dict(view, final_summary=dict(summary, document_image=dict(document, **change))))
+        self.image.write_bytes(b'replaced')
+        with self.assertRaises(ValueError):
+            verify()
+
     def test_reopen_is_separate_from_both_grades(self):
         self.assertFalse(grader.verify_changed_entry_reopen(self.preview, {}, self.images))
         observed = grader.verify_changed_entry_reopen(self.preview, self.ui, self.images)
