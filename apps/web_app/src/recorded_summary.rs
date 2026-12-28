@@ -34,6 +34,7 @@ struct HeadingRead {
 }
 
 pub(crate) enum SummaryVisual<'a> {
+    DocumentPhase(&'a str),
     Viewport(&'a str),
     Region(&'a str),
     Heading(&'a str),
@@ -286,6 +287,30 @@ fn read_region(
     }
 }
 
+// Decide from pixels before inference. No retry on disagreement, no removal
+// of repeated labels. The entire original and reading copy must agree on phase.
+fn read_overview(
+    image: &str,
+    result: &mut Value,
+    save: &mut impl FnMut(&str) -> Result<(String, String), String>,
+    read: &mut impl FnMut(SummaryVisual<'_>) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if result.get("document_image").is_some() {
+        if let Some((copy, source_sha256)) = crate::recorded_pixels::compact_summary(image)? {
+            let phase = read(SummaryVisual::DocumentPhase(image))?;
+            result["document_phase"] = phase;
+            if result["document_phase"] != json!({"phase":"final_review"}) {
+                return Err("We couldn’t confirm this was the final step. Check the page for more instructions.".into());
+            }
+            let (name, sha256) = save(&copy)?;
+            result["reading_image"] = json!({"image":name,"sha256":sha256,
+                "source_sha256":source_sha256,"layout":"white_gap_v1"});
+            return read(SummaryVisual::Viewport(&copy));
+        }
+    }
+    read(SummaryVisual::Viewport(image))
+}
+
 /// Returns offline saved-summary review evidence using the captured form, native observation,
 /// prepared answers and visual save/read callbacks. Unavailable or mismatched evidence remains
 /// manual review.
@@ -306,11 +331,6 @@ pub(super) fn inspect(
         }
     };
     let mut rows: Vec<_> = native.answers().collect();
-    let visual = if rows.is_empty() {
-        Err("No structured answers were found in the saved summary".into())
-    } else {
-        read(SummaryVisual::Viewport(image))
-    };
     let mut result = json!({"status":"pending_manual_review","scope":"offline_saved_summary",
         "native_sha256":native.digest(),"native_incomplete":native.incomplete(),
         "native_rows":rows.iter().map(|(answer,in_image)|json!({"answer":answer,"in_image":in_image})).collect::<Vec<_>>(),
@@ -318,6 +338,11 @@ pub(super) fn inspect(
     if let Some((width, height)) = native.document_image_size() {
         result["document_image"] = json!({"width":width,"height":height,"scope":"scrolling_root"});
     }
+    let visual = if rows.is_empty() {
+        Err("No structured answers were found in the saved summary".into())
+    } else {
+        read_overview(image, &mut result, &mut save, &mut read)
+    };
     let mut parsed = match visual {
         Ok(raw) => {
             let parsed = parse_visual(&raw).map_err(str::to_owned);
@@ -634,6 +659,57 @@ fn compare_answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_review_requires_an_independent_final_phase_before_copying() {
+        let mut pixels = vec![255; 112 * 560 * 3];
+        pixels[112 * 3] = 0;
+        pixels[550 * 112 * 3] = 254;
+        let image =
+            crate::recorded_pixels::write_image(&pixels, 112, 560, png::ColorType::Rgb).unwrap();
+        for reply in [
+            json!({"phase":"unclear"}),
+            json!({"phase":"other_screen"}),
+            json!({"phase":"final_review","extra":true}),
+        ] {
+            let mut result = json!({"document_image":{}});
+            let read = read_overview(
+                &image,
+                &mut result,
+                &mut |_| panic!("unexpected copy"),
+                &mut |input| {
+                    assert!(matches!(input, SummaryVisual::DocumentPhase(src) if src == image));
+                    Ok(reply.clone())
+                },
+            );
+            assert!(read.is_err());
+            assert_eq!(result["document_phase"], reply);
+            assert!(result.get("reading_image").is_none());
+        }
+        let mut result = json!({"document_image":{}});
+        let mut calls = 0;
+        let raw = read_overview(
+            &image,
+            &mut result,
+            &mut |_| Ok(("0002.png".into(), "digest".into())),
+            &mut |input| {
+                calls += 1;
+                match input {
+                    SummaryVisual::DocumentPhase(src) if src == image && calls == 1 => {
+                        Ok(json!({"phase":"final_review"}))
+                    }
+                    SummaryVisual::Viewport(src) if src != image && calls == 2 => {
+                        Ok(json!({"phase":"other_screen","observations":[]}))
+                    }
+                    _ => panic!("unexpected review image"),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(result["reading_image"]["layout"], "white_gap_v1");
+        assert!(parse_visual(&raw).unwrap().phase == Phase::OtherScreen);
+    }
 
     #[test]
     fn heading_reuse_requires_the_same_pixels_position_and_ancestor_path() {

@@ -70,6 +70,38 @@ def _samples(data, image):
         raise ValueError('Unable to decode matched text PNG') from None
 
 
+def verify_compact_pixels(source_data: bytes, data: bytes) -> None:
+    """Reconstruct the only allowed reduction of a white gap from the original PNG.
+
+    Check every retained sample, including alpha, outer margins and grid padding.
+    No coordinates or sample claims from the application are used.
+    """
+    image = _decoder()
+    width, height = grouped_png_size(source_data)
+    w, h = grouped_png_size(data)
+    if width > 2048 or height > 2000 or data[25] != source_data[25] or w * h >= width * height:
+        raise ValueError('Invalid compact review canvas')
+    channels = 3 if data[25] == 2 else 4
+    stride = width * channels
+    white = bytes([255]) * stride
+    source = _samples(source_data, image)
+    occupied = [y for y in range(height) if source[y * stride:(y + 1) * stride] != white]
+    gaps = sorted(((bottom - top - 1, bottom) for top, bottom in zip(occupied, occupied[1:])), reverse=True)
+    if not gaps or gaps[0][0] <= height // 2:
+        raise ValueError('No dominant interior white gap')
+    gap, end = gaps[0]
+    second = gaps[1][0] if len(gaps) > 1 else 0
+    removed = gap - max(4 * _GUTTER, second + _GUTTER)
+    if removed <= 0 or w != (width + 27) // 28 * 28 or h != (height - removed + 27) // 28 * 28:
+        raise ValueError('Unexpected compact review dimensions')
+    actual = _samples(data, image)
+    for y in range(h):
+        original = y if y < end - removed else y + removed
+        line = source[original * stride:(original + 1) * stride].ljust(w * channels, b'\xff')
+        if actual[y * w * channels:(y + 1) * w * channels] != line:
+            raise ValueError('Compact review pixels differ from the original')
+
+
 def verify_summary_pixels(source_data: bytes, data: bytes) -> None:
     """Check that the enlarged overview retained every nonwhite sample of the original.
 

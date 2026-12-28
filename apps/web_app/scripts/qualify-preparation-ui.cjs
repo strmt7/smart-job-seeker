@@ -626,6 +626,9 @@ async function qualify() {
         const detail = page.locator('.source-copy');
         const select = detail.getByLabel('Saved page view',{exact:true});
         await select.selectOption(String(savedPreview.views.length - 1));
+        if (review.final_summary.reading_image) {
+          await verifyScreenshot(detail,'View compact copy',review.final_summary.reading_image);
+        }
         documentHash = await verifyScreenshot(detail,'View full page',review);
         const status = review.final_review ? 'Summary answers verified' : 'Summary needs review';
         assert(await detail.getByText(status,{exact:true}).isVisible());

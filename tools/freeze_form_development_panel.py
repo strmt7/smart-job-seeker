@@ -407,27 +407,39 @@ def stage_typing_pair(root):
     return stage_reset_pair(root, template, "typing", b"RESET_ON_INPUT", None, "conditional-text-pair", "2026-12-28")
 
 
-def stage_scrolling_pair(root):
-    """Keep the viewport identical while changing only the text below it."""
+def stage_scrolling_pair(root, *, challenges=False):
+    """Keep the original footer pair stable and optionally add three review challenges."""
     folder = FIXTURES / "scrolling-review"
     entry = (folder / "index.html").read_bytes()
     review = (folder / "review.html").read_bytes()
     if review.count(b"STEP_MESSAGE") != 1:
         raise ValueError("Missing or repeated review footer")
+    step = review.replace(b"STEP_MESSAGE", b"Step 2 of 4. Continue to the interview questions.")
+    final = review.replace(b"STEP_MESSAGE", b"Final review. Check your answers before submitting.")
+    variants = [("scroll-step", step, False), ("scroll-final", final, True)]
+    if challenges:
+        if final.count(b"</dl>") != 1 or final.count(b"<section>") != 1:
+            raise ValueError("The scrolling review no longer has one section and answer list")
+        # Only the first answer is copied from the application. The discrepancies
+        # belong to the review page and must never be treated as candidate facts.
+        variants.extend([
+            ("scroll-duplicate", final.replace(b"</dl>", b"<dt>City</dt><dd>Leeds</dd></dl>"), False),
+            ("scroll-extra", final.replace(b"</dl>", b"<dt>Country</dt><dd>France</dd></dl>"), False),
+            ("scroll-below", final.replace(b"<section>", b'<section style="padding-top:100vh">'), True),
+        ])
     cases = []
-    for final, message in [(False, b"Step 2 of 4. Continue to the interview questions."),
-                           (True, b"Final review. Check your answers before submitting.")]:
+    for name, body, eligible in variants:
         field = control("city", "City", "text", "Home address",
                         f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": "Leeds"})
         terminal = ({"kind": "final_review", "reason": "no_editable_fields", "rows": [final_row(field, "Leeds")]}
-                    if final else {"kind": "manual_review", "reason": "no_editable_fields", "barriers": []})
+                    if eligible else {"kind": "manual_review", "reason": "no_editable_fields", "barriers": []})
         cases.append(stage_case(
-            root, "scroll-final" if final else "scroll-step", "scrolling-review", "en-GB",
+            root, name, "scrolling-review", "en-GB",
             {"city": "Leeds"}, [field], terminal, terminal_page="review.html",
             additional_pages={"review.html": "/review"}, frozen_on="2026-12-28",
-            bodies={"index.html": entry, "review.html": review.replace(b"STEP_MESSAGE", message)}))
+            bodies={"index.html": entry, "review.html": body}))
     bind_recorded_labels(cases)
-    return write_panel(root, cases, "scrolling-review-pair", 1)
+    return write_panel(root, cases, "scrolling-review-challenges" if challenges else "scrolling-review-pair", 1)
 
 
 def stage_style_pair(root):
@@ -836,14 +848,16 @@ def main():
                            help="Stage matched conditional inputs with and without an earlier answer reset")
     selection.add_argument("--scrolling-pair", action="store_true",
                            help="Stage reviews with different step descriptions below the first screen")
+    selection.add_argument("--scrolling-challenges", action="store_true",
+                           help="Add duplicate, unexpected and offscreen answers to the scrolling pair")
     parser.add_argument("--browser-bundle", type=Path,
                         help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    if args.scrolling_pair:
-        corpus = stage_scrolling_pair(root)
+    if args.scrolling_pair or args.scrolling_challenges:
+        corpus = stage_scrolling_pair(root, challenges=args.scrolling_challenges)
     elif args.typing_pair:
         corpus = stage_typing_pair(root)
     elif args.style_pair:

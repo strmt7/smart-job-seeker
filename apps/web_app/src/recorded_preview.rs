@@ -4244,7 +4244,8 @@ pub(crate) mod tests {
                                         .clone()
                                         .ok_or("Visual test input missing".into())
                                 }
-                                crate::recorded_summary::SummaryVisual::Region(_)
+                                crate::recorded_summary::SummaryVisual::DocumentPhase(_)
+                                | crate::recorded_summary::SummaryVisual::Region(_)
                                 | crate::recorded_summary::SummaryVisual::Heading(_)
                                 | crate::recorded_summary::SummaryVisual::SeparateAnswer(_) => {
                                     details

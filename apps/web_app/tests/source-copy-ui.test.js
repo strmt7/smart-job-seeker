@@ -718,6 +718,22 @@ function harness(api, onFinished, latest = () => null) {
       reason:'The image did not establish a final application review screen'});
     assert(find(step,node => node.textContent==='We couldn’t confirm this was the final step. Check the page for more instructions.'));
     assert(!find(step,node => node.textContent==='The answer matches the saved summary.'));
+    const reading = {image:'0006.png',sha256:'b'.repeat(64),source_sha256:terminal.sha256,layout:'white_gap_v1'};
+    const twoViews = {...ambiguous,document_phase:{phase:'final_review'},reading_image:reading};
+    const compact = summaryPreview(false,twoViews,{jobId:'job',attemptId:'saved',api:async (_,body) => {
+      const source = body.name === terminal.image ? terminal : reading;
+      return {name:source.image,sha256:source.sha256,image_base64:'fixture'};
+    }});
+    await button(compact,'View compact copy').listeners.click();
+    assert.equal(find(compact,node => node.tag==='img').alt,'Saved view of compact copy');
+    await button(compact,'View full page').listeners.click();
+    assert.equal(find(compact,node => node.tag==='img').alt,'Saved view of page');
+    for (const change of [{overview_image:reading},{document_phase:{phase:'other_screen'}},
+      {reading_image:{...reading,source_sha256:'e'.repeat(64)}},{reading_image:{...reading,image:terminal.image}}]) {
+      const stale = summaryPreview(false,{...twoViews,...change});
+      assert(!button(stale,'View compact copy'));
+      assert(find(stale,node => node.textContent==='The compact copy could not be verified.'));
+    }
     await button(panel,'View full page').listeners.click();
     assert(find(panel,node => node.tag==='img'));
     assert(find(panel,node => node.textContent==='Summary needs review'));

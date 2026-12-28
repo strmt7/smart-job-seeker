@@ -91,6 +91,81 @@ pub(crate) fn image_channels(info: &OutputInfo) -> Result<usize, String> {
     }
 }
 
+/// Preserve every printed pixel while shortening a dominant, completely
+/// white interior gap for a second read. Keep more separation than any
+/// other interior gap. The original image remains authoritative for phase.
+fn compact_review(pixels: &[u8], info: &OutputInfo) -> Option<(Vec<u8>, u32, u32)> {
+    let channels = image_channels(info).ok()?;
+    let (width, height) = (info.width as usize, info.height as usize);
+    let mut previous = None;
+    let (mut widest, mut second, mut end) = (0, 0, 0);
+    for (y, line) in pixels.chunks_exact(info.line_size).enumerate() {
+        // Count alpha too. A transparent sample is never safe to remove.
+        if line.iter().all(|&b| b == 255) {
+            continue;
+        }
+        if let Some(prev) = previous {
+            let gap = y - prev - 1;
+            if gap > widest {
+                (widest, second, end) = (gap, widest, y);
+            } else {
+                second = second.max(gap);
+            }
+        }
+        previous = Some(y);
+    }
+    let keep = (second + GUTTER).max(4 * GUTTER);
+    if widest <= height / 2 || widest <= keep {
+        return None;
+    }
+    // Align the secondary copy with the installed projector's merged grid.
+    // The right and bottom padding are white. Never resample text.
+    let skipped = widest - keep;
+    let w = width.next_multiple_of(28);
+    let h = (height - skipped).next_multiple_of(28);
+    if w * h >= width * height || w * h * channels > MAX_RASTER_BYTES {
+        return None;
+    }
+    let mut output = vec![255; w * h * channels];
+    for (y, row) in pixels.chunks_exact(info.line_size).enumerate() {
+        if (end - skipped..end).contains(&y) {
+            continue;
+        }
+        let dest = (if y < end { y } else { y - skipped }) * w * channels;
+        output[dest..dest + info.line_size].copy_from_slice(row);
+    }
+    Some((output, w as u32, h as u32))
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn compact_summary(source: &str) -> Result<Option<(String, String)>, String> {
+    let bytes = image_bytes(source)?;
+    let Some((pixels, info)) = bounded_raster(&bytes)? else {
+        return Ok(None);
+    };
+    compact_review(&pixels, &info)
+        .map(|(data, w, h)| {
+            let image = write_image(&data, w, h, info.color_type)?;
+            Ok((image, waypoint_domain::sha256_hex(&bytes)))
+        })
+        .transpose()
+}
+
+/// Check the archived second read against the exact PNG samples of the original.
+pub(crate) fn verify_compact_summary(source: &[u8], copy: &[u8]) -> Result<(u32, u32), String> {
+    let (pixels, info) = decode_png(source)?;
+    let (expected, width, height) =
+        compact_review(&pixels, &info).ok_or("The saved page has no dominant white gap")?;
+    let (actual, size) = decode_png(copy)?;
+    if (size.width, size.height) != (width, height)
+        || size.color_type != info.color_type
+        || expected != actual
+    {
+        return Err("The reading copy differs from the original page".into());
+    }
+    Ok((info.width, info.height))
+}
+
 /// Make small summary text legible without selecting rows or guessing labels.
 /// Only entirely white outside margins may be trimmed. Include every other
 /// sample, even a single near-white pixel, and retain the original separately.

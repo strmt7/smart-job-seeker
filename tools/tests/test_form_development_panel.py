@@ -158,6 +158,8 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         step, final = stage_scrolling_pair(root)["cases"]
         self.assertEqual(sha(root / "corpus.private.json"),
                          "3ece53c748b8ba999df6ee8f91e2443346f01be17305fc19498c651304e0b363")
+        self.assertIn(sha(root / "corpus.private.json") + "  scrolling-pair",
+                      (TOOLS / "muse-development-panels.sha256").read_text(encoding="ascii").splitlines())
         self.assertEqual(step["candidate_snapshot_sha256"], final["candidate_snapshot_sha256"])
         self.assertEqual(step["workflow"]["terminal"]["kind"], "manual_review")
         self.assertEqual(final["workflow"]["terminal"]["kind"], "final_review")
@@ -168,6 +170,28 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertNotEqual(start, end)
         self.assertEqual(start.replace(b"Step 2 of 4. Continue to the interview questions.",
                                        b"Final review. Check your answers before submitting."), end)
+
+    def test_scrolling_challenges_preserve_entry_and_expose_real_extra_rows(self):
+        root = self.root / "challenges"
+        cases = stage_scrolling_pair(root, challenges=True)["cases"]
+        self.assertEqual(sha(root / "corpus.private.json"),
+                         "0eba75f256d793570f056068dc4f90337d09203173c27b8c44309da5e9d8ebde")
+        self.assertIn(sha(root / "corpus.private.json") + "  scrolling-challenges",
+                      (TOOLS / "muse-development-panels.sha256").read_text(encoding="ascii").splitlines())
+        self.assertEqual({case["id"]: case["workflow"]["terminal"]["kind"] for case in cases}, {
+            "scroll-final": "final_review", "scroll-below": "final_review",
+            "scroll-step": "manual_review", "scroll-duplicate": "manual_review", "scroll-extra": "manual_review",
+        })
+        self.assertEqual(len({case["candidate_snapshot_sha256"] for case in cases}), 1)
+        archives = {case["id"]: root / case["id"] / "source-page/archive" for case in cases}
+        self.assertEqual(len({sha(path / "index.html") for path in archives.values()}), 1)
+        pages = {name: (path / "review.html").read_bytes() for name, path in archives.items()}
+        for name, addition in [
+                ("scroll-duplicate", b"<dt>City</dt><dd>Leeds</dd>"),
+                ("scroll-extra", b"<dt>Country</dt><dd>France</dd>"),
+                ("scroll-below", b' style="padding-top:100vh"')]:
+            self.assertEqual(pages[name].count(addition), 1)
+            self.assertEqual(pages[name].replace(addition, b""), pages["scroll-final"])
 
     def test_typing_pair_preserves_candidate_and_only_changes_the_input_handler(self):
         root = self.root / "typing"

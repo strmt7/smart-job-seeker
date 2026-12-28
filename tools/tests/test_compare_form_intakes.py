@@ -149,7 +149,7 @@ class CompareIntakesTests(unittest.TestCase):
 
     def test_independent_launcher_refuses_missing_history_and_development_options(self):
         required = evaluation.recorded_panels()
-        self.assertGreaterEqual(len(required), 8)
+        self.assertGreaterEqual(len(required), 10)
         for missing in required:
             panels = [replace(self.panel, sha256=digest) for digest in required - {missing}]
             with (self.subTest(missing=missing), patch.object(evaluation, 'compare_intakes') as compare,

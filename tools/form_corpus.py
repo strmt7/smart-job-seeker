@@ -12,9 +12,9 @@ import math
 import re
 
 if __package__:
-    from .verify_grouped_pixels import grouped_png_size, verify_grouped_pixels, verify_summary_pixels
+    from .verify_grouped_pixels import grouped_png_size, verify_compact_pixels, verify_grouped_pixels, verify_summary_pixels
 else:
-    from verify_grouped_pixels import grouped_png_size, verify_grouped_pixels, verify_summary_pixels
+    from verify_grouped_pixels import grouped_png_size, verify_compact_pixels, verify_grouped_pixels, verify_summary_pixels
 
 MAX_BYTES = 1024 * 1024
 MAX_CANDIDATE_BYTES = 96 * 1024
@@ -968,6 +968,7 @@ def check_grouped_capture_names(fields, views):
         summary = view.get('final_summary')
         if view.get('final_review') is True and isinstance(summary, dict):
             claim(summary.get('overview_image'))
+            claim(summary.get('reading_image'))
             for detail in summary.get('detail_reads', []):
                 for image in detail['images']:
                     claim(image)
@@ -1247,7 +1248,9 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None, *, h
     for view in views:
         if view.get('final_review') is True:
             summary = view.get('final_summary')
-            if isinstance(summary, dict) and 'overview_image' in summary:
+            if isinstance(summary, dict) and ('reading_image' in summary or 'document_phase' in summary):
+                check_compact_review(view, root, consume)
+            elif isinstance(summary, dict) and 'overview_image' in summary:
                 overview = summary['overview_image']
                 if (not isinstance(overview, dict)
                         or ('selection' in overview and overview['selection'] != 'automatic')
@@ -2029,6 +2032,28 @@ def check_final_rows(terminal, fields, entries, view, root):
             or not exact_count(summary.get('attachment_matched_count'), len(file_fields))):
         raise ValueError('Final review did not verify the complete packet')
     check_final_transcriptions(summary, root)
+
+
+def check_compact_review(view, root, consume):
+    """Require two distinct original and compact image reads with consistent phase."""
+    summary = view['final_summary']
+    document = summary.get('document_image')
+    copy = summary.get('reading_image')
+    if (view.get('kind') != 'page' or view.get('review_observation') is not True
+            or summary.get('scope') != 'offline_saved_summary' or 'overview_image' in summary
+            or summary.get('document_phase') != {'phase': 'final_review'}
+            or not isinstance(summary.get('visual'), dict) or summary['visual'].get('phase') != 'final_review'
+            or not isinstance(document, dict) or document.get('scope') != 'scrolling_root'
+            or not isinstance(copy, dict) or copy.get('layout') != 'white_gap_v1'
+            or copy.get('source_sha256') != view.get('sha256') or copy.get('image') == view.get('image')):
+        raise ValueError('Unbound compact review or conflicting phase')
+    source, data = retained_image(view, root), retained_image(copy, root)
+    width, height = grouped_png_size(source)
+    if not exact_count(document.get('width'), width) or not exact_count(document.get('height'), height):
+        raise ValueError('Unexpected original document size')
+    verify_compact_pixels(source, data)
+    consume(view, source)
+    consume(copy, data)
 
 
 def check_final_transcriptions(summary, root):

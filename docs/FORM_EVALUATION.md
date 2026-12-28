@@ -828,6 +828,30 @@ Opening the image never changes the answer grade.
 Record the [whole-page comparison](g1/WHOLE_PAGE_REVIEW_2026-12-28.md)
 separately from held-out results.
 
+Run `py -3.13 -B tools/freeze_form_development_panel.py --scrolling-challenges`
+for the same two cases plus three variations. Expect manual review for
+`scroll-duplicate` (two identical city rows) and `scroll-extra` (an
+unrequested country). A correct stop alone cannot prove that the visual
+reader recognized both rows. Inspect the raw observations separately.
+`scroll-below` moves the answer below the viewport. It still needs
+independent detail evidence. Both corpora share the same template and
+the first two cases. Never pool them as seven independent examples.
+
+For a scrolling review, keep the complete original. A second reading
+copy (`white_gap_v1`) is eligible only when one interior run of fully
+opaque white rows exceeds half the image height. Retain at least 96
+rows there and at least 24 more than the next largest gap. Add only
+white right and bottom padding to multiples of 28. Use the original
+alone when no space is saved. Never skip a printed row or rescale text.
+
+The full-page phase must be final before reading the copy. The copy
+must independently show a final review and the exact native answers.
+Keep the existing offscreen detail checks. After restart check **View
+compact copy** when present and **View full page** against their own
+saved bytes. For a verified review check both inference inputs and
+reconstruct the copy from the original in the independent grader.
+See the [sparse page study](g1/SPARSE_REVIEW_2026-12-28.md).
+
 ### Visually similar controls
 
 Use `py -3.13 -B tools/freeze_form_development_panel.py --style-pair` for
@@ -925,7 +949,9 @@ $evaluation = @(
   '--development', $nestedCorpus, $nestedDigest,
   '--development', $focusCorpus, $focusDigest,
   '--development', $styleCorpus, $styleDigest,
-  '--development', $typingCorpus, $typingDigest
+  '--development', $typingCorpus, $typingDigest,
+  '--development', $scrollingCorpus, $scrollingDigest,
+  '--development', $challengesCorpus, $challengesDigest
 )
 & $python -B @evaluation preflight
 if ($LASTEXITCODE) { throw 'Check the frozen inputs before running' }

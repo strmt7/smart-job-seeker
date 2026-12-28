@@ -63,6 +63,34 @@ class GroupedPixelTests(unittest.TestCase):
             image.save(buf, format='PNG')
             return buf.getvalue()
 
+    def test_compact_review_preserves_all_ink_and_only_removes_white_rows(self):
+        from PIL import Image
+
+        def encode(mode, size, samples):
+            with Image.new(mode, size, (255,) * len(mode)) as frame:
+                for position, color in samples.items():
+                    frame.putpixel(position, color)
+                stream = BytesIO()
+                frame.save(stream, format='PNG')
+                return stream.getvalue()
+
+        for mode in ('RGB', 'RGBA'):
+            ink = (0, 0, 0, 255)[:len(mode)]
+            faint = (255,) * (len(mode) - 1) + (254,)
+            source = {(10, 4): ink, (47, 33): faint, (80, 512): ink}
+            target = {(10, 4): ink, (47, 33): faint, (80, 130): ink}
+            original = encode(mode, (81, 540), source)
+            compact = encode(mode, (84, 168), target)
+            pixels.verify_compact_pixels(original, compact)
+            for change in [{(83, 2): ink}, {(50, 165): faint}, {(47, 33): ink}, {(80, 130): faint}]:
+                with self.assertRaises(ValueError):
+                    pixels.verify_compact_pixels(original, encode(mode, (84, 168), target | change))
+            for change in [{(0, 270): faint}, {(0, 100): ink}]:
+                with self.assertRaises(ValueError):
+                    pixels.verify_compact_pixels(encode(mode, (81, 540), source | change), compact)
+            with self.assertRaises(ValueError):
+                pixels.verify_compact_pixels(original, encode(mode, (84, 167), target))
+
     def test_zoom_summary_keeps_color_alpha_white_gutters_and_exact_doubled_pixels(self):
         from PIL import Image
 

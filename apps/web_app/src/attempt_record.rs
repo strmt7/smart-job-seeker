@@ -1273,6 +1273,12 @@ fn verify_review_images(
         (bytes >= 8 && image["sha256"] == digest).then_some(data)
     };
     let summary = &view["final_summary"];
+    let copy = summary.get("reading_image");
+    if copy.is_some() != summary.get("document_phase").is_some()
+        || (copy.is_some() && summary.get("document_image").is_none())
+    {
+        return Err(Overview);
+    }
     if let Some(document) = summary.get("document_image") {
         if view["kind"] != "page"
             || view["review_observation"] != true
@@ -1283,8 +1289,20 @@ fn verify_review_images(
             return Err(Overview);
         }
         let original = checked_image(view, true).ok_or(Overview)?;
-        let (width, height) =
-            crate::recorded_pixels::review_dimensions(&original).map_err(|_| Overview)?;
+        let (width, height) = if let Some(copy) = copy {
+            if summary["document_phase"] != json!({"phase":"final_review"})
+                || summary["visual"]["phase"] != "final_review"
+                || copy["layout"] != "white_gap_v1"
+                || copy["source_sha256"] != view["sha256"]
+            {
+                return Err(Overview);
+            }
+            let data = checked_image(copy, true).ok_or(Overview)?;
+            crate::recorded_pixels::verify_compact_summary(&original, &data)
+                .map_err(|_| Overview)?
+        } else {
+            crate::recorded_pixels::review_dimensions(&original).map_err(|_| Overview)?
+        };
         if document["width"].as_f64() != Some(f64::from(width))
             || document["height"].as_f64() != Some(f64::from(height))
         {
@@ -3945,6 +3963,55 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn sparse_review_binds_both_readings_and_every_retained_sample() {
+        use crate::recorded_pixels::{compact_summary, write_image};
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("screenshots");
+        fs::create_dir(&folder).unwrap();
+        let mut pixels = vec![255; 84 * 560 * 4];
+        pixels[84 * 4 * 10 + 3] = 254;
+        pixels[84 * 4 * 550] = 254;
+        let encode = |pixels: &[u8]| write_image(pixels, 84, 560, png::ColorType::Rgba).unwrap();
+        let source = encode(&pixels);
+        let (copy, sha) = compact_summary(&source).unwrap().unwrap();
+        let data = STANDARD.decode(copy).unwrap();
+        fs::write(folder.join("0001.png"), STANDARD.decode(source).unwrap()).unwrap();
+        fs::write(folder.join("0002.png"), &data).unwrap();
+        let mut view = json!({"kind":"page","review_observation":true,
+            "image":"0001.png","sha256":sha,
+            "final_summary":{"scope":"offline_saved_summary",
+                "document_image":{"scope":"scrolling_root","width":84,"height":560},
+                "document_phase":{"phase":"final_review"},"visual":{"phase":"final_review"},
+                "reading_image":{"layout":"white_gap_v1","source_sha256":sha,
+                    "image":"0002.png","sha256":waypoint_domain::sha256_hex(&data)}}});
+        let check =
+            |view: &Value| verify_final_review_images(&folder, std::slice::from_ref(view), &[]);
+        check(&view).unwrap();
+        for pointer in [
+            "document_phase/phase",
+            "visual/phase",
+            "reading_image/layout",
+            "reading_image/source_sha256",
+            "reading_image/image",
+        ] {
+            let mut bad = view.clone();
+            *bad.pointer_mut(&format!("/final_summary/{pointer}"))
+                .unwrap() = json!("changed");
+            assert!(check(&bad).is_err());
+        }
+        pixels[84 * 4 * 550] = 253;
+        let other = STANDARD
+            .decode(compact_summary(&encode(&pixels)).unwrap().unwrap().0)
+            .unwrap();
+        fs::write(folder.join("0002.png"), &other).unwrap();
+        view["final_summary"]["reading_image"]["sha256"] =
+            json!(waypoint_domain::sha256_hex(&other));
+        assert!(check(&view).is_err());
+        pixels[84 * 4 * 280] = 254;
+        assert!(compact_summary(&encode(&pixels)).unwrap().is_none());
+    }
 
     #[test]
     fn scrolling_review_requires_the_whole_recorded_page() {

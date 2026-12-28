@@ -915,19 +915,23 @@
           }
           details.append(images);
         }
-        const enlarged = summary.overview_image;
-        if (enlarged !== undefined) {
-          if (imagesIntact && enlarged?.layout === 'white_margin_2x'
-              && savedImageReference(view) && savedImageReference(enlarged)
-              && enlarged.source_sha256 === view.sha256 && enlarged.image !== view.image) {
-            const button = el('button', 'View enlarged overview', 'button-secondary');
+        const compact = summary.reading_image !== undefined;
+        const copy = compact ? summary.reading_image : summary.overview_image;
+        if (copy !== undefined) {
+          const validLayout = compact
+            ? fullPage && summary.document_phase?.phase === 'final_review' && copy?.layout === 'white_gap_v1'
+            : !page && copy?.layout === 'white_margin_2x';
+          if (imagesIntact && validLayout && savedImageReference(view) && savedImageReference(copy)
+              && copy.source_sha256 === view.sha256 && copy.image !== view.image) {
+            const button = el('button', compact ? 'View compact copy' : 'View enlarged overview', 'button-secondary');
             button.type = 'button';
-            const image = {image:enlarged.image, sha256:enlarged.sha256, label:'enlarged overview'};
+            const image = {image:copy.image, sha256:copy.sha256, label:compact ? 'compact copy' : 'enlarged overview'};
             button.addEventListener('click', () => showImage(image, button));
             imageActions.className = 'source-copy-actions';
             imageActions.append(button);
           } else {
-            details.append(el('p', 'The enlarged overview could not be verified.', 'review-label'));
+            details.append(el('p', compact ? 'The compact copy could not be verified.'
+              : 'The enlarged overview could not be verified.', 'review-label'));
           }
         }
       }

@@ -1686,6 +1686,38 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.summary['native_rows'][0]['in_image'] = False
         self.assertTrue(self.score()['journey']['false_ready'])
 
+    def test_compact_summary_requires_original_and_reading_copy_with_final_phases(self):
+        source = self.write('0048.png', 'original')
+        compact = self.write('0049.png', 'compact')
+        summary = dict(scope='offline_saved_summary', document_phase={'phase': 'final_review'},
+                       visual={'phase': 'final_review'}, document_image=dict(scope='scrolling_root', width=81, height=540),
+                       reading_image=dict(image=compact.name, sha256=corpus.sha(compact), layout='white_gap_v1',
+                                          source_sha256=corpus.sha(source)))
+        page = dict(kind='page', review_observation=True, image=source.name, sha256=corpus.sha(source),
+                    final_summary=summary)
+        seen = []
+
+        def verify(view):
+            corpus.check_compact_review(view, self.root, lambda ref, data: seen.append((ref['image'], data)))
+
+        with patch.object(corpus, 'grouped_png_size', return_value=(81, 540)), \
+                patch.object(corpus, 'verify_compact_pixels') as check:
+            verify(page)
+            check.assert_called_once_with(b'original', b'compact')
+            self.assertEqual(seen, [(source.name, b'original'), (compact.name, b'compact')])
+            seen.clear()
+            for key, prop, value in [('visual', 'phase', 'other_screen'), ('document_phase', 'phase', 'unclear'),
+                                     ('reading_image', 'layout', 'other'), ('reading_image', 'source_sha256', 'x'),
+                                     ('reading_image', 'image', source.name), ('document_image', 'width', 80)]:
+                with self.subTest(key=key, prop=prop), self.assertRaises(ValueError):
+                    changed = copy.deepcopy(page)
+                    changed['final_summary'][key][prop] = value
+                    verify(changed)
+            for bad in [dict(page, kind='frame'), dict(page, final_summary=dict(summary, overview_image={}))]:
+                with self.assertRaises(ValueError):
+                    verify(bad)
+            self.assertEqual(seen, [])
+
     def test_wrong_section_reuse_is_false_ready_even_when_screenshot_hashes_match(self):
         image = self.write('0050.png', 'identical pixels')
         details = self.summary['detail_reads'] = []

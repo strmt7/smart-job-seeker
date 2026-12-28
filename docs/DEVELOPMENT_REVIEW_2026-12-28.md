@@ -46,17 +46,20 @@ assessment. It did not revalidate every source line or run every suite.
 3. **Evaluation.** The minimum exclusion inventory still contained five
    panels after further development. The focus, style and typing
    corpora now reproduce byte-for-byte and count as development exposure.
-   The independent launcher checks all eight panel identities before
-   opening the study.
+   Including both scrolling panels, the independent launcher checks
+   ten panel identities before opening the study.
    A different digest alone cannot establish independence.
 
-Two useful external comparisons informed the priorities.
-[Simplify](https://help.simplify.jobs/help/articles/9660493-use-copilot-with-simplify)
-separates reviewing generated answers from acting on them.
+Three external comparisons informed the priorities.
+[Simplify](https://help.simplify.jobs/help/articles/2415391-use-copilot-to-autofill-applications)
+separates filled fields from submission confirmation.
+[Huntr](https://help.huntr.co/en/articles/9859408-the-huntr-chrome-extension)
+lets users correct job information saved from a page.
 [Stagehand](https://docs.stagehand.dev/v4/basics/observe) exposes proposed
-actions for inspection. For this product, the critical question is what
-survived each action and what can be verified after restarting. Neither
-comparison establishes a relative success rate.
+actions for inspection. Our review should identify the exact answer or
+step that needs attention, show the page where it appeared, and retain
+the decision after restart. A corrected listing or answer must invalidate
+affected preparations. These comparisons establish no relative success rate.
 
 ## Follow-up evidence
 
@@ -77,6 +80,13 @@ reported one printed answer twice. Three prompt variants did not resolve
 it. Both reopened images matched their originals. An image match does
 not make the answer correct.
 
+The [next five cases](g1/SPARSE_REVIEW_2026-12-28.md#compiled-workspace-and-restart)
+kept the original to identify the step. Where a large white gap
+separated content, a second copy shortened the gap for transcription.
+Both valid reviews verified, including the previous failure. Three
+other pages stopped correctly. All five reopened. This covers one
+English template and leaves independent evaluation open.
+
 ## Implementation sequence
 
 Use the queue's start requirements and dependencies. Prepare independent
@@ -86,7 +96,7 @@ failure class, teardown and exact artifact identities at each step.
 
 | Priority and scope | Next engineering work | Evidence needed before advancing |
 | --- | --- | --- |
-| 1 · R03, R04 · recorded entry | Freeze sparse single rows, real repeated rows, unrelated extras and offscreen answers. Compare separate page classification and row transcription with the current joint read on the same images. Then test clipped frames, independent scrolling, footer changes and oversized pages. | Preserve contradictions and originals. Reject ambiguous and extra rows. Require exact answers and the right step after reopening. Keep prior invalidations, wrong actions and incomplete attempts visible. |
+| 1 · R03, R04 · recorded entry | Extend the [sparse review comparison](g1/SPARSE_REVIEW_2026-12-28.md) to unfamiliar layouts, clipped frames, independently scrolling sections, changing footers and oversized pages. | Preserve contradictions and originals. Reject ambiguous and extra rows. Require exact answers and the right step after reopening. Keep prior invalidations, wrong actions and incomplete attempts visible. |
 | 2 · R01, R13 · runtime and cost | Test a reset during the first Unicode insertion. Measure frame remounts and cancellation inside an outstanding browser request. Separate protocol calls, startup, model time and storage. | Preserve every mutation refusal and the stable case on matched inputs. Cancel while busy, recover only the same durable task and prove child exit, memory headroom and scratch cleanup. |
 | 3 · R02 · independent evidence | Obtain a separately curated, frozen schema 6 corpus. Verify permissions, family ancestry and archive bytes against every development exposure. Pin settings and keep expected answers outside model input. | Apply the [existing decision criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md#candidate-assessment-and-stop-rules--r14). At least 60 eligible journeys, ten families and 24 deliberate stops. Report exclusions, family rates and uncertainty. A failed blind case becomes regression material for the next revision. |
 | 4 · R05 · external effects | Test actual product routes against fictional receivers for input, attachment, navigation, cancellation and reconnection. Exercise revoked, changed and consumed approval bindings. | Demonstrate prevention before any unapproved effect, including script-triggered writes. Preserve ambiguous outcomes across restart. Keep real sites read-only. |
