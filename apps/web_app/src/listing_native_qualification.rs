@@ -5,7 +5,7 @@ use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand}
 use waypoint_domain::Sha256Digest;
 
 #[test]
-#[ignore = "requires an isolated fictional listing and an owned native model"]
+#[ignore = "requires an isolated fictional listing and the registered Strata profile"]
 fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
     let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
@@ -100,8 +100,25 @@ fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
         *sample
     );
     assert_eq!(capture["extraction_provenance"]["inference"], *inference);
-    assert_eq!(inference["engine"], "llama.cpp");
-    assert_eq!(inference["context_tokens"], 65_536);
+    assert_eq!(inference["engine"], "Strata");
+    assert_eq!(
+        inference["model"],
+        crate::strata_profile::family().unwrap().name()
+    );
+    assert_eq!(
+        inference["context_tokens"],
+        crate::strata_runtime::CONTEXT_TOKENS
+    );
+    assert_eq!(inference["reasoning_present"], true);
+    assert_eq!(inference["admission_limit"], 3);
+    assert_eq!(inference["invalid_completions"], 0);
+    assert!(matches!(
+        (
+            inference["connection"].as_str(),
+            inference["listener_closed"].as_bool()
+        ),
+        (Some("owned"), Some(true)) | (Some("shared"), Some(false))
+    ));
     assert_eq!(inference["reasoning_effort"], "xhigh");
     assert_eq!(inference["stopped"], true);
     assert!(inference["verified_completions"].as_u64().unwrap() >= 4);

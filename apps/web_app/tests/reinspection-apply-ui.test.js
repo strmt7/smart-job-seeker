@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
-const helper = fs.readFileSync('apps/web_app/web/app.js', 'utf8').split('\n').find(line => line.startsWith('function showReinspectionPreview('));
+const script = fs.readFileSync('apps/web_app/web/app.js','utf8');
+const helper = script.slice(script.indexOf('function showReinspectionPreview('), script.indexOf('function showOtherRoles('));
 function node(tag, text = '', className = '') { return {tag, textContent:text, className, children:[], append(...items){this.children.push(...items);}, addEventListener(name, fn){this[name]=fn;}, remove(){this.removed=true;}}; }
 test('reviewed replacement requires confirmation and uses the inspection task', async () => {
   let confirmed=false, calls=[], refreshed=0;
@@ -57,4 +58,30 @@ test('observed section is reviewable and truncated sections cannot replace the s
   const incomplete=node('div');ctx.showReinspectionPreview(incomplete,result);
   const truncated=incomplete.children[0].children.find(item=>item.tag==='details');
   assert.ok(!truncated.children.some(item=>item.tag==='button'));
+});
+
+test('both replacement choices share the pending write and recover on refusal', async () => {
+  let refuse;
+  const calls=[];
+  const ctx={element:node,window:{confirm:()=>true},notify:()=>{},api:(_,body)=>{
+    calls.push(body);
+    return new Promise((resolve,reject)=>{refuse=reject;});
+  }};
+  vm.runInNewContext(helper,ctx);
+  const panel=node('div');
+  ctx.showReinspectionPreview(panel,{inspection_task_id:'task',saved:{existing:true},
+    previous_description:{text:'Saved'},job:{description:'New',observed_section:{text:'Page'}}});
+  const details=panel.children[0],primary=details.children.find(item=>item.tag==='button');
+  const other=details.children.find(item=>item.tag==='details').children.at(-1);
+  for(const [first,second] of [[primary,other],[other,primary]]) {
+    const label=first.textContent;
+    const pending=first.click();
+    assert.ok(first.disabled && second.disabled);
+    await second.click();
+    refuse(new Error('Revision changed'));
+    await pending;
+    assert.equal(first.textContent,label);
+    assert.ok(!first.disabled && !second.disabled && !details.removed);
+  }
+  assert.deepEqual(calls.map(body=>body.source),[undefined,'observed_section']);
 });

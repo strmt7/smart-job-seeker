@@ -1,5 +1,6 @@
 //! Opt-in, anonymous one-page check against an independently selected public
-//! listing. No live browser, uploads, credentials, redirects or model calls.
+//! listing. No live browser, uploads, credentials, or redirects.
+//! Text inference requires a second, explicit opt-in and uses the installed model.
 use super::structured_or_fallback;
 use scraper::{Html, Selector};
 use waypoint_browser::capture_session::{public_read::PublicReader, CaptureBudget};
@@ -83,8 +84,76 @@ fn observe_public_listing() {
     let job = match structured_or_fallback(&scripts, &url) {
         Ok((Some(job), _)) => job,
         Ok((None, partial)) => {
-            println!("gap=text_needed partial={}", partial.is_some());
-            return;
+            if std::env::var("WAYPOINT_OBSERVE_TEXT").as_deref() != Ok("1") || partial.is_some() {
+                println!("gap=text_needed partial={}", partial.is_some());
+                return;
+            }
+            // Static HTML is a controlled comparison, not a rendered DOM.
+            let source = html
+                .root_element()
+                .descendants()
+                .filter(|node| node.value().is_text())
+                .filter(|node| {
+                    !node
+                        .ancestors()
+                        .filter_map(scraper::ElementRef::wrap)
+                        .any(|el| {
+                            matches!(
+                                el.value().name(),
+                                "script"
+                                    | "style"
+                                    | "template"
+                                    | "noscript"
+                                    | "input"
+                                    | "textarea"
+                                    | "select"
+                            )
+                        })
+                })
+                .filter_map(|node| node.value().as_text())
+                .flat_map(|text| text.split_whitespace())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let page =
+                &source[..source.floor_char_boundary(source.len().min(super::TEXT_SAMPLE_BYTES))];
+            println!(
+                "text_sha256={} bytes={} sampled={}",
+                sha256_hex(source.as_bytes()),
+                source.len(),
+                page.len()
+            );
+            assert!(crate::strata_profile::selected(None).unwrap());
+            let observer = dir.path().join("observer");
+            std::fs::create_dir(&observer).unwrap();
+            let empty = Workspace::open_encrypted(&observer).unwrap();
+            let model = super::ModelSelection::configured(&empty).unwrap();
+            drop(empty);
+            let (job, receipt) =
+                super::interpret_listing_text(model, page, &url, None, None).unwrap();
+            let receipt = receipt.unwrap();
+            for key in [
+                "engine",
+                "model",
+                "ram_budget_gib",
+                "version",
+                "context_tokens",
+                "reasoning_effort",
+                "connection",
+                "listener_closed",
+                "stopped",
+                "verified_completions",
+                "minimum_free_ram",
+                "peak_sampled_gpu_bytes",
+                "frames",
+            ] {
+                println!("{key}={}", receipt[key]);
+            }
+            println!("kind={} sampled={} audit={} warnings={} roles={} exact_description={} closure_warning={}",
+                job["page_kind"],job["classification_sampled"],job["employer_audit"]["status"],
+                job["extraction_warnings"].as_array().unwrap().len(),job["other_roles_status"],
+                job["description"].as_str().is_some_and(|s| !s.is_empty() && page.contains(s)),
+                job["extraction_warnings"].as_array().unwrap().iter().any(|v|v.as_str().unwrap().contains("closure check")));
+            job
         }
         Err(reason) => {
             println!("gap=review reason={reason}");
@@ -106,6 +175,19 @@ fn observe_public_listing() {
     if matched != (true, true) {
         println!("gap=identity");
         return;
+    }
+    if std::env::var("WAYPOINT_OBSERVE_TEXT").as_deref() == Ok("1") {
+        // Compare independent public reads without logging the posting itself.
+        let description = job["description"].as_str().unwrap().to_lowercase();
+        let words = description
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>();
+        let spans = words
+            .windows(5)
+            .map(|w| sha256_hex(w.join(" ").as_bytes())[..16].to_owned())
+            .collect::<std::collections::BTreeSet<_>>();
+        println!("spans={}", serde_json::json!(spans));
     }
     let path = dir.path().join("workspace");
     std::fs::create_dir(&path).unwrap();

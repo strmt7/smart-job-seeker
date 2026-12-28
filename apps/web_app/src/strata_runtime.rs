@@ -696,6 +696,19 @@ fn valid_memory_receipt(receipt: &Value, total: u64) -> bool {
             .is_some_and(|free| crate::runtime_memory::headroom(free, total).is_ok())
 }
 
+/// Keep the large worker ceiling when it fits. A text-only workspace
+/// session can instead run under the existing 16 GiB Job tier. The worker
+/// still checks cold-load headroom, commit and live pressure independently.
+/// A warm shared listener is outside this Job and retains its own limits.
+fn installed_budget_gib(task: &str, available: u64, total: u64) -> u64 {
+    let room = available.saturating_sub(crate::runtime_memory::reserve_bytes(total));
+    if task == "workspace_text" && room < 22 * GIB {
+        16
+    } else {
+        22
+    }
+}
+
 fn rehearsal_budget_gib(available: u64, total: u64, job_cap: u64) -> u64 {
     let room = available
         .saturating_sub(crate::runtime_memory::reserve_bytes(total))
@@ -872,7 +885,7 @@ fn run_session<T>(
         .build()
         .map_err(|e| e.to_string())?;
     let ram_gib = if installed {
-        22
+        installed_budget_gib(task, system.borrow().available_memory(), host_total)
     } else {
         worker_budget_gib(task)?
     };
@@ -1118,6 +1131,19 @@ fn run_session<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_job_tier_uses_headroom_after_the_physical_reserve() {
+        let total = 64 * GIB + 3;
+        let threshold = total.div_ceil(10) + 22 * GIB;
+        assert_eq!(installed_budget_gib("workspace_text", threshold, total), 22);
+        assert_eq!(
+            installed_budget_gib("workspace_text", threshold - 1, total),
+            16
+        );
+        assert_eq!(installed_budget_gib("workspace", threshold - 1, total), 22);
+        assert_eq!(installed_budget_gib("rehearsal", threshold - 1, total), 22);
+    }
 
     #[test]
     fn memory_evidence_is_bound_to_the_actual_host_and_rounds_up() {

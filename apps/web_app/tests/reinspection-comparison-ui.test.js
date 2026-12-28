@@ -1,3 +1,26 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('apps/web_app/web/app.js','utf8');const helper=source.split('\n').find(s=>s.startsWith('function showReinspectionPreview('));assert.ok(helper);
-function node(tag,text='',className=''){return {tag,textContent:text,className,children:[],append(...items){this.children.push(...items);}}}const ctx={element:node};vm.runInNewContext(helper,ctx);const panel=node('div');ctx.showReinspectionPreview(panel,{saved:{existing:true},previous_description:{text:'Old fictional duties',truncated:false},job:{description:'New fictional duties'}});assert.equal(panel.children.length,1);const d=panel.children[0];assert.match(d.children[1].textContent,/not changed/);assert.equal(d.children[3].textContent,'Old fictional duties');assert.equal(d.children[5].textContent,'New fictional duties');const same=node('div');ctx.showReinspectionPreview(same,{saved:{existing:true},previous_description:{text:'same',truncated:false},job:{description:'same'}});assert.equal(same.children.length,0);const fresh=node('div');ctx.showReinspectionPreview(fresh,{saved:{existing:false},previous_description:{text:'old'},job:{description:'new'}});assert.equal(fresh.children.length,0);console.log('Reinspection comparison UI checks passed.');
+const script = fs.readFileSync('apps/web_app/web/app.js','utf8');
+const helper = script.slice(script.indexOf('function showReinspectionPreview('), script.indexOf('function showOtherRoles('));
+function node(tag,text='',className='') {
+  return {tag,textContent:text,className,children:[],append(...items){this.children.push(...items);}};
+}
+const ctx={element:node};
+vm.runInNewContext(helper,ctx);
+function compare(before,after,existing=true,section) {
+  const panel=node('div');
+  ctx.showReinspectionPreview(panel,{saved:{existing},previous_description:{text:before,truncated:false},
+    job:{description:after,observed_section:section}});
+  return panel.children;
+}
+const [view]=compare('Old fictional duties','New fictional duties');
+assert.match(view.children[1].textContent,/not changed/);
+const [before,after]=view.children[2].children;
+assert.equal(before.children[1].textContent,'Old fictional duties');
+assert.equal(after.children[1].textContent,'New fictional duties');
+assert.equal(after.children[1].dir,'auto');
+assert.equal(compare('same','same').length,0);
+assert.equal(compare('old','new',false).length,0);
+const [alternative]=compare('old','',true,{text:'Other duties'});
+assert.equal(alternative.children[2].children.length,1);
+assert.equal(alternative.children.at(-1).tag,'details');
+console.log('Reinspection comparison UI checks passed.');

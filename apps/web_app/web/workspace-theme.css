@@ -732,7 +732,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 :root[data-motion="smooth"] { --motion-fast: 160ms; --motion-normal: 215ms; }
 @keyframes reveal-section { from { opacity: .5; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion:no-preference) {
-  html :is(.settings-content>section:not([hidden]),dialog[open],.workspace-view-title,.job-controls>details[open] > :not(summary),.duplicate-review-pair details[open] > :not(summary)) { animation: reveal-section var(--motion-normal) var(--ease-out); }
+  html :is(.settings-content>section:not([hidden]),dialog[open],.workspace-view-title,.job-controls>details[open] > :not(summary),.duplicate-review-pair details[open] > :not(summary),.description-review[open] > .description-versions,.description-section[open] > .reinspection-text) { animation: reveal-section var(--motion-normal) var(--ease-out); }
 }
 html[data-motion="reduced"] button:active:not(:disabled) { transform: none; }
 @media(prefers-reduced-motion:reduce) { button:active:not(:disabled) { transform: none; } }
@@ -869,3 +869,40 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 .ranked-page-results { padding-inline-start: 24px; overflow-wrap: anywhere; }
 .ranked-page-job { margin-block: 6px; }
 .ranked-pages [aria-disabled=true] { opacity: .55; }
+
+/* Each version keeps its heading visible as the reader moves through long postings. */
+.description-review {
+  min-width: 0;
+  max-width: 100%;
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.description-review summary { font-weight: 600; color: var(--ink); cursor: pointer; }
+.description-review summary::marker { color: var(--accent); }
+.description-review .footnote { padding: 0; line-height: 1.5; margin: 8px 0 12px; }
+.description-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr));
+  gap: 12px;
+}
+.description-version { min-width: 0; }
+.description-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin-bottom: 6px; }
+.description-heading span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.description-version + .description-version strong { color: var(--accent); }
+.description-review .reinspection-text {
+  max-height: min(36dvh,26rem);
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: start;
+}
+.description-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.description-review button { margin-top: 12px; max-width: 100%; white-space: normal; }

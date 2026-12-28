@@ -871,38 +871,7 @@ impl CdpDriver {
         if limit == 0 || limit > 32_000 {
             return Err(DriverError("Invalid page-text limit".into()));
         }
-        let root = self.document()?;
-        let mut text = String::new();
-        let mut truncated = false;
-        walk(&root, false, &mut |node, in_control| {
-            let tag = node
-                .get("nodeName")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if matches!(tag.as_str(), "script" | "style" | "noscript" | "template") {
-                return false;
-            }
-            if tag == "#text" && !in_control {
-                if let Some(value) = node.get("nodeValue").and_then(Value::as_str) {
-                    for c in value.chars() {
-                        if text.len() + c.len_utf8() + 1 > limit {
-                            truncated = true;
-                            break;
-                        }
-                        text.push(c);
-                    }
-                    if text.len() < limit {
-                        text.push(' ');
-                    }
-                }
-            }
-            true
-        });
-        Ok((
-            text.split_whitespace().collect::<Vec<_>>().join(" "),
-            truncated,
-        ))
+        Ok(leading_text(&self.document()?, limit))
     }
     /// Extract the end of the current DOM text without retaining the preceding text.
     pub fn page_text_tail_bounded(&mut self, limit: usize) -> Result<(String, bool), DriverError> {
@@ -7326,11 +7295,16 @@ fn document_structured_scripts(root: &Value) -> Result<Vec<String>, DriverError>
     Ok(scripts)
 }
 
-fn tail_text(root: &Value, limit: usize) -> (String, bool) {
-    let mut chars = std::collections::VecDeque::new();
-    let mut bytes = 0usize;
-    let mut truncated = false;
+/// Visit the same normalized text for the page, its suffix and a selected
+/// section. Whitespace-only nodes consume no evidence budget. A false return
+/// stops emitting characters, including later nodes after a UTF-8 cutoff.
+fn visit_text(root: &Value, mut emit: impl FnMut(char) -> bool) {
+    let mut started = false;
+    let mut done = false;
     walk(root, false, &mut |node, in_control| {
+        if done || in_control {
+            return false;
+        }
         let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
         if ["script", "style", "noscript", "template"]
             .iter()
@@ -7338,31 +7312,57 @@ fn tail_text(root: &Value, limit: usize) -> (String, bool) {
         {
             return false;
         }
-        if tag == "#text" && !in_control {
+        if tag == "#text" {
             if let Some(value) = node.get("nodeValue").and_then(Value::as_str) {
-                for c in value.chars().chain(std::iter::once(' ')) {
-                    while bytes + c.len_utf8() > limit {
-                        let Some(old): Option<char> = chars.pop_front() else {
-                            truncated = true;
-                            break;
-                        };
-                        bytes -= old.len_utf8();
-                        truncated = true;
+                for word in value.split_whitespace() {
+                    if (started && !emit(' ')) || !word.chars().all(&mut emit) {
+                        done = true;
+                        break;
                     }
-                    if c.len_utf8() <= limit {
-                        chars.push_back(c);
-                        bytes += c.len_utf8();
-                    }
+                    started = true;
                 }
+            }
+        }
+        !done
+    });
+}
+
+fn leading_text(root: &Value, limit: usize) -> (String, bool) {
+    let mut text = String::new();
+    let mut truncated = false;
+    visit_text(root, |c| {
+        if text.len() + c.len_utf8() > limit {
+            truncated = true;
+            return false;
+        }
+        text.push(c);
+        true
+    });
+    if text.ends_with(' ') {
+        text.pop();
+    }
+    (text, truncated)
+}
+
+fn tail_text(root: &Value, limit: usize) -> (String, bool) {
+    let mut chars = std::collections::VecDeque::new();
+    let mut bytes = 0usize;
+    let mut truncated = false;
+    visit_text(root, |c| {
+        bytes += c.len_utf8();
+        chars.push_back(c);
+        while bytes > limit {
+            if let Some(old) = chars.pop_front() {
+                bytes -= old.len_utf8();
+                truncated = true;
             }
         }
         true
     });
-    let text: String = chars.into_iter().collect();
-    (
-        text.split_whitespace().collect::<Vec<_>>().join(" "),
-        truncated,
-    )
+    if chars.front() == Some(&' ') {
+        chars.pop_front();
+    }
+    (chars.into_iter().collect(), truncated)
 }
 
 fn unique_section_text(root: &Value, id: &str, limit: usize) -> Option<(String, bool)> {
@@ -7375,33 +7375,7 @@ fn unique_section_text(root: &Value, id: &str, limit: usize) -> Option<(String, 
             if matches == 1
                 && (tag.eq_ignore_ascii_case("section") || tag.eq_ignore_ascii_case("article"))
             {
-                let mut text = String::new();
-                let mut truncated = false;
-                walk(node, false, &mut |child, in_control| {
-                    let tag = child.get("nodeName").and_then(Value::as_str).unwrap_or("");
-                    if ["script", "style", "noscript", "template"]
-                        .iter()
-                        .any(|skip| tag.eq_ignore_ascii_case(skip))
-                    {
-                        return false;
-                    }
-                    if tag == "#text" && !in_control {
-                        if let Some(value) = child.get("nodeValue").and_then(Value::as_str) {
-                            for c in value.chars() {
-                                if text.len() + c.len_utf8() + 1 > limit {
-                                    truncated = true;
-                                    break;
-                                }
-                                text.push(c);
-                            }
-                            if text.len() < limit {
-                                text.push(' ');
-                            }
-                        }
-                    }
-                    true
-                });
-                result = Some((text, truncated));
+                result = Some(leading_text(node, limit));
             }
         }
         true
@@ -7879,6 +7853,29 @@ mod traversal_tests {
         }));
         assert_eq!(remaining, 0);
         assert_eq!(visited, 4);
+    }
+
+    #[test]
+    fn listing_samples_share_whitespace_and_never_skip_a_multibyte_cutoff() {
+        let root = json!({"nodeName":"SECTION","attributes":["id","role"],"children":[
+            {"nodeName":"#text","nodeValue":" ".repeat(40000)},
+            {"nodeName":"#text","nodeValue":"  A  \n  Β  "},
+            {"nodeName":"textarea","children":[{"nodeName":"#text","nodeValue":"private"}]},
+            {"nodeName":"#text","nodeValue":"  🧭"},
+            {"nodeName":"#text","nodeValue":"X "}]});
+        let full = "A Β 🧭 X";
+        for limit in 1..=full.len() + 1 {
+            let prefix = full[..full.floor_char_boundary(limit.min(full.len()))].trim_end();
+            let suffix =
+                full[full.ceil_char_boundary(full.len().saturating_sub(limit))..].trim_start();
+            let expected = (prefix.to_owned(), limit < full.len());
+            assert_eq!(leading_text(&root, limit), expected);
+            assert_eq!(unique_section_text(&root, "role", limit), Some(expected));
+            assert_eq!(
+                tail_text(&root, limit),
+                (suffix.to_owned(), limit < full.len())
+            );
+        }
     }
 
     #[test]

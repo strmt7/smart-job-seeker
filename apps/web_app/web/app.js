@@ -14062,7 +14062,113 @@ function savedListingReinspection(job) {
  * @param {object} result - Matched reinspection and saved-description comparison.
  * @returns {void} Appends review evidence and eligible replacement controls without changing the saved description automatically.
  */
-function showReinspectionPreview(container,result){const previous=result?.previous_description,proposed=typeof result?.job?.description==='string'?result.job.description:'',sectionText=typeof result?.job?.observed_section?.text==='string'?result.job.observed_section.text:'';if(result?.saved?.existing!==true || typeof previous?.text!=='string' || (!proposed.trim() && !sectionText.trim()) || (previous.text===proposed && previous.truncated!==true && (!sectionText.trim() || previous.text.trim()===sectionText.trim())))return;const details=element('details','','answer-draft'),summary=element('summary',`Compare inspected description: ${result.job.title||'listing'}`);details.append(summary,element('p','The saved description was not changed. The new text may be partial or belong to a different role; verify both against the original listing. This comparison is temporary and disappears when this view refreshes.','review-label'),element('strong',previous.truncated?'Saved description (first 30,000 bytes)':'Saved description'),element('p',previous.text||'No saved description.','reinspection-text'),element('strong','Newly inspected description'),element('p',proposed,'reinspection-text'));const oldLength=Array.from(previous.text).length,newLength=Array.from(proposed).length,muchShorter=previous.truncated!==true && oldLength>0 && newLength*2<oldLength;if(muchShorter)details.append(element('p',`The newly inspected text is less than half the length of the saved description (${newLength} versus ${oldLength} characters). Replacing it removes the saved text, including any missing duties or requirements.`,'review-label'));for(const warning of Array.isArray(result.job?.extraction_warnings)?result.job.extraction_warnings.slice(0,12):[]){if(typeof warning==='string' && warning.trim())details.append(element('p',warning,'review-label'));}const observed=result.job?.observed_section;if(typeof observed?.text==='string' && observed.text.trim()){const section=element('details','','answer-draft');section.append(element('summary',observed.truncated?'Observed page section (incomplete)':'Observed page section'),element('p','This is source text from the selected page section, not a verified job description. It can include hidden, repeated or unrelated content; compare it with the original page.','review-label'),element('p',observed.text,'reinspection-text'));if(observed.truncated===true)section.append(element('p','The page section was truncated and cannot be used as a replacement.','review-label'));else if(previous.truncated!==true && typeof result.inspection_task_id==='string' && observed.text.trim()!==previous.text.trim()){const useSection=element('button','Replace with observed section');useSection.type='button';useSection.addEventListener('click',async()=>{if(!window.confirm('Have you checked the entire observed section against the original listing? It may include unrelated or hidden text. Replacing the saved description invalidates the prepared packet and its approvals.'))return;useSection.disabled=true;try{await api('/api/listing-inspect/apply-description',{task_id:result.inspection_task_id,reviewed:true,source:'observed_section'});}catch(error){notify(error.message);useSection.disabled=false;return;}details.remove();try{await refresh();notify('Observed section saved. Reprepare affected materials and review duplicate matches.');}catch(error){notify('Observed section was saved, but the view could not refresh. Reload to see the updated listing.');}});section.append(useSection);}details.append(section);}if(previous.truncated===true){details.append(element('p','The saved description is too long to review here; replacement is unavailable.','review-label'));}else if(proposed.trim() && typeof result.inspection_task_id==='string' && previous.text!==proposed){const apply=element('button','Replace saved description');apply.type='button';apply.addEventListener('click',async()=>{if(!window.confirm(`Have you reviewed both descriptions against the original listing? ${muchShorter?'The new text is much shorter and may omit important details. ':''}Replacing the saved description invalidates the prepared packet and its approvals.`))return;apply.disabled=true;try{await api('/api/listing-inspect/apply-description',{task_id:result.inspection_task_id,reviewed:true});}catch(error){notify(error.message);apply.disabled=false;return;}details.remove();try{await refresh();notify('Description replaced. Reprepare affected materials and review duplicate matches.');}catch(error){notify('Description was replaced, but the view could not refresh. Reload to see the updated listing.');}});details.append(apply);}container.append(details);}
+function showReinspectionPreview(container, result) {
+  const previous = result?.previous_description;
+  const job = result?.job;
+  const proposed = typeof job?.description === 'string' ? job.description : '';
+  const section = job?.observed_section;
+  const pageText = typeof section?.text === 'string' ? section.text : '';
+  if (result?.saved?.existing !== true || typeof previous?.text !== 'string') return;
+  const changed = proposed.trim() && proposed !== previous.text;
+  const alternative = pageText.trim() && pageText.trim() !== previous.text.trim();
+  if (!changed && !alternative && !(previous.truncated && (proposed.trim() || pageText.trim()))) return;
+
+  const details = element('details', '', 'answer-draft description-review');
+  details.append(
+    element('summary', job.title ? `Compare descriptions for ${job.title}` : 'Compare descriptions'),
+    element('p', 'Your saved description has not changed. Check the original posting before you replace it. Refreshing closes this preview.', 'footnote')
+  );
+  const versions = element('div', '', 'description-versions');
+  function addVersion(label, text) {
+    const pane = element('div', '', 'description-version');
+    const body = element('p', text || 'No saved description.', 'reinspection-text');
+    body.dir = 'auto';
+    const heading = element('div', '', 'description-heading');
+    heading.append(element('strong', label));
+    if (text) {
+      const length = Array.from(text).length;
+      heading.append(element('span', length === 1 ? '1 character' : `${length.toLocaleString()} characters`));
+    }
+    pane.append(heading, body);
+    versions.append(pane);
+  }
+  addVersion(previous.truncated ? 'Saved description (first 30,000 bytes)' : 'Saved description', previous.text);
+  if (changed) addVersion('New description', proposed);
+  details.append(versions);
+
+  const oldLength = Array.from(previous.text).length;
+  const newLength = Array.from(proposed).length;
+  const muchShorter = changed && !previous.truncated && newLength * 2 < oldLength;
+  if (muchShorter) {
+    details.append(element('p', `The new description is less than half as long (${newLength} of ${oldLength} characters). Check for missing duties and requirements.`, 'review-label'));
+  }
+  if (Array.isArray(job.extraction_warnings)) {
+    const warnings = new Set(job.extraction_warnings.filter(text => typeof text === 'string' && text.trim()));
+    for (const warning of Array.from(warnings).slice(0, 12)) details.append(element('p', warning, 'review-label'));
+  }
+
+  // Both sources replace the same saved revision. Allow only one write
+  // until it fails or the comparison is retired.
+  const buttons = [];
+  const task = result.inspection_task_id;
+  function offer(target, fromPage) {
+    if (previous.truncated || typeof task !== 'string' || !task.trim()) return;
+    const label = fromPage ? 'Use text from the page' : 'Use new description';
+    const button = element('button', label, fromPage ? 'button-secondary' : '');
+    button.type = 'button';
+    buttons.push(button);
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      const caution = fromPage ? 'The page may include unrelated or hidden text. ' :
+        muchShorter ? 'The new text is much shorter and may omit important details. ' : '';
+      const source = fromPage ? 'this page section' : 'the new description';
+      if (!window.confirm(`Replace the saved description with ${source}? ${caution}Check the full text against the original posting first. You’ll need to prepare the application again and renew any approvals.`)) return;
+      for (const item of buttons) item.disabled = true;
+      button.textContent = 'Saving…';
+      const payload = {task_id:task, reviewed:true};
+      if (fromPage) payload.source = 'observed_section';
+      try {
+        await api('/api/listing-inspect/apply-description', payload);
+      } catch (error) {
+        button.textContent = label;
+        for (const item of buttons) item.disabled = false;
+        notify(error.message);
+        return;
+      }
+      details.remove();
+      try {
+        await refresh();
+        notify('Description updated. Check for duplicate jobs and prepare the application again.');
+      } catch {
+        notify('The description was replaced, but the page could not refresh. Reload to see your changes.');
+      }
+    });
+    target.append(button);
+  }
+
+  if (previous.truncated) {
+    details.append(element('p', 'The saved description is too long to show in full. You can’t replace it here.', 'review-label'));
+  } else if (changed) {
+    offer(details, false);
+  }
+  if (alternative || (previous.truncated && pageText.trim())) {
+    const more = element('details', '', 'description-section');
+    const sectionBody = element('p', pageText, 'reinspection-text');
+    sectionBody.dir = 'auto';
+    more.append(
+      element('summary', section.truncated ? 'Text from the page (incomplete)' : 'Text from the page'),
+      element('p', 'This section may include hidden, repeated or unrelated text. Check that it describes the right job.', 'footnote'),
+      sectionBody
+    );
+    if (section.truncated) {
+      more.append(element('p', 'Part of this section is missing, so you can’t use it as a replacement.', 'review-label'));
+    } else {
+      offer(more, true);
+    }
+    details.append(more);
+  }
+  container.append(details);
+}
 /**
  * Displays bounded advisory other-role observations and optional explicit research or manual review controls.
  * @param {HTMLElement} card - Listing result region.
