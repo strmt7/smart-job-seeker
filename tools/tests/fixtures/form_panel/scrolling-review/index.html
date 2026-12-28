@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Applicant details</title>
+<style>
+  body { margin: 40px; font: 20px system-ui; }
+  label, input, button { display: block; font: inherit; margin: 10px 0; }
+  input, button { padding: 6px; }
+</style>
+<main>
+  <h1>Applicant details</h1>
+  <form>
+    <fieldset>
+      <legend>Home address</legend>
+      <label for="city">City</label>
+      <input id="city" autocomplete="address-level2" required>
+    </fieldset>
+    <button type="button">Review application</button>
+  </form>
+</main>
+<script>
+  document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+  document.querySelector('button').addEventListener('click', () => {
+    const city = document.querySelector('#city');
+    if (!city.checkValidity()) return;
+    sessionStorage.setItem('city', city.value);
+    location.assign('/review');
+  });
+</script>
+</html>

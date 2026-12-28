@@ -2171,6 +2171,86 @@ fn recorded_retained_middle_answer_blocks_entry_when_changed_or_replaced() {
     assert_eq!(replay["external_delivery"], "not_performed_by_replay");
 }
 
+#[test]
+#[ignore = "isolated saved review with a status message outside the initial viewport"]
+fn recorded_review_captures_the_scrolling_root_and_rechecks_its_footer() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/review";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+    <style>body{font:20px Arial;margin:24px}button,input{font:inherit}</style>
+    <form><label for=city>City</label><input id=city required>
+    <button id=preview type=button>Review answers</button></form>
+    <script>document.querySelector('#preview').onclick=()=>{
+        const city=document.querySelector('#city').value;
+        document.body.innerHTML='<h1>Review your application</h1><dl><dt>City</dt><dd></dd></dl><footer style="position:absolute;top:1250px">Step 2 of 4</footer>';
+        document.querySelector('dd').textContent=city;
+    }</script>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("review"),
+        url,
+        html,
+        None,
+        None,
+    );
+    let result = (|| -> Result<(), DriverError> {
+        let before = driver.open(url)?;
+        let entry = driver.rehearse_recorded_field(&before, "#city", "Athens")?;
+        let mut reviewer = Reviewer {
+            label: "Review answers",
+            intent: RecordedSectionIntent::Review,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let RecordedSectionOutcome::ReviewRequired {
+            form,
+            summary: Some(summary),
+            image,
+            ..
+        } = driver.advance_recorded_section_planned(
+            &before,
+            &[],
+            &[&entry],
+            true,
+            &mut reviewer,
+        )?
+        else {
+            return Err(DriverError("Expected the saved review".into()));
+        };
+        let summary = summary?;
+        let size = driver.page_dimensions()?;
+        assert_eq!(summary.document_image_size(), Some(size));
+        assert!(size.1 > 1250.0);
+        assert_eq!(summary.answers().next().unwrap().0.value, "Athens");
+        assert!(image == driver.screenshot_tile(0.0, 0.0, size.0, size.1)?);
+        let viewport = driver.screenshot_base64()?;
+        assert!(image != viewport);
+        driver.verify_recorded_summary(&form, &summary)?;
+        assert_eq!(
+            evaluate(
+                &mut driver,
+                "document.querySelector('footer').textContent='Step 3 of 4'; [scrollX,scrollY]"
+            ),
+            json!([0, 0])
+        );
+        assert_eq!(driver.page_dimensions()?, size);
+        assert!(driver.screenshot_base64()? == viewport);
+        assert_eq!(
+            evaluate(&mut driver, "document.querySelector('dd').textContent"),
+            json!("Athens")
+        );
+        assert!(driver.verify_recorded_summary(&form, &summary).is_err());
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    result.unwrap();
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
 fn long_office_form() -> String {
     let mut html =
         String::from(r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,><form>"#);
@@ -2186,21 +2266,35 @@ fn long_office_form() -> String {
 #[test]
 #[ignore = "isolated long form with matched answer lengths and prior counts"]
 fn recorded_long_form_retained_answer_matrix() {
+    measure_recorded_answers(&[
+        (0, "Os"),
+        (4, "Os"),
+        (4, "Oslo Central"),
+        (0, "Oslo Central"),
+    ]);
+}
+
+#[test]
+#[ignore = "isolated long form with localized text and distributed retained answers"]
+fn recorded_long_form_localized_answers() {
+    // Both Greek values use insertText. Two lengths exercise the single insertion
+    // and the word-boundary path independently of physical key dispatch.
+    let short = "Κέντρο Αθήνας";
+    let long = "Κέντρο Αθήνας και ευρύτερη περιοχή της Αττικής. Δυνατότητα εργασίας από το σπίτι δύο ημέρες την εβδομάδα.";
+    measure_recorded_answers(&[(0, short), (8, short), (8, long), (0, long)]);
+}
+
+fn measure_recorded_answers(cells: &[(usize, &str)]) {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
     let url = "https://fictional.invalid/preferences";
     let html = long_office_form();
     // Keep the page, target, prior values and scroll destination fixed. Start
     // each cell with a new browser so no unverified answers carry over.
-    for (count, answer) in [
-        (0, "Os"),
-        (4, "Os"),
-        (4, "Oslo Central"),
-        (0, "Oslo Central"),
-    ] {
+    for (case, &(count, answer)) in cells.iter().enumerate() {
         let mut driver = launch_conditional_archive(
             config.clone(),
             &python,
-            &folder.join(format!("matrix-{count}-{}", answer.len())),
+            &folder.join(format!("matrix-{case}")),
             url,
             &html,
             None,
@@ -2210,10 +2304,19 @@ fn recorded_long_form_retained_answer_matrix() {
         assert_eq!(form.schema.fields.len(), 130);
         let mut captures = Vec::new();
         let mut expected = Vec::new();
-        for (index, value) in [(0, "A"), (32, "B"), (65, "C"), (98, "D")]
-            .into_iter()
-            .take(count)
-        {
+        let mut earlier = [
+            (0, "A"),
+            (32, "B"),
+            (65, "C"),
+            (98, "D"),
+            (16, "E"),
+            (48, "F"),
+            (81, "G"),
+            (114, "H"),
+        ];
+        let earlier = &mut earlier[..count];
+        earlier.sort_unstable_by_key(|&(index, _)| index);
+        for &(index, value) in earlier.iter() {
             let id = format!("f{index}");
             let prior = captures.iter().collect::<Vec<_>>();
             let capture = driver
@@ -2236,10 +2339,16 @@ fn recorded_long_form_retained_answer_matrix() {
         let elapsed = started.elapsed().as_millis();
         let timing = driver.take_recorded_call_timing().unwrap();
         println!(
-            "matrix prior={count} chars={} elapsed_ms={elapsed} timing={timing}",
+            "matrix prior={count} chars={} bytes={} elapsed_ms={elapsed} timing={timing}",
+            answer.chars().count(),
             answer.len()
         );
         assert_eq!(timing["omitted"], 0);
+        assert!(timing["methods"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|method| method["failed"] == 0));
         driver.verify_recorded_field(&entry.unwrap()).unwrap();
         for capture in &captures {
             driver.verify_recorded_field(capture).unwrap();

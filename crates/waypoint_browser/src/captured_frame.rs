@@ -1753,8 +1753,8 @@ impl CdpDriver {
                 driver.screenshot_base64()
             }
         };
-        let image = if let Some(Ok(capture)) = &summary {
-            match self.recorded_summary_inline_overview(capture) {
+        let image = if let Some(Ok(capture)) = &mut summary {
+            match self.recorded_summary_overview(capture) {
                 Ok(Some(image)) => image,
                 Ok(None) => overview(self)?,
                 Err(error) => {

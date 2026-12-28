@@ -809,6 +809,19 @@ and screenshot, ordered view transitions within the same section and the
 reopened image digest. Older receipts without that observation get no
 credit. A contradictory observation fails verification.
 
+### Scrolling review pages
+
+Run `py -3.13 -B tools/freeze_form_development_panel.py --scrolling-pair`.
+Use the printed directory for the [compiled panel](#sequential-native-panel-runs).
+Both cases have one city and the same visible review. The only rendered
+difference is below the first screen. `scroll-step` must stay in review
+and `scroll-final` must verify the answer and reopen. Check the actual
+PNG dimensions against `final_summary.document_image`, the footer text,
+the model's phase, the native recheck and the reopened state. An early
+failure or a missing phase cannot establish that the model used the footer.
+Record the [whole-page comparison](g1/WHOLE_PAGE_REVIEW_2026-12-28.md)
+separately from held-out results.
+
 ### Visually similar controls
 
 Use `py -3.13 -B tools/freeze_form_development_panel.py --style-pair` for

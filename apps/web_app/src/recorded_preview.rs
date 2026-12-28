@@ -1039,7 +1039,9 @@ fn record_scope(
                             }
                             // Choose one whole-page reading before seeing the model's answer.
                             // Field-detail trials must not change the summary input.
-                            let zoom = if summary.is_ok()
+                            let zoom = if summary
+                                .as_ref()
+                                .is_ok_and(|s| s.document_image_size().is_none())
                                 && rehearsal
                                     .vision
                                     .model

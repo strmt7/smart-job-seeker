@@ -87,6 +87,12 @@ pub struct RecordedSummaryCapture {
     root: (u64, u64),
     native: NativeSummary,
     digest: String,
+    document_image: Option<DocumentImage>,
+}
+
+struct DocumentImage {
+    size: (f64, f64),
+    digest: String,
 }
 
 /// A previously verified file input in the owned rehearsal.
@@ -164,8 +170,15 @@ impl RecordedSummaryCapture {
             .map_or(&self.document, |scope| &scope.navigation)
     }
 
-    /// Iterates captured answers in native observation order. The flag is true only when the
-    /// expected section, label and value bounds are all present in the image.
+    /// Dimensions in CSS pixels when the overview spans the scrolling root document.
+    /// Excludes independent scroll areas and the interiors of embedded documents.
+    pub fn document_image_size(&self) -> Option<(f64, f64)> {
+        self.document_image.as_ref().map(|image| image.size)
+    }
+
+    /// Iterates captured answers in native observation order. The flag requires
+    /// viewport visibility even when the overview extends beyond it. Offscreen
+    /// answers still require independent confirmation at their own bounds.
     pub fn answers(&self) -> impl Iterator<Item = (&SummaryAnswer, bool)> {
         self.native.rows.iter().map(|row| {
             let in_image = row.bounds.as_ref().is_some_and(|bounds| {
@@ -912,20 +925,43 @@ impl CdpDriver {
             root,
             native,
             digest,
+            document_image: None,
         })
     }
 
-    /// Returns an image of the captured inline viewport, or None for a root-document summary. If
-    /// full bounds cannot be captured, uses a bounded projection containing the observed visible
-    /// answer fragments and headings.
+    /// Select the review image before inference. Read a scrolling root in one
+    /// piece when it fits the existing capture and inference budgets. Never
+    /// expand a child view into its parent. None keeps the original viewport.
     /// # Errors
     /// Reports unavailable or invalid capture geometry or screenshot failure.
-    pub(super) fn recorded_summary_inline_overview(
+    pub(super) fn recorded_summary_overview(
         &mut self,
-        capture: &RecordedSummaryCapture,
+        capture: &mut RecordedSummaryCapture,
     ) -> Result<Option<String>, DriverError> {
         let Some(inline) = &capture.inline else {
-            return Ok(None);
+            if self.captured_scope.is_some() || capture.native.rows.is_empty() {
+                return Ok(None);
+            }
+            let [x, y, viewport_width, viewport_height, scale] = capture.native.viewport;
+            if x != 0.0 || y != 0.0 || scale != 1.0 {
+                return Ok(None);
+            }
+            let (width, height) = self.page_dimensions()?;
+            if (width <= viewport_width && height <= viewport_height)
+                || width > 2048.0
+                || height > 2000.0
+            {
+                return Ok(None);
+            }
+            let image = self.capture_page_tile(0.0, 0.0, width, height, false)?;
+            if image.len() > 4 * 1024 * 1024 {
+                return Ok(None);
+            }
+            capture.document_image = Some(DocumentImage {
+                size: (width, height),
+                digest: waypoint_domain::sha256_hex(image.as_bytes()),
+            });
+            return Ok(Some(image));
         };
         let [_, _, width, height, _] = capture.native.viewport;
         let clip = SummaryClip {
@@ -1000,6 +1036,19 @@ impl CdpDriver {
         form: &LiveForm,
         capture: &RecordedSummaryCapture,
     ) -> Result<(), DriverError> {
+        // A footer can change the meaning of the page without changing any
+        // structured answer. Recheck the entire image after the model read.
+        if let Some(original) = &capture.document_image {
+            let (width, height) = self.page_dimensions()?;
+            if (width, height) != original.size
+                || waypoint_domain::sha256_hex(
+                    self.capture_page_tile(0.0, 0.0, width, height, false)?
+                        .as_bytes(),
+                ) != original.digest
+            {
+                return Err(summary_changed());
+            }
+        }
         if !form.walls.is_empty()
             || !form.schema.fields.is_empty()
             || self.inspect_current()? != *form

@@ -1,5 +1,41 @@
 # Workspace navigation and wording review · 28 December 2026
 
+## Checking an answer that changed
+
+If an earlier answer changes while the app fills another field,
+the warning now names the earlier answer first. **Original screenshot**
+shows what it looked like before the change. **Last screenshot** shows
+the field being filled when autofill stopped. **Where autofill stopped**
+opens the later form state. **Back to field** returns to the warning.
+The images have different captions. The last field may be empty or
+incomplete. Its unverified value never becomes a suggested answer.
+
+The additional shortcut requires an observed text or selection field at
+the end of the same conditional path, a unique native control and label,
+and matching screenshot metadata. Incomplete archives, stale profile
+details, sensitive fields and mismatched observations cannot supply it.
+Switching images invalidates an outstanding read. If loading fails,
+the active indicator clears. Original diagnostics remain in the record.
+
+We loaded the two fictional [stopped cases](../g1/COMPILED_ENTRY_PAIRS_2026-12-28.md)
+from their saved terminal records in a headless Windows component test.
+The local server provided the workspace. The test supplied the recorded
+preview and the original screenshot bytes through a restricted test
+reader. The browser decoded each selected PNG and the test matched its
+SHA-256 against the field record. This check is separate from repeating
+the whole application with inference and a new archive.
+
+The first attempt used the attempt ID without its folder prefix and
+failed before loading an image. The next pass showed too much space
+between notes. Checking the built assets exposed uneven button heights
+and repeated text about a hidden field at 320 pixels. The final source
+pass verified both button heights, selection state and overflow in the
+pane and document. Both cases fit at widths of 320, 390, 920 and 1280
+for the last screenshot and at 390 and 1440 for the original. Visual
+review confirmed the partially entered country and the empty city.
+The final private component run was `preview-lkcbz1xg`. Its worker
+reported cleanup and the app and browser exited normally.
+
 ## What changed
 
 1. **Start a search or add a link.** The old sidebar offered Find jobs but

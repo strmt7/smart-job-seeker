@@ -31,6 +31,22 @@ main.workspace-opening { display: block; width: min(520px,calc(100% - 32px)); he
 .source-copy-result { margin-top: 10px; }
 .source-copy-view { display: grid; gap: 5px; margin: 10px 0; }
 .source-copy-view select { width: 100%; min-width: 0; max-width: 100%; }
+.source-copy-result p.footnote { padding-block: 0; margin-block: 8px; }
+.source-copy-switch { container-type: inline-size; align-items: stretch; }
+.source-copy-switch button[aria-current="true"] { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+@container (max-width: 32rem) {
+  .source-copy-switch > button { flex: 1 1 8rem; min-width: 0; white-space: normal; }
+  .source-copy-switch > button:nth-child(3) { flex-basis: 100%; }
+}
+.source-copy-comparison:not(:empty) {
+  margin: 10px 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.source-copy-comparison > .footnote { margin: 0 0 8px; color: var(--ink); font-weight: 600; }
+.source-copy-comparison img { display: block; max-width: 100%; height: auto; margin: 0; }
 .source-form-outline { margin: 10px 0; overflow-wrap: anywhere; }
 .source-form-controls { padding-left: 20px; margin: 10px 0; }
 .source-form-controls li { padding: 10px 0; border-top: 1px solid var(--line); }

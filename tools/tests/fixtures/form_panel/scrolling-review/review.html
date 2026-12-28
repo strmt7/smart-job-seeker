@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Application review</title>
+<style>
+  body { margin: 40px; font: 24px/1.5 system-ui; }
+  main { min-height: 100vh; }
+  dl { display: grid; grid-template-columns: 220px 1fr; }
+  dd { margin: 0; }
+  footer { padding: 20px; background: #e7f2fe; }
+</style>
+<main>
+  <h1>Application review</h1>
+  <section>
+    <h2>Home address</h2>
+    <dl><dt>City</dt><dd></dd></dl>
+  </section>
+</main>
+<footer>STEP_MESSAGE</footer>
+<script>
+  document.querySelector('dd').textContent = sessionStorage.getItem('city');
+</script>
+</html>

@@ -58,6 +58,18 @@ actions for inspection. For this product, the critical question is what
 survived each action and what can be verified after restarting. Neither
 comparison establishes a relative success rate.
 
+## Follow-up evidence
+
+The [six compiled rehearsals](g1/COMPILED_ENTRY_PAIRS_2026-12-28.md)
+on one executable completed the four stable cases. Both changed-answer
+cases reopened at the right warning and remained incomplete. The
+[localized timing comparison](g1/RETAINED_ANSWER_COST_2026-12-28.md#longer-localized-answers)
+measured up to eight earlier answers. An independent
+[screenshot experiment](g1/WHOLE_PAGE_REVIEW_2026-12-28.md) found that
+seeing the footer changed one incorrect final-review decision. This
+motivated a scrolling document capture and a second check after
+inference. The compiled rehearsals predate that change.
+
 ## Implementation sequence
 
 Use the queue's start requirements and dependencies. Prepare independent
@@ -67,8 +79,8 @@ failure class, teardown and exact artifact identities at each step.
 
 | Priority and scope | Next engineering work | Evidence needed before advancing |
 | --- | --- | --- |
-| 1 · R03, R04 · recorded entry | Rebuild once and replay the style, focus and typing pairs on the same binary. Trace each stopped answer through the compiled workspace and reopen. | Exact native values, localized visual evidence, correct review command and option code on both stable styles. On mutation, preserve original proof, stop further entry and display the correct warning. Count wrong actions, abstentions, invalidations and unfinished attempts separately. |
-| 2 · R01, R13 · runtime and cost | Measure short and long input, several retained answers, frame remounts and form cancellation. Separate protocol calls, process startup, model time and storage. Profile repeated inspections before changing their frequency. | Preserve every mutation refusal and the stable case on matched inputs. Cancel while busy, recover only the same durable task and prove child exit, memory headroom and scratch cleanup. |
+| 1 · R03, R04 · recorded entry | Compare a genuine final review with a visually identical intermediate step whose only cue is below the fold. Use the compiled app and reopen both. Repeat with clipped child frames, an independent scroller, changed footers and pages larger than one image. | Bind each screenshot and exact answer to its own page and control. Verify that only the complete final step qualifies. Keep prior invalidations, wrong actions and incomplete attempts visible. |
+| 2 · R01, R13 · runtime and cost | Test a reset during the first Unicode insertion. Measure frame remounts and cancellation inside an outstanding browser request. Separate protocol calls, startup, model time and storage. | Preserve every mutation refusal and the stable case on matched inputs. Cancel while busy, recover only the same durable task and prove child exit, memory headroom and scratch cleanup. |
 | 3 · R02 · independent evidence | Obtain a separately curated, frozen schema 6 corpus. Verify permissions, family ancestry and archive bytes against every development exposure. Pin settings and keep expected answers outside model input. | Apply the [existing decision criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md#candidate-assessment-and-stop-rules--r14). At least 60 eligible journeys, ten families and 24 deliberate stops. Report exclusions, family rates and uncertainty. A failed blind case becomes regression material for the next revision. |
 | 4 · R05 · external effects | Test actual product routes against fictional receivers for input, attachment, navigation, cancellation and reconnection. Exercise revoked, changed and consumed approval bindings. | Demonstrate prevention before any unapproved effect, including script-triggered writes. Preserve ambiguous outcomes across restart. Keep real sites read-only. |
 | 5 · R07, R08 · discovery through selection | Repeat the 60-route and 120-result pilot with new employers. Follow a listing through canonicalization, availability, route check, constraints and ranking. Add near-duplicate ads and genuine second openings. | Measure active openings and reachable applications separately. Retain stale and inaccessible results in reporting. Compare fit with independent labels and count both merged distinct jobs and missed duplicates. |

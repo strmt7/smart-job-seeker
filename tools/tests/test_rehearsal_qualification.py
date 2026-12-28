@@ -46,14 +46,14 @@ class TestRecordedCases(unittest.TestCase):
     def test_attachment_inputs_are_distinct_and_local_to_the_case(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for case in ('nested-attachments', 'parent-change'):
+            for case in qualification.RECORDED_CASES:
                 folder = root / case
                 folder.mkdir()
                 path = qualification.recorded_inputs(folder, root, {}, case)
                 config = json.loads(path.read_bytes())
                 self.assertEqual(config['content_files']['index.html'],
                                  qualification.digest(folder / 'content/index.html'))
-                if case == 'parent-change':
+                if case != 'nested-attachments':
                     self.assertNotIn('attachments', config)
                     self.assertEqual(config['schema'], 1)
                     continue
@@ -67,6 +67,7 @@ class TestRecordedCases(unittest.TestCase):
 
     def test_recorded_cases_are_isolated_and_named(self):
         for extra in (['retained-answers', '--network-controls'], ['parent-change', '--public-egress'],
+                      ['localized-answers', '--network-controls'], ['scrolling-review', '--public-egress'],
                       ['changed-answer', '--long-form-only'], ['arbitrary']):
             with self.subTest(extra=extra), patch.object(qualification, 'os', SimpleNamespace(name='nt')), \
                     patch.object(qualification, 'windows_session_id', return_value=0), \

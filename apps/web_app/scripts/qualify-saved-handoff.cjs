@@ -162,7 +162,7 @@ async function checkFieldHandoff(page, file, width, scenario) {
     ? 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · image review failed'
     : visual
     ? 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · Check the label and value in the image'
-    : 'Current address · City · This answer could no longer be verified. Check it again.';
+    : 'Current address · City · Check this answer again. It may have changed.';
   const address = {view:2, kind:'text', label:city, summary_key:{sections:[current], label:city},
     status:visual ? 'visual_unobserved' : 'changed_after_entry', native_verified:visual};
   if (arabic) address.native_value = 'المنصورة';
@@ -217,11 +217,11 @@ async function checkFieldHandoff(page, file, width, scenario) {
     assert.equal(await page.getByText('Summary answers verified', {exact:true}).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (conditional) {
-      await page.getByRole('button', {name:'View where entry stopped', exact:true}).click();
+      await page.getByRole('button', {name:'Where autofill stopped', exact:true}).click();
       assert.equal(await select.inputValue(), '2');
       assert.equal(await warning.count(), 0);
       assert.ok(await page.getByText('Country · Entry could not be verified', {exact:true}).isVisible());
-      await page.getByRole('button', {name:'Return to affected field', exact:true}).click();
+      await page.getByRole('button', {name:'Back to field', exact:true}).click();
       assert.equal(await select.inputValue(), '1');
       assert.ok(await warning.isVisible());
       await page.evaluate(() => window.scrollTo(0,0));
@@ -235,7 +235,7 @@ async function checkFieldHandoff(page, file, width, scenario) {
   }
   if (conditional) {
     assert.equal(await page.locator('section').getAttribute('data-images'), '0');
-    await page.getByRole('button', {name:'View original image', exact:true}).click();
+    await page.getByRole('button', {name:'Original screenshot', exact:true}).click();
     await checkImage(page, 'Current address · City', image, 608, 288);
     assert.equal(await page.locator('section').getAttribute('data-images'), '1');
     assert.ok(await warning.isVisible());
@@ -283,7 +283,7 @@ async function checkAccountWall(page, file, width) {
   await press('View field image');
   await page.getByAltText('Saved view of Schedule').scrollIntoViewIfNeeded();
   await checkImage(page, 'Schedule', image, 608, 288);
-  await press('View where entry stopped');
+  await press('Where autofill stopped');
   assert.ok(await select.evaluate(node => document.activeElement === node));
   assert.ok(await page.getByText('Sign-in required',{exact:true}).isVisible());
   assert.ok(await page.getByText('Entry stopped before filling fields in this view.',{exact:true}).isVisible());
@@ -367,7 +367,7 @@ async function checkHandoff(browser, file, result) {
           assert.equal(await select.inputValue(), '2');
           assert.ok(await page.getByText('Summary needs review', {exact:true}).isVisible());
           assert.equal(await page.getByText(/verified in the saved summary/).count(), 0);
-          await page.getByRole('button', {name:'Return to affected field', exact:true}).click();
+          await page.getByRole('button', {name:'Back to field', exact:true}).click();
           assert.equal(await select.inputValue(), '1');
         }
         if (scenario === 'incomplete') {
@@ -388,7 +388,7 @@ async function checkHandoff(browser, file, result) {
         assert.equal(await page.locator('img').count(), 0);
         if (scenario === 'required') {
           assert.equal(await page.getByText(expected.required, {exact:true}).count(), 0);
-          await page.getByRole('button', {name:'View where entry stopped'}).click();
+          await page.getByRole('button', {name:'Where autofill stopped'}).click();
           assert.equal(await select.inputValue(), '1');
           assert.ok(await page.getByText(expected.required, {exact:true}).isVisible());
         }

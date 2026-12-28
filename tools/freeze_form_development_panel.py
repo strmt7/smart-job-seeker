@@ -407,6 +407,29 @@ def stage_typing_pair(root):
     return stage_reset_pair(root, template, "typing", b"RESET_ON_INPUT", None, "conditional-text-pair", "2026-12-28")
 
 
+def stage_scrolling_pair(root):
+    """Keep the viewport identical while changing only the text below it."""
+    folder = FIXTURES / "scrolling-review"
+    entry = (folder / "index.html").read_bytes()
+    review = (folder / "review.html").read_bytes()
+    if review.count(b"STEP_MESSAGE") != 1:
+        raise ValueError("Missing or repeated review footer")
+    cases = []
+    for final, message in [(False, b"Step 2 of 4. Continue to the interview questions."),
+                           (True, b"Final review. Check your answers before submitting.")]:
+        field = control("city", "City", "text", "Home address",
+                        f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": "Leeds"})
+        terminal = ({"kind": "final_review", "reason": "no_editable_fields", "rows": [final_row(field, "Leeds")]}
+                    if final else {"kind": "manual_review", "reason": "no_editable_fields", "barriers": []})
+        cases.append(stage_case(
+            root, "scroll-final" if final else "scroll-step", "scrolling-review", "en-GB",
+            {"city": "Leeds"}, [field], terminal, terminal_page="review.html",
+            additional_pages={"review.html": "/review"}, frozen_on="2026-12-28",
+            bodies={"index.html": entry, "review.html": review.replace(b"STEP_MESSAGE", message)}))
+    bind_recorded_labels(cases)
+    return write_panel(root, cases, "scrolling-review-pair", 1)
+
+
 def stage_style_pair(root):
     """Freeze Greek and English lookalike controls in the same development family."""
     folder = FIXTURES / "conditional-focus"
@@ -811,13 +834,17 @@ def main():
                            help="Stage Greek and English lookalike text, picker and command controls")
     selection.add_argument("--typing-pair", action="store_true",
                            help="Stage matched conditional inputs with and without an earlier answer reset")
+    selection.add_argument("--scrolling-pair", action="store_true",
+                           help="Stage reviews with different step descriptions below the first screen")
     parser.add_argument("--browser-bundle", type=Path,
                         help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    if args.typing_pair:
+    if args.scrolling_pair:
+        corpus = stage_scrolling_pair(root)
+    elif args.typing_pair:
         corpus = stage_typing_pair(root)
     elif args.style_pair:
         corpus = stage_style_pair(root)

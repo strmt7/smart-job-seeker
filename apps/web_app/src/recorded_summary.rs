@@ -315,6 +315,9 @@ pub(super) fn inspect(
         "native_sha256":native.digest(),"native_incomplete":native.incomplete(),
         "native_rows":rows.iter().map(|(answer,in_image)|json!({"answer":answer,"in_image":in_image})).collect::<Vec<_>>(),
         "expected_count":prepared.entries.len(),"matched_count":0});
+    if let Some((width, height)) = native.document_image_size() {
+        result["document_image"] = json!({"width":width,"height":height,"scope":"scrolling_root"});
+    }
     let mut parsed = match visual {
         Ok(raw) => {
             let parsed = parse_visual(&raw).map_err(str::to_owned);

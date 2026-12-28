@@ -249,6 +249,14 @@
     if (complete && other) covered.add(`${other} required field(s), such as attachments, dates or checkboxes, are not covered by these profile suggestions. Review them separately.`);
     return covered;
   }
+  /** Present equivalent saved diagnostics once, leaving the original record intact. */
+  function reviewNote(text) {
+    if (text === 'a required hidden control needs manual review'
+        || text === 'A required control is hidden. It may belong to another step or to a custom widget; inspect the visible browser and review all steps before proceeding.') {
+      return 'A required field isn’t visible. Check the other steps in the form.';
+    }
+    return text;
+  }
   /** Apply the same input checks to live status responses and reopened records. */
   function reviewInputIssues(preview, options = {}) {
     const source = preview?.rehearsal?.candidate_source;
@@ -528,7 +536,7 @@
       ? 'Preparation stopped because system memory ran low. Check the saved form before retrying.'
       : modelRefusal ? `Model startup stopped. ${modelRefusal}`
       : emptyPage ? 'No editable fields were found. Check whether this position still accepts applications.'
-      : 'The rehearsal stopped for review.';
+      : 'Autofill stopped. Check the saved form.';
     const stopNotice = needsManualReview(rehearsal) && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
     if (!options.inline) section.append(el('summary', rehearsal ? 'Offline autofill check' : 'Page preview'));
     const source = preview?.source_page?.attempt_id;
@@ -541,6 +549,7 @@
     if (attempt || inventory) section.append(recordDetails(el, attempt, inventory));
     appendSavedResearch(section, rehearsal, el);
     if (rehearsal) {
+      if (stopNotice) section.append(stopNotice);
       const inputs=[];
       if(rehearsal.candidate_source?.contacts_selected===true)inputs.push('your saved contact details');
       if(rehearsal.candidate_source?.history_selected===true)inputs.push('your checked career history');
@@ -554,7 +563,6 @@
         : rehearsal.scope === 'saved_candidate_contacts'
         ? 'You selected your saved contact details for autofill. No documents were selected. Check the remaining steps and any requirements on the employer’s site.'
         : 'This was a test with sample details. Check all answers and remaining steps on the employer’s site.', 'footnote'));
-      if (stopNotice) section.append(stopNotice);
       if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal && !memoryStopped
           && !emptyPage) {
         section.append(el('p', 'A loaded local vision model is required before autofill. Check the model settings.', 'review-label'));
@@ -588,7 +596,7 @@
       section.append(el('p', 'No preview is available. Check the screenshots and status in the application record.', 'review-label'));
       return section;
     }
-    const label = el('label', 'View', 'source-copy-view'), select = el('select');
+    const label = el('label', 'Saved page view', 'source-copy-view'), select = el('select');
     select.setAttribute('aria-label', 'Saved page view');
     const frames = new Map();
     const formFrames = new Map();
@@ -639,12 +647,41 @@
     section.append(label, details, imageActions, imageArea);
     let revision = 0;
     let displayedImage = imageArea;
+    let currentScreenshot;
     /** Match the numbered PNG and digest format used by the saved screenshot route. */
     function savedImageReference(view) {
       if (typeof view?.image !== 'string' || typeof view.sha256 !== 'string') return false;
       const number = Number(view.image.slice(0, -4));
       return /^(?:\d{4}|[1-9]\d{4,9})\.png$/.test(view.image) && number > 0 && number <= 0xffffffff
         && /^[0-9a-f]{64}$/.test(view.sha256);
+    }
+    /** Pair an invalidated answer with the last observed field, never an inferred answer. */
+    function stoppedFieldImage(original) {
+      if (options.recordComplete === false || missing || partial || missingEntry
+          || preparationArchiveIssue(preview) || reviewInputIssues(preview, options).length
+          || modelRefusal || memoryStopped || affected.stoppedView !== captures.length) return null;
+      const last = rehearsal.fields.at(-1), observation = last?.failure_observation;
+      const view = captures.at(-1), control = last?.control;
+      if (last?.view !== affected.stoppedView || last.status !== 'entry_unverified'
+          || last.native_verified !== false || last.sensitive || !savedImageReference(last)
+          || last.image === original.image || observation?.status !== 'observed'
+          || observation.scope !== 'current_same_document_and_schema' || observation.entry_verified !== false
+          || control?.logical?.schema !== 1 || !control.logical.selector
+          || !control.logical.document_url || !Array.isArray(control.logical.scopes)
+          || !Array.isArray(control.sections) || !control.origin || !control.selector || control.logical_error
+          || !Array.isArray(view.fields)
+          || view.field_count !== view.fields.length) return null;
+      // These records all come from the same serializer. Drop the shortcut on
+      // any identity discrepancy. Never print the unverified value as text.
+      const key = JSON.stringify(control);
+      if (key !== JSON.stringify(observation.control)) return null;
+      const matches = view.fields.filter(item => JSON.stringify(item?.control) === key);
+      if (matches.length !== 1 || matches[0].sensitive || !['text','select'].includes(matches[0].kind)
+          || (typeof observation.native_value !== 'string'
+            && !(matches[0].kind === 'select' && observation.native_value === null))
+          || matches[0].label_truncated !== false || typeof last.label !== 'string'
+          || !last.label || last.label !== matches[0].label) return null;
+      return {image:last.image, sha256:last.sha256, label:handoffLabel(last)};
     }
     /** Walk only connected sections of this same page or frame to its last field checks. */
     function previousChecks() {
@@ -734,6 +771,7 @@
      */
     function describeSelection() {
       ++revision;
+      currentScreenshot = null;
       const selectedView = Number(select.value);
       const view = captures[selectedView];
       const needs = selectedView === required?.index ? required.labels : null;
@@ -762,26 +800,37 @@
       const original = affected?.stoppedView && selectedView === affected.field.view - 1
         && imagesIntact && savedImageReference(affected.field) ? affected.field : null;
       if (missingEntry && selectedView !== missingEntry.view - 1) {
-        details.append(savedViewButton('Return to affected field', missingEntry.view - 1));
+        details.append(savedViewButton('Back to field', missingEntry.view - 1));
       } else if (affected?.stoppedView && selectedView !== affected.field.view - 1) {
-        details.append(savedViewButton('Return to affected field', affected.field.view - 1));
+        details.append(savedViewButton('Back to field', affected.field.view - 1));
       } else if (affected?.stoppedView && (original || selectedView !== affected.stoppedView - 1)) {
-        const row = el('div', '', 'source-copy-actions'), output = el('div');
+        const row = el('div', '', 'source-copy-actions'), output = el('div', '', 'source-copy-comparison');
+        output.setAttribute('aria-live', 'polite');
         if (original) {
-          const button = el('button', 'View original image', 'button-secondary');
+          const button = el('button', 'Original screenshot', 'button-secondary');
           button.type = 'button';
           const image = {image:original.image, sha256:original.sha256, label:affected.label};
-          button.addEventListener('click', () => showImage(image, button, output));
+          button.addEventListener('click', () => showImage(image, button, output, 'Original answer'));
           row.append(button);
+          const stopped = stoppedFieldImage(original);
+          if (stopped) {
+            row.classList.add('source-copy-switch');
+            row.setAttribute('role','group');
+            row.setAttribute('aria-label','Compare saved screenshots');
+            const after = el('button', 'Last screenshot', 'button-secondary');
+            after.type = 'button';
+            after.addEventListener('click', () => showImage(stopped, after, output, 'When autofill stopped'));
+            row.append(after);
+          }
         }
         if (selectedView !== affected.stoppedView - 1) {
-          row.append(savedViewButton('View where entry stopped', affected.stoppedView - 1));
+          row.append(savedViewButton('Where autofill stopped', affected.stoppedView - 1));
         }
         details.append(row, output);
       } else if (previous >= 0 && selectedView === lastStop.view - 1) {
         details.append(savedViewButton('Review previous field checks', previous));
       } else if (supportedView(captures[returnView]) && selectedView !== returnView) {
-        details.append(savedViewButton('View where entry stopped', returnView));
+        details.append(savedViewButton('Where autofill stopped', returnView));
       } else if (view.kind === 'page' && !reviewOnly && count(view.field_count) === 0
           && !view.fields?.length && verifiedReview < 0 && !stopNotice && formFrames.size) {
         if (formFrames.size === 1) {
@@ -892,13 +941,14 @@
         details.append(list);
         if (fields.some(field => field.label_truncated === true)) details.append(el('p', 'Some field labels are shortened. Review the saved image for the full question.', 'footnote'));
       }
-      const walls = Array.isArray(view.walls) ? view.walls.slice(0, 8).filter(wall => typeof wall === 'string') : [];
+      const walls = Array.isArray(view.walls)
+        ? [...new Set(view.walls.slice(0, 8).filter(wall => typeof wall === 'string').map(reviewNote))] : [];
       const omitted = count(view.omitted_walls);
       const showReviewNotes = selectedView === blockedView;
       if (walls.length || omitted) {
         const notes = el('details', '', 'source-copy-result');
         notes.open = showReviewNotes;
-        notes.append(el('summary', 'Section review notes'));
+        notes.append(el('summary', 'What needs checking'));
         const list = el('ul');
         for (const wall of walls) list.append(el('li', wall.slice(0, 500)));
         notes.append(list);
@@ -911,7 +961,7 @@
           if (typeof barrier === 'string') details.append(el('p', barrier.slice(0, 500), 'footnote'));
         }
       } else if (view.independent_entry?.blocked === false && (count(view.wall_count) || 0) > 0) {
-        details.append(el('p', 'Supported fields can be tested independently. Review notes still prevent completing this section.', 'footnote'));
+        details.append(el('p', 'Other answers can still be checked, but this section needs your review.', 'footnote'));
       }
       if (rehearsal) {
         const viewNumber = selectedView + 1;
@@ -934,14 +984,15 @@
         const factPlan = rehearsal.candidate_source?.contacts_selected !== false && Array.isArray(rehearsal.fact_plans)
           ? rehearsal.fact_plans.find(plan => plan?.view === viewNumber) : null;
         if (factPlan?.status === 'needs_review') {
-          details.append(el('p', 'Contact matching needs review; no contact fields were chosen automatically.', 'review-label'));
+          details.append(el('p', 'Check your contact details. Autofill couldn’t match them to the form.', 'review-label'));
           if (typeof factPlan.reason === 'string') details.append(el('p', factPlan.reason.slice(0, 500), 'footnote'));
         } else if (factPlan?.status === 'proposed') {
           const proposed = count(factPlan.proposed_fields);
-          if (proposed > 0) details.append(el('p', `${proposed} contact suggestion${proposed === 1 ? '' : 's'} prepared.`, 'footnote'));
+          if (proposed > 0 && !checks.length) details.append(el('p', `${proposed} suggested answer${proposed === 1 ? '' : 's'} from your contact details.`, 'footnote'));
           const repeated = coveredPlanNotes(view, needs, checks);
-          const warnings = Array.isArray(factPlan.warnings) ? factPlan.warnings.filter(item =>
-            typeof item === 'string' && !repeated.has(item) && (!showReviewNotes || !walls.includes(item))) : [];
+          const warnings = Array.isArray(factPlan.warnings) ? [...new Set(factPlan.warnings
+            .filter(item => typeof item === 'string' && !repeated.has(item))
+            .map(reviewNote).filter(item => !showReviewNotes || !walls.includes(item)))] : [];
           for (const warning of warnings.slice(0, 3)) details.append(el('p', warning.slice(0, 500), 'footnote'));
           if (warnings.length > 3 || count(factPlan.omitted_warnings) > 0) details.append(el('p', 'More matching notes are saved in this record.', 'footnote'));
         }
@@ -951,8 +1002,8 @@
             if (total) details.append(el('p',`${total} career history suggestion${total===1?'':'s'} prepared.`,'footnote'));
             if(plan.archive?.file)details.append(el('p','History questions and answers are saved in this application record.','footnote'));
           }else details.append(el('p','Career history matching needs review.','review-label'));
-          if(plan.archive_error)details.append(el('p','History answer evidence could not be saved. Further entry stopped.','review-label'));
-          if(plan.omitted_eligible_fields>0||Array.isArray(plan.entry_deferred)&&plan.entry_deferred.length)details.append(el('p','Some history fields remain outside this rehearsal or need manual handling.','review-label'));
+          if(plan.archive_error)details.append(el('p','Autofill stopped because the work and education answers couldn’t be saved.','review-label'));
+          if(plan.omitted_eligible_fields>0||Array.isArray(plan.entry_deferred)&&plan.entry_deferred.length)details.append(el('p','Check the remaining work and education questions.','review-label'));
         }
         const qualificationPlans = (Array.isArray(rehearsal.qualification_plans) ? rehearsal.qualification_plans : [])
           .filter(plan => plan?.view === viewNumber);
@@ -971,7 +1022,7 @@
         if(rehearsal.history_error)details.append(el('p','The saved career history could not be verified.','review-label'));
         const documentPlan = Array.isArray(rehearsal.attachment_plans) ? rehearsal.attachment_plans.find(plan => plan?.view === viewNumber) : null;
         if (documentPlan?.status === 'needs_review') {
-          details.append(el('p', 'Document matching needs review; no attachment was chosen automatically.', 'review-label'));
+          details.append(el('p', 'Check which document to attach. No file was selected automatically.', 'review-label'));
         } else if (documentPlan?.status === 'proposed' && Array.isArray(documentPlan.decisions)) {
           const unresolved = documentPlan.decisions.slice(0, 16).filter(decision => decision?.document_id === null).length;
           if (unresolved) details.append(el('p', `${unresolved} upload control${unresolved === 1 ? ' needs' : 's need'} a document choice.`, 'review-label'));
@@ -981,13 +1032,13 @@
           const stateLabel = check.kind === 'file' ? 'Attachment' : ['select', 'radio'].includes(check.kind) ? 'Selection' : 'Text';
           const states = {
             visually_matched: imagesIntact ? `${stateLabel} and image match` : 'Image evidence needs review',
-            visual_difference: check.kind === 'file' ? 'Selected file needs visual review' : 'Image transcription differs',
+            visual_difference: check.kind === 'file' ? 'Selected file needs visual review' : 'The screenshot and the saved answer don’t match',
             visual_unobserved: check.kind === 'file' ? 'Selected file needs visual review' : 'Check the label and value in the image',
             visual_review_failed: `${stateLabel} verified in form · image review failed`,
             visual_unavailable: `${stateLabel} verified in form · visual review unavailable`,
-            changed_after_entry: 'This answer could no longer be verified. Check it again.',
+            changed_after_entry: 'Check this answer again. It may have changed.',
             readback_unavailable: 'Field needs manual review',
-            before_entry_review_required: 'Visual review stopped entry before any value was entered',
+            before_entry_review_required: 'Autofill stopped before entering an answer here',
             entry_unverified: 'Entry could not be verified',
           };
           const row = el('div', '', 'source-copy-actions');
@@ -996,7 +1047,7 @@
           } else if (check === affected?.field) {
             const native = check.status === 'visual_unobserved' ? `${stateLabel} verified in form · ` : '';
             stopNotice.textContent = `${affected.label} · ${native}${states[check.status]}`;
-            row.append(el('span', affected.label, 'footnote'));
+            if (check !== original) row.append(el('span', affected.label, 'footnote'));
           } else {
             row.append(el('span', `${check.label || 'Field'} · ${states[check.status] || 'Needs review'}`, 'footnote'));
           }
@@ -1011,7 +1062,7 @@
             button.addEventListener('click', () => showImage(check, button));
             row.append(button);
           }
-          details.append(row);
+          if (row.children.length) details.append(row);
           appendDetailEvidence(check);
           if (check !== affected?.field) appendRecheckedField(check);
           if (imagesIntact && check.status === 'visually_matched' && check.native_verified === true && check.value_comparison === 'international_telephone_presentation') {
@@ -1056,13 +1107,13 @@
         } else if (transition?.status === 'stopped') {
           const reasons = {
             no_forward_control: 'No next step was found in this section.',
-            incomplete_controls: 'The section controls could not be fully inspected.',
-            ambiguous_control: 'More than one possible forward control needs review.',
+            incomplete_controls: 'Some fields or buttons couldn’t be checked.',
+            ambiguous_control: 'Several buttons could lead to the next step. Check which one to use.',
             navigation_needs_review: 'Check which section the next step belongs to before continuing.',
-            unsupported_control: 'The forward control could not be used safely in rehearsal.',
+            unsupported_control: 'Autofill couldn’t open the next step safely on the saved copy.',
             required_fields_unverified: 'Required fields need review before continuing.',
-            dropdown_options_unverified: 'The saved dropdown choices need review before continuing.',
-            dropdown_answer_unverified: 'A verified answer is needed for the open dropdown.',
+            dropdown_options_unverified: 'Check the choices in the saved list.',
+            dropdown_answer_unverified: 'Check which option to choose in the open list.',
             limit_reached: 'The rehearsal reached its section or field limit.',
             time_budget_reached: 'The rehearsal used its available session time.',
             control_changed: 'The forward control changed during inspection.',
@@ -1071,11 +1122,11 @@
             related_page_needs_review: 'The saved form opened a separate page. Review the application before continuing.',
             worker_needs_review: 'The saved form’s background activity could not be verified. Review the application before continuing.',
             transport_needs_review: 'Connection activity on the saved form needs review before continuing.',
-            field_changed: 'A field could not be reverified before continuing.',
-            replay_gap: 'The next action needed a request the rehearsal could not replay safely.',
-            no_new_section: 'The forward action exposed no new form fields.',
-            no_editable_fields: 'The next screen has no editable fields and needs review.',
-            repeated_item_route: 'The form returned to an earlier item. Review the saved entries before continuing.',
+            field_changed: 'An earlier answer may have changed. Check it before continuing.',
+            replay_gap: 'The saved copy is missing information needed for the next step.',
+            no_new_section: 'No new fields appeared after continuing.',
+            no_editable_fields: 'There’s nothing to fill in on the next page. Check what it asks you to do.',
+            repeated_item_route: 'This item has already appeared. Check for duplicate entries.',
             section_capture_failed: 'The next section image could not be saved.',
           };
           const reviewIndex = count(transition.review_view) - 1;
@@ -1083,7 +1134,7 @@
           const reachedReview = verifiedReview >= 0 && reviewIndex === verifiedReview;
           const savedSummary = missingEntry && observed?.final_review === true
             && observed.review_observation === true && observed.observed_after_view === viewNumber;
-          if (!needs && !emptyPage && !savedSummary) details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
+          if (!needs && !emptyPage && !savedSummary) details.append(el('p', reachedReview ? 'The answers match the final review on the saved form.'
             : reasons[transition.reason] || 'The next section needs review.',
             reachedReview || (transition.reason === 'no_forward_control' && transition !== lastStop) ? 'footnote' : 'review-label'));
           if (!needs && !reachedReview && transition.reason === 'required_fields_unverified'
@@ -1114,10 +1165,13 @@
      * @param {object} view Saved screenshot name, digest and optional label.
      * @param {HTMLButtonElement} button Control initiating the image read.
      * @param {HTMLElement} output Image region next to the relevant evidence.
+     * @param {string} caption Optional context for a pair of saved images.
      * @returns {Promise<void>} Settles after current image display or review error; stale replies are ignored.
      */
-    async function showImage(view, button, output = imageArea) {
+    async function showImage(view, button, output = imageArea, caption = '') {
       const requested = ++revision;
+      currentScreenshot?.setAttribute('aria-current', 'false');
+      currentScreenshot = null;
       button.disabled = true;
       if (displayedImage !== output) displayedImage.replaceChildren();
       displayedImage = output;
@@ -1130,9 +1184,18 @@
         const img = el('img', '', 'attempt-screenshot inspectable-image');
         img.alt = `Saved view of ${view.label || 'page'}`;
         img.tabIndex = 0;
-        img.addEventListener('error', () => { if (requested === revision) output.replaceChildren(el('p', 'The image could not be displayed.', 'review-label')); });
+        img.addEventListener('error', () => {
+          if (requested !== revision) return;
+          currentScreenshot?.setAttribute('aria-current', 'false');
+          currentScreenshot = null;
+          output.replaceChildren(el('p', 'The image could not be displayed.', 'review-label'));
+        });
         img.src = `data:image/png;base64,${image.image_base64}`;
-        output.replaceChildren(img);
+        if (caption) {
+          currentScreenshot = button;
+          button.setAttribute('aria-current', 'true');
+          output.replaceChildren(el('p', `${caption} · ${view.label}`, 'footnote'), img);
+        } else output.replaceChildren(img);
       } catch (error) {
         if (requested === revision) output.replaceChildren(el('p', error.message, 'review-label'));
       } finally {

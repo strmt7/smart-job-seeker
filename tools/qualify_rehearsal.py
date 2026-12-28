@@ -389,7 +389,9 @@ def finish_evidence(evidence: dict, folder: Path, canary=None):
 
 
 RECORDED_CASES = {
+    'scrolling-review': 'recorded_review_captures_the_scrolling_root_and_rechecks_its_footer',
     'retained-answers': 'recorded_long_form_retained_answer_matrix',
+    'localized-answers': 'recorded_long_form_localized_answers',
     'changed-answer': 'recorded_retained_middle_answer_blocks_entry_when_changed_or_replaced',
     'nested-attachments': 'planned_navigation_verifies_attachment_bytes_in_a_nested_frame',
     'parent-change': 'mixed_form_refuses_parent_change_on_hover',

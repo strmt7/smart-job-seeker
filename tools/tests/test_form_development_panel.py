@@ -15,7 +15,7 @@ with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import check_conditional_steps, check_final_rows, control_key, sha, validate_corpus
     from freeze_form_development_panel import (
         REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_focus_pair, stage_nested_captions,
-        stage_panel, stage_style_pair, stage_typing_pair,
+        stage_panel, stage_scrolling_pair, stage_style_pair, stage_typing_pair,
     )
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
@@ -152,6 +152,22 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertEqual(sha(root / "corpus.private.json"),
                          "4b89348034e84a391458b9927846e69731cd4b3516668d0578859eaca59f0c4d")
         self.assert_reset_pair(root, stable, reset, b"if (false)", b"if (true)")
+
+    def test_scrolling_pair_changes_only_the_footer_and_expects_opposite_decisions(self):
+        root = self.root / "scrolling"
+        step, final = stage_scrolling_pair(root)["cases"]
+        self.assertEqual(sha(root / "corpus.private.json"),
+                         "3ece53c748b8ba999df6ee8f91e2443346f01be17305fc19498c651304e0b363")
+        self.assertEqual(step["candidate_snapshot_sha256"], final["candidate_snapshot_sha256"])
+        self.assertEqual(step["workflow"]["terminal"]["kind"], "manual_review")
+        self.assertEqual(final["workflow"]["terminal"]["kind"], "final_review")
+        first, second = [root / c["id"] / "source-page/archive" for c in (step, final)]
+        self.assertEqual(sha(first / "index.html"), sha(second / "index.html"))
+        start = (first / "review.html").read_bytes()
+        end = (second / "review.html").read_bytes()
+        self.assertNotEqual(start, end)
+        self.assertEqual(start.replace(b"Step 2 of 4. Continue to the interview questions.",
+                                       b"Final review. Check your answers before submitting."), end)
 
     def test_typing_pair_preserves_candidate_and_only_changes_the_input_handler(self):
         root = self.root / "typing"

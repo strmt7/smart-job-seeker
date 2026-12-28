@@ -86,3 +86,41 @@ model accuracy, full 130-answer entry or live employer interactions.
 The existing application-level `--long-form-only` check passed separately
 with one selected test. The launcher suite passed 18 tests, including
 case isolation, attachment inventory and refusal of network controls.
+
+## Longer localized answers
+
+The new `--recorded-case localized-answers` test uses a fictional
+130-field page and compares zero and eight earlier answers. Each cell
+starts a fresh isolated browser. At the end, every prior value, the
+target value and the absence of other filled inputs must agree. Timing
+includes the target edit and its internal inspections. It excludes
+setup, entering the earlier answers and the separate final checks.
+The [Rust string length](https://doc.rust-lang.org/std/primitive.str.html#method.len)
+is a byte count. We now also count Unicode scalar values separately.
+Neither count measures user-perceived grapheme clusters.
+
+| Earlier | Greek scalar values | UTF-8 bytes | insertText calls | Browser calls | Seconds |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 13 | 25 | 1 | 2187 | 2.250 |
+| 8 | 13 | 25 | 1 | 3665 | 4.323 |
+| 8 | 105 | 193 | 3 | 4557 | 5.078 |
+| 0 | 105 | 193 | 3 | 2775 | 2.517 |
+
+The [Chromium input protocol](https://chromedevtools.github.io/devtools-protocol/tot/Input/)
+distinguishes inserted text from individual key events.
+[Puppeteer's typing documentation](https://github.com/puppeteer/puppeteer/blob/main/docs/api/puppeteer.page.type.md)
+and a [Playwright discussion](https://github.com/microsoft/playwright/issues/6267)
+give reasons to test these separately. The repeated ASCII comparison
+used 10 or 40 key dispatches and no insertText. It took 2.690 and
+4.374 seconds for two characters, then 11.733 and 7.298 seconds for
+twelve characters, with earlier counts of 0, 4, 4 and 0 respectively.
+The Greek cases each used four key dispatches in addition to the text
+insertions. An entire insertion can precede a detectable change. Never
+interpret a stop between insertions as a guarantee of stopping between
+every pair of letters.
+
+No recorded protocol call failed or was omitted. The changed-answer
+and replacement case passed separately. Retained run suffixes are
+`tdsv8v81`, `yqxfiz2t` and `iv24v1s7`, respectively. These are single
+observations on a shared machine. No change to production typing
+behavior or claim of real-site compatibility follows from these timings.

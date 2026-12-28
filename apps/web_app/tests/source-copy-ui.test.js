@@ -480,9 +480,9 @@ function harness(api, onFinished, latest = () => null) {
     assert.equal(Boolean(find(panel,node=>node.textContent==='Some field labels are shortened. Review the saved image for the full question.')),flag === true);
   }
   for (const [plan,messages] of [
-    [{view:1,status:'needs_review',reason:'Local mapping unavailable'},['Contact matching needs review; no contact fields were chosen automatically.','Local mapping unavailable']],
-    [{view:1,status:'proposed',proposed_fields:1,warnings:['Review this question']},['1 contact suggestion prepared.','Review this question']],
-    [{view:1,status:'proposed',proposed_fields:2,warnings:['One','Two','Three','Four'],omitted_warnings:1},['2 contact suggestions prepared.','More matching notes are saved in this record.']],
+    [{view:1,status:'needs_review',reason:'Local mapping unavailable'},['Check your contact details. Autofill couldn’t match them to the form.','Local mapping unavailable']],
+    [{view:1,status:'proposed',proposed_fields:1,warnings:['Review this question']},['1 suggested answer from your contact details.','Review this question']],
+    [{view:1,status:'proposed',proposed_fields:2,warnings:['One','Two','Three','Four'],omitted_warnings:1},['2 suggested answers from your contact details.','More matching notes are saved in this record.']],
   ]) {
     const panel=harness(async()=>{}).preview({...preview,rehearsal:{scope:'fictional_saved_form',fields:[],fact_plans:[plan]}},{});
     for(const message of messages)assert(find(panel,node=>node.textContent===message));
@@ -560,13 +560,13 @@ function harness(api, onFinished, latest = () => null) {
     assert.equal(body.name,terminal.image);
     return {name:body.name,sha256:digest,image_base64:'fictional-image'};
   }});
-  assert(find(review,node => node.textContent==='The next screen has no editable fields and needs review.'));
+  assert(find(review,node => node.textContent==='There’s nothing to fill in on the next page. Check what it asks you to do.'));
   button(review,'Open review view').listeners.click();
   const reviewSelect = find(review,node => node.tag==='select');
   assert.equal(reviewSelect.value,'1');
   assert.equal(reviewSelect.focused,true);
   assert(find(review,node => node.textContent==='Autofill stopped here. Check this part of the form before continuing.'));
-  assert.equal(find(review,node => node.textContent==='The rehearsal stopped for review.'),undefined);
+  assert.equal(find(review,node => node.textContent==='Autofill stopped. Check the saved form.'),undefined);
   assert.equal(find(review,node => node.textContent==='No fields were tested in this view.'),undefined);
   await button(review,'View image').listeners.click();
   assert(find(review,node => node.tag==='img'));
@@ -625,7 +625,7 @@ function harness(api, onFinished, latest = () => null) {
       assert(select.focused && !find(panel,node => node.textContent.includes('Morning')));
       assert.deepEqual(calls,[{route:'/api/attempts/source-page-details',id:'job',attempt_id:'saved'}]);
       const pending = button(panel,'View field image').listeners.click();
-      button(panel,'View where entry stopped').listeners.click();
+      button(panel,'Where autofill stopped').listeners.click();
       finishImage({name:checked.image,sha256:digest,image_base64:'fixture'});
       await pending;
       assert.equal(select.value,'1');
@@ -646,7 +646,7 @@ function harness(api, onFinished, latest = () => null) {
       const panel = render(record);
       back(panel).listeners.click();
       assert.equal(find(panel,node => node.tag==='select').value,index);
-      button(panel,'View where entry stopped').listeners.click();
+      button(panel,'Where autofill stopped').listeners.click();
       assert.equal(find(panel,node => node.tag==='select').value,'2');
     }
     for (const change of [{kind:'file'},{sensitive:true},{native_verified:false},{status:'changed_after_entry'},{image:null}]) {
@@ -759,7 +759,7 @@ function harness(api, onFinished, latest = () => null) {
   checkedSelect.value='0';
   checkedSelect.listeners.change();
   assert(button(checkedSummary,'Open final review'));
-  assert.equal(find(checkedSummary,node => node.textContent==='The rehearsal stopped for review.'),undefined);
+  assert.equal(find(checkedSummary,node => node.textContent==='Autofill stopped. Check the saved form.'),undefined);
   for (const disputed of [
     summaryPreview(true,{...verifiedRecord,native_revalidated:false}),
     summaryPreview(true,verifiedRecord,{}, {...isolatedReplay,blocked:1}),
@@ -858,7 +858,7 @@ function harness(api, onFinished, latest = () => null) {
       pick.listeners.change();
       assert(find(row,node=>node.textContent==='Summary needs review'));
       assert(!find(row,node=>/Summary answers verified|attachment matches/.test(node.textContent)));
-      button(row,'Return to affected field').listeners.click();
+      button(row,'Back to field').listeners.click();
       assert.equal(pick.value,String(index));
     }
     for (const invalid of [-1,2,null,'0',0.5]) {
@@ -867,7 +867,7 @@ function harness(api, onFinished, latest = () => null) {
     assert(!find(screen({final_review_image_verified:true}),node=>node.textContent.includes('A saved image is missing')));
     const sensitive = screen({rehearsal:{...data.rehearsal,fields:[{...fields[0],sensitive:true}]}});
     assert(find(sensitive,node=>node.textContent.startsWith('The final review image could not be verified.')));
-    assert(!button(sensitive,'Return to affected field'));
+    assert(!button(sensitive,'Back to field'));
   }
   const missingDetail = summaryPreview(true,{...verifiedRecord,detail_reads:[
     {key:{sections:['Previous employer','Contact'],label:'Email'},images:[{part:'answer'}]}
@@ -975,14 +975,14 @@ function harness(api, onFinished, latest = () => null) {
     rehearsal:{scope:'fictional_saved_form',halted:true,visual_gate:{required:true,available:false},fields:[]},
   },{});
   assert(find(modelStopped,node => node.textContent==='Model startup stopped. Saved model settings are invalid'));
-  assert.equal(find(modelStopped,node => node.textContent==='The rehearsal stopped for review.'),undefined);
+  assert.equal(find(modelStopped,node => node.textContent==='Autofill stopped. Check the saved form.'),undefined);
 
   const memoryStopped = harness(async () => {}).preview({...preview,
     model_admission:{mode:'private',memory:{stop_reason:'host_memory'}},
     rehearsal:{scope:'saved_candidate_materials',halted:true,visual_gate:{required:true,available:false},fields:[]},
   },{});
   assert(find(memoryStopped,node => node.textContent==='Preparation stopped because system memory ran low. Check the saved form before retrying.'));
-  assert.equal(find(memoryStopped,node => node.textContent==='The rehearsal stopped for review.'),undefined);
+  assert.equal(find(memoryStopped,node => node.textContent==='Autofill stopped. Check the saved form.'),undefined);
   assert.equal(find(memoryStopped,node => node.textContent==='A loaded local vision model is required before autofill. Check the model settings.'),undefined);
 
   const gated = harness(async () => {}).preview({...preview, rehearsal:{scope:'fictional_saved_form',halted:true,fields:[],visual_gate:{required:true,available:false,targets:[{view:1,phase:'before_entry',label:'Parent name',status:'visual_unobserved',image:'0020.png',sha256:digest}]}}},{});
@@ -999,12 +999,12 @@ function harness(api, onFinished, latest = () => null) {
     {view:1,label:'Other name',status:'entry_unverified'},
   ],sections:[{view:1,status:'stopped',reason:'page_needs_review'}]}},{});
   for (const text of ['2 additional review notes are recorded for this view.', 'Entry stopped before filling fields in this view.',
-    'captcha present','Parent name · Visual review stopped entry before any value was entered',
+    'captcha present','Parent name · Autofill stopped before entering an answer here',
     'Other name · Entry could not be verified','Image label could not be matched','This section needs review before continuing.']) {
     assert(find(blocked,node=>node.textContent===text),text);
   }
   assert.equal(find(blocked,node=>node.textContent.includes('Text verified in form')),undefined);
-  const notes = find(blocked,node=>node.tag==='details' && node.children.some(child=>child.tag==='summary' && child.textContent==='Section review notes'));
+  const notes = find(blocked,node=>node.tag==='details' && node.children.some(child=>child.tag==='summary' && child.textContent==='What needs checking'));
   assert(notes, 'Secondary review notes use the shared disclosure pattern');
   assert(find(notes,node=>node.tag==='li' && node.textContent==='Custom country needs review'));
   assert.equal(find(notes,node=>node.textContent==='captcha present'),undefined,'An entry barrier remains visible outside the collapsed review notes');
@@ -1012,7 +1012,7 @@ function harness(api, onFinished, latest = () => null) {
     ...preview.views[0],walls:['Custom country needs review'],wall_count:1,omitted_walls:1,
     independent_entry:{blocked:false,barriers:[]},
   }]},{});
-  assert(find(independent,node=>node.textContent==='Supported fields can be tested independently. Review notes still prevent completing this section.'));
+  assert(find(independent,node=>node.textContent==='Other answers can still be checked, but this section needs your review.'));
   assert(find(independent,node=>node.textContent==='1 additional review note is recorded for this view.'));
   assert.equal(find(independent,node=>node.textContent==='Entry stopped before filling fields in this view.'),undefined);
 
@@ -1031,11 +1031,11 @@ function harness(api, onFinished, latest = () => null) {
   const choiceReview = harness(async () => {}).preview(stoppedOnChoice,{});
   const stoppedViewSelect = find(choiceReview, node => node.tag === 'select');
   assert.equal(stoppedViewSelect.value,'0');
-  assert.equal(disclosureWith(choiceReview,'Section review notes').open,false);
-  button(choiceReview,'View where entry stopped').listeners.click();
-  assert(!button(choiceReview,'View where entry stopped'));
+  assert.equal(disclosureWith(choiceReview,'What needs checking').open,false);
+  button(choiceReview,'Where autofill stopped').listeners.click();
+  assert(!button(choiceReview,'Where autofill stopped'));
   assert.equal(stoppedViewSelect.value,'1');
-  const choiceNotes = disclosureWith(choiceReview,'Section review notes');
+  const choiceNotes = disclosureWith(choiceReview,'What needs checking');
   assert.equal(choiceNotes.open,true);
   assert(find(choiceNotes,node => node.textContent === choiceBarrier));
   assert.equal(find(choiceReview,node => node.tag === 'p' && node.textContent === choiceBarrier),undefined);
@@ -1044,22 +1044,22 @@ function harness(api, onFinished, latest = () => null) {
     scope:'saved_candidate_materials',halted:true,sections:[{view:1,status:'stopped',
       reason:'dropdown_options_unverified',capture_reason:"Residence country. The saved dropdown's archived response could not be verified"}],
   }},{});
-  assert(find(unavailableChoices,node => node.textContent === 'The saved dropdown choices need review before continuing.'));
+  assert(find(unavailableChoices,node => node.textContent === 'Check the choices in the saved list.'));
   assert(find(unavailableChoices,node => node.textContent.includes("The saved dropdown's archived response could not be verified")));
   const unansweredDropdown = harness(async () => {}).preview({views:[preview.views[0]],rehearsal:{
     scope:'saved_candidate_materials',halted:true,sections:[{view:1,status:'stopped',
       reason:'dropdown_answer_unverified',capture_reason:'Mailing country'}],
   }},{});
-  assert(find(unansweredDropdown,node => node.textContent === 'A verified answer is needed for the open dropdown.'));
+  assert(find(unansweredDropdown,node => node.textContent === 'Check which option to choose in the open list.'));
   assert(find(unansweredDropdown,node => node.textContent === 'Mailing country'));
   const staleChoiceReview = harness(async () => {}).preview({...stoppedOnChoice,
     rehearsal:{...stoppedOnChoice.rehearsal,sections:[...stoppedOnChoice.rehearsal.sections,
       {view:1,status:'stopped',reason:'time_budget_reached'}]},
   },{});
-  assert(!button(staleChoiceReview,'View where entry stopped'));
+  assert(!button(staleChoiceReview,'Where autofill stopped'));
   const staleViewSelect = find(staleChoiceReview,node => node.tag === 'select');
   staleViewSelect.value = '1'; staleViewSelect.listeners.change();
-  assert.equal(disclosureWith(staleChoiceReview,'Section review notes').open,false);
+  assert.equal(disclosureWith(staleChoiceReview,'What needs checking').open,false);
 
   const rehearsal = {...preview, rehearsal: {scope:'fictional_text_only', fields:[
     {view:2,label:'Child answer',status:'visual_unavailable',image:'0006.png',sha256:digest},
@@ -1088,7 +1088,7 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(qualificationBatches,node => node.textContent==='Some qualification questions need review. See the saved answer plans.'));
   assert(!find(qualificationBatches,node => node.textContent==='4 answers prepared from reviewed qualifications.'));
   for (const [plan, message] of [
-    [{view:1,status:'needs_review'}, 'Document matching needs review; no attachment was chosen automatically.'],
+    [{view:1,status:'needs_review'}, 'Check which document to attach. No file was selected automatically.'],
     [{view:1,status:'proposed',decisions:[{document_id:null}]}, '1 upload control needs a document choice.'],
     [{view:1,status:'proposed',decisions:[{document_id:null},{document_id:null}]}, '2 upload controls need a document choice.'],
   ]) {
@@ -1140,8 +1140,8 @@ function harness(api, onFinished, latest = () => null) {
         {view:2,status:'stopped',reason:'field_changed'}]},
   }, {});
   assert.equal(find(staleAnswer,node => node.tag==='select').value,'1');
-  assert(find(staleAnswer,node => node.textContent==='Contact · This answer could no longer be verified. Check it again.'));
-  assert(find(staleAnswer,node => node.textContent==='A field could not be reverified before continuing.'));
+  assert(find(staleAnswer,node => node.textContent==='Contact · Check this answer again. It may have changed.'));
+  assert(find(staleAnswer,node => node.textContent==='An earlier answer may have changed. Check it before continuing.'));
 
   // A later entry can invalidate an earlier answer before a section stop is recorded.
   const greek = {
@@ -1216,10 +1216,10 @@ function harness(api, onFinished, latest = () => null) {
   }
   for (const [result, expected] of [
     [greek, greekWarning],
-    [applyCheck('visual_difference',true), 'Τρέχουσα διεύθυνση · Πόλη · Image transcription differs'],
+    [applyCheck('visual_difference',true), 'Τρέχουσα διεύθυνση · Πόλη · The screenshot and the saved answer don’t match'],
     [applyCheck('visual_review_failed',true), 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · image review failed'],
     [applyCheck('visual_unavailable',true), 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · visual review unavailable'],
-    [applyCheck('before_entry_review_required'), 'Τρέχουσα διεύθυνση · Πόλη · Visual review stopped entry before any value was entered'],
+    [applyCheck('before_entry_review_required'), 'Τρέχουσα διεύθυνση · Πόλη · Autofill stopped before entering an answer here'],
     [applyCheck('entry_unverified',false), 'Τρέχουσα διεύθυνση · Πόλη · Entry could not be verified'],
   ]) {
     const panel = harness(async () => {}).preview(result, {});
@@ -1278,7 +1278,7 @@ function harness(api, onFinished, latest = () => null) {
       {view:2, label:'Country', status:'entry_unverified', native_verified:false},
     ], sections:[{view:1, status:'advanced', to:2, control:'Continue'}]},
   };
-  const lostAnswer = 'Current address · City · This answer could no longer be verified. Check it again.';
+  const lostAnswer = 'Current address · City · Check this answer again. It may have changed.';
   // A scripted choice invalidated a saved field two conditional views back.
   // Only an explicit entry index and a continuous same-section path can select it.
   const interrupted = {
@@ -1299,13 +1299,88 @@ function harness(api, onFinished, latest = () => null) {
     const views = find(panel, node => node.tag === 'select');
     assert.equal(views.value, '0');
     assert(panel.children.some(node => node.textContent === lostAnswer));
-    assert(button(panel,'View original image'));
+    assert(button(panel,'Original screenshot'));
     assert(!button(panel,'View field image'));
-    button(panel,'View where entry stopped').listeners.click();
+    button(panel,'Where autofill stopped').listeners.click();
     assert.equal(views.value, '2');
     assert(find(panel, node => node.textContent === 'Country · Entry could not be verified'));
-    button(panel,'Return to affected field').listeners.click();
+    button(panel,'Back to field').listeners.click();
     assert.equal(views.value, '0');
+  }
+  {
+    const saved = structuredClone(interrupted);
+    const last = saved.rehearsal.fields.at(-1), view = saved.views.at(-1);
+    const control = {origin:'https://fictional.invalid', selector:'#country', sections:['Current address'],
+      logical:{schema:1, scopes:[], document_url:'https://fictional.invalid/apply', selector:'input:nth-child(2)'}};
+    Object.assign(last, {image:'0011.png',sha256:'b'.repeat(64),control,
+      failure_observation:{status:'observed',scope:'current_same_document_and_schema',
+        entry_verified:false,control:structuredClone(control),native_value:'private partial input'}});
+    view.fields = [{kind:'text',label:'Country',control:structuredClone(control),label_truncated:false}];
+    view.field_count = 1;
+    const requests = [];
+    const show = (value,options={}) => harness().preview(value,{jobId:'job',attemptId:'attempt',api:(url,body) =>
+      new Promise(resolve => requests.push({url,body,resolve})),...options});
+    const panel = show(saved);
+    button(panel,'Original screenshot').listeners.click();
+    button(panel,'Last screenshot').listeners.click();
+    const [before,after] = requests;
+    assert.equal(before.body.name,'0008.png');
+    assert.equal(after.url,'/api/attempts/screenshot');
+    assert.deepEqual({...after.body},{id:'job',attempt_id:'attempt',name:'0011.png'});
+    after.resolve({name:'0011.png',sha256:last.sha256,image_base64:'after'});
+    await settle();
+    before.resolve({name:'0008.png',sha256:digest,image_base64:'before'});
+    await settle();
+    assert.equal(find(panel,n=>n.tag==='img').src,'data:image/png;base64,after');
+    assert(find(panel,n=>n.textContent==='When autofill stopped · Country'));
+    assert.equal(button(panel,'Last screenshot').attributes['aria-current'],'true');
+    assert(!find(panel,n=>n.textContent.includes('private partial input')));
+    button(panel,'Original screenshot').listeners.click();
+    requests[2].resolve({name:'0008.png',sha256:digest,image_base64:'before'});
+    await settle();
+    assert(find(panel,n=>n.textContent==='Original answer · Current address · City'));
+    assert.equal(find(panel,n=>n.tag==='img').src,'data:image/png;base64,before');
+    assert.equal(button(panel,'Last screenshot').attributes['aria-current'],'false');
+    assert.equal(button(panel,'Original screenshot').attributes['aria-current'],'true');
+    find(panel,n=>n.tag==='img').listeners.error();
+    assert.equal(button(panel,'Original screenshot').attributes['aria-current'],'false');
+    assert(!button(show(saved,{recordComplete:false}),'Last screenshot'));
+    const picker = structuredClone(saved);
+    picker.rehearsal.fields.at(-1).failure_observation.native_value = null;
+    assert(!button(show(picker),'Last screenshot'));
+    picker.views.at(-1).fields[0].kind = 'select';
+    assert(button(show(picker),'Last screenshot'));
+    picker.rehearsal.candidate_source = {contacts_selected:true};
+    assert(!button(show(picker,{currentCandidateProfile:false}),'Last screenshot'));
+    const hidden = structuredClone(saved);
+    hidden.rehearsal.fact_plans = [{view:1,status:'proposed',warnings:[
+      'a required hidden control needs manual review',
+      'A required control is hidden. It may belong to another step or to a custom widget; inspect the visible browser and review all steps before proceeding.',
+      'Check the start date.',
+    ]}];
+    const notes = show(hidden);
+    assert(find(notes,n=>n.textContent==='A required field isn’t visible. Check the other steps in the form.'));
+    assert(!find(notes,n=>n.textContent.includes('hidden control')));
+    assert(find(notes,n=>n.textContent==='Check the start date.'));
+    for (const change of [
+      f => { delete f.failure_observation; },
+      f => { f.sensitive = true; },
+      f => { delete f.failure_observation.native_value; },
+      f => { f.failure_observation.scope = 'other_document'; },
+      f => { f.failure_observation.control.logical.scopes = ['other']; },
+      f => { f.native_verified = true; },
+      f => { f.image = '0008.png'; },
+      (_,v) => { v.fields[0].kind = 'password'; },
+      (_,v) => { v.fields[0].sensitive = true; },
+      (_,v) => { v.fields[0].label = 'Changed'; },
+      (_,v) => { v.fields[0].control.selector = '#other'; },
+      (_,v) => { v.fields.push(v.fields[0]); v.field_count++; },
+      (_,v) => { v.field_count++; },
+    ]) {
+      const bad = structuredClone(saved);
+      change(bad.rehearsal.fields.at(-1),bad.views.at(-1));
+      assert(!button(show(bad),'Last screenshot'),String(change));
+    }
   }
   for (const change of [
     p => {p.rehearsal.sections[2].changed_entry = 2;},
@@ -1322,7 +1397,7 @@ function harness(api, onFinished, latest = () => null) {
     change(invalid);
     const panel = harness(async () => {}).preview(invalid, {});
     assert.equal(find(panel, node => node.tag === 'select').value, '2');
-    assert(!button(panel,'Return to affected field'));
+    assert(!button(panel,'Back to field'));
   }
   const changedFrame = {
     views:[preview.views[0], {kind:'frame', section:1, scope_view:2}],
@@ -1485,7 +1560,7 @@ function harness(api, onFinished, latest = () => null) {
   assert.equal(laterSelect.children.length,8,'All saved views remain available');
   laterSelect.value='8';
   laterSelect.listeners.change();
-  assert(find(laterEvidence,node => node.textContent==='Later required answer · Visual review stopped entry before any value was entered'));
+  assert(find(laterEvidence,node => node.textContent==='Later required answer · Autofill stopped before entering an answer here'));
   assert(find(laterEvidence,node => node.textContent.includes('Later target · Target and image match')));
   assert(find(laterEvidence,node => node.textContent==='Required fields need review before continuing.'));
   assert(button(laterEvidence,'View field image'));
@@ -1510,7 +1585,7 @@ function harness(api, onFinished, latest = () => null) {
     scope:'fictional_saved_form',halted:true,
     sections:[{view:1,status:'stopped',reason:'repeated_item_route'}],
   }},{});
-  assert(find(repeatedItem,node => node.textContent==='The form returned to an earlier item. Review the saved entries before continuing.'));
+  assert(find(repeatedItem,node => node.textContent==='This item has already appeared. Check for duplicate entries.'));
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 (async () => {

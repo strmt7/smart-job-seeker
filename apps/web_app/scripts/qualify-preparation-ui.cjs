@@ -347,7 +347,7 @@ async function qualify() {
       const detail = page.locator('.source-copy');
       const select = detail.getByLabel('Saved page view',{exact:true});
       if (stop.view > 1) assert.equal(await select.inputValue(),String(entry.view - 1));
-      const suffix = ' · This answer could no longer be verified. Check it again.';
+      const suffix = ' · Check this answer again. It may have changed.';
       const warning = detail.locator('.review-label').filter({hasText:suffix});
       await warning.waitFor({state:'visible'});
       const message = await warning.textContent();
@@ -363,23 +363,35 @@ async function qualify() {
         `Preparation needs review. Recheck ${label} in the saved copy.`);
       const press = name => detail.getByRole('button',{name,exact:true}).click();
       if (stop.view !== entry.view) {
-        await press('View where entry stopped');
+        await press('Where autofill stopped');
         assert.equal(await select.inputValue(),String(stop.view - 1));
         assert.equal(await warning.count(),0);
-        await press('Return to affected field');
+        await press('Back to field');
         assert.equal(await select.inputValue(),String(entry.view - 1));
       }
-      await press('View original image');
-      // The full-size viewer makes the image a button after it is mounted.
-      const image = detail.getByAltText(`Saved view of ${label}`,{exact:true});
-      await image.waitFor({state:'visible'});
-      const src = await image.evaluate(async node => {
-        await node.decode();
-        return node.currentSrc;
-      });
-      assert(src.startsWith('data:image/png;base64,'));
-      const hash = createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex');
-      assert.equal(hash,entry.sha256);
+      async function verifyScreenshot(button, expected) {
+        await press(button);
+        const image = detail.locator('img.attempt-screenshot:visible');
+        await image.waitFor({state:'visible'});
+        const src = await image.evaluate(async node => {
+          await node.decode();
+          return node.currentSrc;
+        });
+        assert(src.startsWith('data:image/png;base64,'));
+        const hash = createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex');
+        assert.equal(hash,expected.sha256);
+        return hash;
+      }
+      const last = fields.at(-1);
+      if (last.status === 'entry_unverified' && last.failure_observation?.status === 'observed'
+          && last.view === stop.view && !last.sensitive && last.image && last.image !== entry.image
+          && preview.views.at(-1).fields.some(f => f.label === last.label && ['text','select'].includes(f.kind)
+            && !f.sensitive && !f.label_truncated && f.control?.selector === last.control?.selector)) {
+        await verifyScreenshot('Last screenshot',last);
+        assert(await warning.isVisible());
+      }
+      const hash = await verifyScreenshot('Original screenshot',entry);
+      assert(await detail.getByAltText(`Saved view of ${label}`,{exact:true}).isVisible());
       assert(await warning.isVisible());
       assert.equal(await detail.getByText('Summary answers verified',{exact:true}).count(),0);
       return {entry:stop.changed_entry,view:entry.view,stopped_view:stop.view,image_sha256:hash};
