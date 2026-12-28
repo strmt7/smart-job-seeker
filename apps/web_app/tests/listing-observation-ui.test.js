@@ -9,7 +9,7 @@ const find=name=>source.split('\n').find(item=>item.startsWith(`function ${name}
 const text=vm.runInNewContext(`${find('currentListingObservation')}\n(${line})`);
 assert.match(text({status:'recent',age_seconds:10}),/less than an hour ago.*availability unverified/);
 assert.match(text({status:'old',age_seconds:259201}),/3 days ago.*refresh recommended.*availability unverified/);
-for(const value of [null,{}, {status:'recent',age_seconds:-1}, {status:'old',age_seconds:NaN}])assert.match(text(value),/time unknown/);
+for(const value of [null,{}, {status:'recent',age_seconds:-1}, {status:'old',age_seconds:NaN}])assert.match(text(value),/Availability unknown/);
 const filter={checked:true},query={value:''},review={checked:false};
 const context={jobObservationSnapshotAt:1000000,Date:{now:()=>1000000},document:{querySelector:s=>({'#filter':query,'#review-only':review,'#observation-filter':filter})[s]},state:{reviews:[],jobs:[
  {job:{id:'recent',title:'Engineer',employer:'Example',location:''},observation:{status:'recent',age_seconds:1}},
@@ -26,7 +26,7 @@ assert.equal(context.filtered().map(row=>row.job.id).join(','),'old,unknown,bad'
 context.Date.now=()=>1001000;
 assert.equal(context.filtered().map(row=>row.job.id).join(','),'recent,old,unknown,bad');
 assert.match(text({status:'recent',age_seconds:259200},1),/refresh recommended/);
-assert.match(text({status:'recent',age_seconds:1},null),/time unknown/);
+assert.match(text({status:'recent',age_seconds:1},null),/Availability unknown/);
 context.Date.now=()=>999000;
 assert.equal(context.filtered().length,4);
 filter.checked=false;assert.equal(context.filtered().length,4);

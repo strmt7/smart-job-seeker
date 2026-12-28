@@ -17,7 +17,7 @@ async function runFixture(saved, active, results = [{title: 'Fictional role'}]) 
     const context = {
         document: { querySelector(selector) {
             if (selector === '#web-search') return form;
-            if (selector === '#web-search button') return button;
+            if (selector === '#web-search button[type=submit]') return button;
             if (selector === '#web-search-results') return panel;
             throw Error(`Unexpected selector ${selector}`);
         } },

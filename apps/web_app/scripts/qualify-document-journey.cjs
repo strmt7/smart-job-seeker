@@ -66,14 +66,14 @@ async function until(check, milliseconds = 900000) { const end = Date.now() + mi
       assert(reviewed.includes('Fictional Signal Lab') && reviewed.includes('2019') && reviewed.includes('2023'),'Expected employment disappeared');
       assert(!reviewed.includes('Fictional runtime') && !reviewed.includes('private runtime'),'Template content was imported as a candidate claim');
       await panel.getByRole('button',{name:`Save reviewed ${label} as PDF`,exact:true}).click();
-      await panel.getByRole('button',{name:'Review PDF visually',exact:true}).waitFor({timeout:120000});
+      await panel.getByRole('button',{name:'Check page layout',exact:true}).waitFor({timeout:120000});
       await Promise.all([...pending]);
       const exported = evidence['/api/letter/export-status'];
       assert.equal(exported.kind,kind);assert.equal(exported.record_saved,true);assert.equal(exported.draft_provenance_saved,true);assert.equal(exported.text_check.status,'matches');
       const pdf = await response('/api/documents/download',{id:exported.id});assert(pdf.ok);const bytes=Buffer.from(await pdf.arrayBuffer());assert(bytes.subarray(0,5).equals(Buffer.from('%PDF-')));
       const item={id:exported.id,kind,name:exported.name,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),reviewed,draft_elapsed_ms:draftElapsedMs,draft_inference:draft.inference};
       fs.writeFileSync(path.join(folder,`${kind}.reviewed.txt`),reviewed);
-      await panel.getByRole('button',{name:'Review PDF visually',exact:true}).click();
+      await panel.getByRole('button',{name:'Check page layout',exact:true}).click();
       await page.locator('#document-review-task').getByRole('button',{name:'Review PDF pages with local vision',exact:true}).click();
       const visual = await until(async()=>{const found=evidence['/api/documents/visual-review-status'];if(found?.status==='failed')throw Error('PDF review failed: '+found.error);return found?.report?.document_sha256===item.sha256&&found;});
       assert.equal(visual.record_saved,true);assert.equal(visual.report.complete,true);assert(visual.report.pages>=1);assert.equal(visual.report.pages_inspected,visual.report.pages);

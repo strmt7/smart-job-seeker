@@ -76,8 +76,61 @@
     return result;
   }
 
+  /** Wire job shortcuts, provider choices and the collapsed filter count once. */
+  function setupJobTools(document) {
+    /** Reveal the requested form without discarding other searches or pending work. */
+    function showJobForm(selector) {
+      const field = document.querySelector(selector);
+      if (!field) return;
+      for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+      }
+      const panel = field.closest('details');
+      (panel || field).scrollIntoView({ behavior: 'instant', block: 'start' });
+      field.focus({ preventScroll: true });
+    }
+    document.querySelector('#open-job-search')?.addEventListener('click',
+      () => showJobForm('#web-search input[name="query"]'));
+    document.querySelector('#open-add-job')?.addEventListener('click',
+      () => showJobForm('#manual-job-form input[name="url"]'));
+
+    for (const back of document.querySelectorAll('.jobs-return')) {
+      back.addEventListener('click', () => {
+        const tools = back.closest('.job-tools');
+        const trigger = document.getElementById(back.dataset.returnTo);
+        if (!tools || !trigger) return;
+        tools.open = false;
+        trigger.scrollIntoView({ behavior: 'instant', block: 'center' });
+        trigger.focus({ preventScroll: true });
+      });
+    }
+
+    const provider = document.querySelector('#provider-url');
+    for (const choice of document.querySelectorAll('#provider-options button')) {
+      choice.addEventListener('click', () => {
+        if (!provider || provider.disabled || provider.readOnly) return;
+        provider.value = choice.dataset.provider;
+        provider.dispatchEvent(new Event('input', { bubbles: true }));
+        provider.focus();
+      });
+    }
+
+    const filters = document.querySelector('.filters-panel');
+    if (filters) {
+      // Keep active restrictions discoverable when the panel is closed.
+      const count = document.querySelector('#active-filter-count');
+      const update = () => {
+        const active = filters.querySelectorAll('input:checked').length
+          + Number(filters.querySelector('#job-visibility-filter').value !== 'active');
+        count.textContent = active ? `${active} active` : '';
+      };
+      filters.addEventListener('change', update);
+      update();
+    }
+  }
+
   if (typeof module !== 'undefined' && module.exports)
-    module.exports = { readSizes, splitSize, readDisplay };
+    module.exports = { readSizes, splitSize, readDisplay, setupJobTools };
   if (!root.document) return;
   const document = root.document;
   const preferenceStatus = document.querySelector('#layout-preferences-status');
@@ -361,13 +414,5 @@
     attributes: true,
     attributeFilter: ['data-view'],
   });
-  document.querySelector('#open-job-search')?.addEventListener('click', () => {
-    const query = document.querySelector('#web-search input[name="query"]');
-    if (!query) return;
-    for (let parent = query.parentElement; parent; parent = parent.parentElement) {
-      if (parent.tagName === 'DETAILS') parent.open = true;
-    }
-    query.scrollIntoView({ behavior: 'instant', block: 'center' });
-    query.focus({ preventScroll: true });
-  });
+  setupJobTools(document);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -86,7 +86,12 @@
       event.preventDefault();
       const link = event.currentTarget;
       show(viewForHash(link.hash), 'push');
-      link.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+      // Stacked panes share the page scroll. Keep the chosen section above the fold.
+      if (window.matchMedia?.('(max-width: 850px)').matches) {
+        pane.scrollIntoView({ behavior: 'instant', block: 'start' });
+      } else {
+        link.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+      }
     }
 
     for (const link of links) link.addEventListener('click', openSection);

@@ -1,5 +1,9 @@
 # Smart Jobseeker interface refinement — 2026-11-09
 
+The [28 December workspace review](../../g6/WORKSPACE_LANGUAGE_2026-12-28.md)
+updates the job entry, navigation, document checks and settings interactions.
+Earlier screenshots below show the design history.
+
 The December workspace redesign adds a dedicated Job details destination,
 keeps the active role through filtering, and separates application preparation
 from document review. Its visual references retain the established palette and

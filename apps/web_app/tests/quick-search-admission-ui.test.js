@@ -16,7 +16,7 @@ async function fixture(scenario,{saved=null,pending={task_id:null}}={}){
  const button={disabled:false,focus(){}},form={elements:{provider:{value:'https://EXAMPLE.invalid:443/provider'},query:{value:' fictional role '},prefer_fresh:{checked:true}},querySelector:()=>button,addEventListener(_event,fn){this.submit=fn;}};
  const panel={replaceChildren(...items){rows.splice(0,rows.length,...items);},append(...items){rows.push(...items);}};
  const context={URL,performance:{now:()=>time},newDraftRequestId:()=>request,searchPlanBinding:()=>plan,
-  setTimeout:fn=>fn(),document:{querySelector:selector=>selector==='#web-search'?form:selector==='#web-search button'?button:panel},
+  setTimeout:fn=>fn(),document:{querySelector:selector=>selector==='#web-search'?form:selector==='#web-search button[type=submit]'?button:panel},
   sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   element:(tag,text)=>({tag,text,children:[],append(...items){this.children.push(...items);},addEventListener(_event,fn){this.click=fn;},focus(){}}),
   webCandidate:item=>({text:item.title}),searchCoverage:()=> 'fictional coverage',notify(){},

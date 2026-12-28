@@ -38,7 +38,7 @@ assert.match(lines,/context has changed/);assert.match(lines,/lookup was incompl
  requests[0].resolve(report('first'));await first;
  assert.equal(output.children.map(n=>n.textContent).join(' '),before);
  assert.match(before,/Fictional role/);
- output.children.find(n=>n.textContent==='Review PDF visually for this job').click();
+ output.children.find(n=>n.textContent==='Check PDF layout for this job').click();
  output.children.find(n=>n.textContent==='Check CV against this job').click();
  assert.equal(notifications.length,2);
  assert.ok(notifications.every(text=>text.includes('another job')));
@@ -73,7 +73,7 @@ assert.match(lines,/context has changed/);assert.match(lines,/lookup was incompl
  reviewPicker.value=secondAttempt;reviewPicker.change();
  assert.equal(savedFindings.children.length,0);
 
- const oldAction=output.children.find(n=>n.textContent==='Review PDF visually for this job');
+ const oldAction=output.children.find(n=>n.textContent==='Check PDF layout for this job');
  const abandonedRead=reviewButton.click();
  select.value='job-a';select.change();
  oldAction.click();

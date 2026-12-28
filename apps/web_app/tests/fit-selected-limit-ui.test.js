@@ -20,7 +20,7 @@ const allowed = block('function canRunFitBatch()');
 const assess = block('function assessSelectedJobs()');
 const click = line("document.querySelector('#assess-selected').addEventListener");
 const restore = `${block('function restoreFitBatch(')}\nrestoreFitBatch();`;
-assert.match(html, /Assess up to 100 selected jobs sequentially/);
+assert.match(html, /checks up to 100 jobs, one at a time/);
 
 function context(size, saved = null) {
   const nodes = new Map();

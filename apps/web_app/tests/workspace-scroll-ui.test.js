@@ -22,7 +22,9 @@ const regions = Object.fromEntries([...targets, 'profile-heading', 'workspace-pa
 const pane = regions['workspace-pane'];
 pane.dataset = {};
 pane.querySelectorAll = () => links;
+let stacked = false;
 const nav = install({
+  matchMedia: () => ({ matches: stacked }),
   document: { getElementById: id => regions[id] },
   history: {
     replaceState(_state, _title, target) { hash.hash = target; visits.push(['replace', target]); },
@@ -81,4 +83,9 @@ assert.deepEqual(visits, [
   ['workspace-pane', 'scroll', 'instant', 'start'], ['workspace-pane', 'focus', true],
   ['jobs-pane', 'scroll', 'instant', 'start'], ['jobs-pane', 'focus', true],
 ]);
+visits.length = 0;
+stacked = true;
+navigate(links.find(link => link.hash === '#documents-section'));
+assert.deepEqual(visits.pop(), ['workspace-pane', 'scroll', 'instant', 'start']);
+assert.equal(pane.dataset.view, 'documents');
 console.log('Workspace navigation, links, history, scroll and region focus checks passed.');

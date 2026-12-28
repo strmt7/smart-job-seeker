@@ -2028,7 +2028,7 @@ function loadFitBadges(entries,generation){
  * @returns {HTMLDetailsElement} Review disclosure with scoped salary and assessment actions.
  */
 function matchDetails(row,fitBadge){
- const box=element('details','','match-details'), summary=element('summary','Pay and match details');box.append(summary);
+ const box=element('details','','match-details'), summary=element('summary','Salary and match');box.append(summary);
  summary.dataset.jobFocus = 'match-details';
  summary.dataset.listingEvidence = row.job.id;
  const salary = element('div', '', 'salary-evidence');
@@ -2656,14 +2656,14 @@ function jobObservationNeedsReview(value,elapsed=0){return currentListingObserva
  * @param {object|null} target Supported source discovery target.
  * @returns {HTMLButtonElement|null} Refresh action or null without a target.
  */
-function refreshSourceBoard(job,target){if(!target)return null;const button=element('button','Refresh source board');button.type='button';button.addEventListener('click',()=>{document.querySelector('details.job-tools').open=true;document.querySelector('details.discovery-panel').open=true;notify(`Refreshing ${target.source} board ${target.board}. A missing listing is not automatically classified as closed.`);void startDiscovery([target],null,job.id);});return button;}
+function refreshSourceBoard(job,target){if(!target)return null;const button=element('button','Refresh source board');button.type='button';button.addEventListener('click',()=>{document.querySelector('details.job-tools').open=true;document.querySelector('details.discovery-panel').open=true;const boardPanel=document.querySelector('details.board-search');if(boardPanel)boardPanel.open=true;notify(`Refreshing ${target.source} board ${target.board}. A missing listing is not automatically classified as closed.`);void startDiscovery([target],null,job.id);});return button;}
 /**
  * Formats the current recorded age with its availability caveat.
  * @param {object} value Saved observation.
  * @param {number} elapsed Additional elapsed seconds.
  * @returns {string} Human-readable age or unknown notice.
  */
-function listingObservationText(value,elapsed=0){value=currentListingObservation(value,elapsed);if(value.status==='unknown')return 'Last recorded time unknown · availability unverified';const hours=Math.floor(value.age_seconds/3600),age=hours<1?'less than an hour ago':hours<48?`${hours} ${hours===1?'hour':'hours'} ago`:`${Math.floor(hours/24)} days ago`;return `Last recorded ${age}${value.status==='old'?' · refresh recommended':''} · availability unverified`;}
+function listingObservationText(value,elapsed=0){value=currentListingObservation(value,elapsed);if(value.status==='unknown')return 'Availability unknown';const hours=Math.floor(value.age_seconds/3600),age=hours<1?'less than an hour ago':hours<48?`${hours} ${hours===1?'hour':'hours'} ago`:`${Math.floor(hours/24)} days ago`;return `Last seen ${age}${value.status==='old'?' · refresh recommended':''} · availability unverified`;}
 /**
  * Describes a reopened prior duplicate decision after one listing changed.
  * @param {object} pair Pending pair and previous decision.
@@ -3091,7 +3091,7 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  for (const button of [previous, next, reload]) button.type = 'button';
  previous.disabled = next.disabled = true;
  controls.append(previous, next, reload);
- panel.append(element('summary', 'Duplicate review'));
+ panel.append(element('summary', 'Possible duplicates'));
  if (allowSelection) panel.append(duplicatePairPicker(job, showSelectedPair));
  const related = allowSelection && job.source === 'greenhouse' ? relatedGreenhouseReview(job, showSelectedPair) : null;
  if (related) panel.append(related.section);
@@ -3747,7 +3747,7 @@ function readSavedDescription(row) {
   if (!listingDescriptions.has(row)) {
     const pending = api('/api/listing-description', { id: row.job.id, content_hash: row.job.content_hash ?? null }).then(result => {
       if (result?.job_id !== row.job.id || typeof result.description !== 'string' || typeof result.truncated !== 'boolean') {
-        throw new Error('The saved description response did not match this job.');
+        throw new Error('We couldn’t verify which job this description belongs to.');
       }
       return result;
     }).catch(error => {
@@ -3774,7 +3774,7 @@ async function showSavedDescription(row, output) {
     if (result.truncated) output.append(element('p', 'This excerpt was limited to the first 30,000 bytes.', 'footnote'));
   } catch (error) {
     if (!output.isConnected) return;
-    const retry = element('button', 'Retry reading description', 'button-secondary');
+    const retry = element('button', 'Try again', 'button-secondary');
     retry.type = 'button';
     retry.addEventListener('click', () => void showSavedDescription(row, output));
     output.replaceChildren(element('p', error.message, 'review-label'), retry);
@@ -3799,7 +3799,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   title.id = 'job-details-heading';
   title.tabIndex = -1;
   title.dataset.jobFocus = 'heading';
-  const back = element('button', 'Back to saved jobs', 'return-to-jobs');
+  const back = element('button', 'Back to jobs', 'return-to-jobs');
   back.type = 'button';
   back.dataset.jobFocus = 'back';
   back.addEventListener('click', returnToSavedJobs);
@@ -3807,15 +3807,34 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const visibility = row && !shown ? 'The selected job is outside these results.' : '';
   if (status.textContent !== visibility) status.textContent = visibility;
   if (!row) {
-    panel.append(title, element('p', state.jobs.length
-      ? 'Find the role you want in saved jobs.'
-      : 'Find a job or add its listing URL to start reviewing it here.'));
-    if (!state.jobs.length) {
-      const find = element('button', 'Find jobs', 'job-primary');
-      find.type = 'button';
-      find.addEventListener('click', () => document.querySelector('#open-job-search').click());
-      panel.append(find);
+    if (state.jobs.length || scoped) {
+      panel.append(title, element('p', 'Choose a job from your list to see the details.'));
+      return null;
     }
+    title.textContent = 'What kind of job are you looking for?';
+    const start = element('div', '', 'job-start');
+    const actions = element('div', '', 'selected-actions');
+    for (const id of ['open-job-search', 'open-add-job']) {
+      const shortcut = document.getElementById(id);
+      const button = element('button', shortcut.textContent, id === 'open-job-search' ? 'job-primary' : 'button-secondary');
+      button.type = 'button';
+      button.addEventListener('click', () => shortcut.click());
+      actions.append(button);
+    }
+    start.append(title, element('p', 'Search by role, skill or location. If you already have a job link, use Add job to save it here.'), actions);
+    const intake = document.querySelector('#document-intake');
+    if (intake && state.documents?.length === 0) {
+      const upload = element('button', 'Add your CV', 'button-secondary');
+      upload.type = 'button';
+      upload.addEventListener('click', () => {
+        setWorkspaceView('documents', 'push');
+        intake.open = true;
+        focusWorkspaceRegion('workspace-pane');
+        intake.querySelector('summary').focus();
+      });
+      start.append(element('h3', 'Have a CV ready?'), element('p', 'Keep it in Documents to use as a template when you apply.'), upload);
+    }
+    panel.replaceChildren(start);
     return null;
   }
   const { job } = row;
@@ -3825,7 +3844,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   head.append(title, element('p', [job.employer, location].filter(Boolean).join(' · ')));
   if (job.requisition_id) head.append(element('p', `Requisition ID · ${job.requisition_id}`, 'footnote'));
   const signals = element('div', '', 'selected-signals');
-  signals.append(element('strong', job.state.replaceAll('_', ' '), 'selected-job-state'),
+  signals.append(element('strong', (job.state === 'discovered' ? 'Saved' : job.state.replaceAll('_', ' ')), 'selected-job-state'),
     element('span', jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed)));
   if (row.archived === true) signals.append(element('strong', 'Archived'));
   const scores = element('div', '', 'selected-scores');
@@ -3858,7 +3877,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   }
   const description = element('div', '', 'selected-description');
   const descriptionText = element('div');
-  description.append(element('h3', 'Saved description'), descriptionText);
+  description.append(element('h3', 'Job description'), descriptionText);
   if (scoped) {
     panel.append(fitDetails);
     const original = originalJobLink(job);
@@ -3869,7 +3888,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     actions.append(scoped.visibilityAction);
     panel.append(actions);
     panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true, scoped.duplicateActions),
-      attemptHistory(job, 'Saved application records'));
+      attemptHistory(job, 'Application history'));
     void showSavedDescription(row, descriptionText);
     return {id: job.id, badge: fitBadge, card: panel};
   }
@@ -3880,7 +3899,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   panel.append(fitDetails, actions);
   if (listingComparisons.has(row)) showReinspectionPreview(panel, listingComparisons.get(row));
   panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true));
-  if (!activeWorkspaceJob(row)) panel.append(attemptHistory(job, 'Saved application records'));
+  if (!activeWorkspaceJob(row)) panel.append(attemptHistory(job, 'Application history'));
   void showSavedDescription(row, descriptionText);
   return shown ? null : { id: job.id, badge: fitBadge, card: panel };
 }
@@ -3909,14 +3928,14 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
   const eligible = ['shortlisted', 'prepared'].includes(job.state);
   const location = job.location ? job.location.split('\n').join(' · ') : '';
   panel.append(element('h3', job.title), element('p', [job.employer, location].filter(Boolean).join(' · ')),
-    element('p', job.state.replaceAll('_', ' '), 'selected-job-state'));
+    element('p', (job.state === 'discovered' ? 'Saved' : job.state.replaceAll('_', ' ')), 'selected-job-state'));
   if (row.archived === true) panel.append(element('p', 'Archived', 'review-label'));
   if (row.jobicy_status) panel.append(element('p', jobicyStatusText(row), 'footnote'));
   const availabilityNote = jobicyAvailabilityNote(job);
   if (availabilityNote) panel.append(availabilityNote);
   if (allowPreparation && eligible) panel.append(preparationActions(job, refreshJob));
   else if (allowPreparation && job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
-    panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job, refreshJob));
+    panel.append(element('p', 'Shortlist this job to prepare your CV and cover letter or check the application form.'), shortlistJobButton(job, refreshJob));
   } else {
     if (job.state === 'prepared') panel.append(packetAction(job, refreshJob));
     const details = element('button', 'Open job details', 'button-secondary');
@@ -3925,10 +3944,10 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
     details.addEventListener('click', () => openJobDetails(job.id));
     panel.append(details);
   }
-  const savedDrafts = element('button', 'Saved AI drafts');
+  const savedDrafts = element('button', 'Saved drafts', 'button-secondary');
   savedDrafts.type = 'button';
   savedDrafts.addEventListener('click', () => showStoredDrafts(job));
-  const records = attemptHistory(job, 'Saved application records');
+  const records = attemptHistory(job, 'Application history');
   records.firstElementChild.dataset.jobFocus = 'records';
   panel.append(savedDrafts, records);
 }
@@ -3941,7 +3960,7 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
  */
 function packetAction(job, refreshJob) {
   const prepared = job.state === 'prepared';
-  const draft = element('button', prepared ? 'View draft' : 'Prepare draft', 'job-primary');
+  const draft = element('button', prepared ? 'View application draft' : 'Draft application', 'job-primary');
   draft.dataset.jobFocus = 'preparation';
   draft.type = 'button';
   draft.addEventListener('click', async () => {
@@ -4005,13 +4024,13 @@ function preparationActions(job, refreshJob) {
       inspect.disabled = false;
     }
   });
-  const email = element('button', 'Prepare email');
+  const email = element('button', 'Draft email');
   email.type = 'button';
   email.addEventListener('click', () => showEmailDraft(job));
   actions.append(packetAction(job, refreshJob), inspect, email, reviewQueueJobAction(job));
 
   const ai = element('details', '', 'workspace-disclosure ai-draft-actions');
-  ai.append(element('summary', 'Draft with local AI'));
+  ai.append(element('summary', 'Draft a CV or cover letter'));
   const priorityIds = draftPriorities.get(job.id) ?? new Set();
   draftPriorities.set(job.id, priorityIds);
   ai.append(draftPriorityPicker(state.facts, priorityIds));
@@ -4502,7 +4521,7 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
     const message = visibility === 'archived' ? 'No archived jobs match these filters.'
       : visibility === 'availability' ? 'No checked jobs are closed or unverified.'
       : state.jobs.length ? 'No jobs match the current filters.'
-        : 'Find a job or add a listing URL to start your saved list.';
+        : 'Your saved jobs will appear here.';
     cards.append(element('p', message, 'empty'));
   }
   container.replaceChildren(cards);
@@ -5214,7 +5233,27 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
    details.append(label);
  }
  if(canSelectJobForReview(row)){const label=element('label','','job-review-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=reviewSelectedJobs.has(job.id);checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer} for review`);checkbox.addEventListener('change',()=>{if(checkbox.checked){if(reviewSelectedJobs.size>=20){checkbox.checked=false;notify('Select at most 20 jobs for one queue');return;}reviewSelectedJobs.add(job.id);}else reviewSelectedJobs.delete(job.id);updateReviewSelection();});label.append(checkbox,document.createTextNode(' Select for review'));details.append(label);}
- const title=element('h3'),selectJob=element('button',job.title,'job-title');selectJob.type='button';selectJob.setAttribute('aria-label',`Show details for ${job.title} at ${job.employer}`);selectJob.setAttribute('aria-pressed',String(job.id===activeJobId));selectJob.addEventListener('click',()=>openJobDetails(job.id));title.append(selectJob);details.append(title,element('p',job.employer),element('p',job.location ? job.location.split('\n').join(' · ') : 'Location not stated'),element('p',remoteStatusText(row.remote_status),'footnote'),element('p',jobicyStatusText(row)||listingObservationText(row.observation,observationElapsed),jobNeedsAvailabilityReview(row)||currentListingObservation(row.observation,observationElapsed).status==='old'?'review-label':'footnote'));if(jobObservationNeedsReview(row.observation,observationElapsed)){const refreshBoard=refreshSourceBoard(job,row.source_board);if(refreshBoard)details.append(refreshBoard);}for(const reason of row.excluded_reasons || [])details.append(element('p',`Outside search criteria: ${reason}`,'review-label'));for(const reason of row.unknown_constraints || [])details.append(element('p',`Search criterion needs review: ${reason}`,'review-label'));
+ const title = element('h3');
+ const selectJob = element('button', job.title, 'job-title');
+ selectJob.type = 'button';
+ selectJob.setAttribute('aria-label', `Show details for ${job.title} at ${job.employer}`);
+ selectJob.setAttribute('aria-pressed', String(job.id === activeJobId));
+ selectJob.addEventListener('click', () => openJobDetails(job.id));
+ title.append(selectJob);
+ const location = job.location ? job.location.split('\n').join(' · ') : 'Location not stated';
+ details.append(title, element('p', [job.employer, location].filter(Boolean).join(' · '), 'job-byline'));
+ if (typeof row.remote_status === 'boolean') {
+   details.append(element('p', remoteStatusText(row.remote_status), 'footnote'));
+ }
+ const availability = jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed);
+ const stale = currentListingObservation(row.observation, observationElapsed).status === 'old';
+ details.append(element('p', availability, jobNeedsAvailabilityReview(row) || stale ? 'review-label' : 'footnote'));
+ if (jobObservationNeedsReview(row.observation, observationElapsed)) {
+   const refreshBoard = refreshSourceBoard(job, row.source_board);
+   if (refreshBoard) details.append(refreshBoard);
+ }
+ for (const reason of row.excluded_reasons || []) details.append(element('p', `Outside search criteria: ${reason}`, 'review-label'));
+ for (const reason of row.unknown_constraints || []) details.append(element('p', `Search criterion needs review: ${reason}`, 'review-label'));
  const compactCount=details.childNodes.length;const more=document.createElement('details');more.className='job-more';more.dataset.jobId=job.id;more.open=expandedRecords.has(job.id) || pendingApplicationCheck()?.job===job.id || applicationChecks.has(job.id) || duplicateBatch?.job===job.id;if(job.canonical_url){const a=element('a',job.source==='jobicy'?'View Jobicy listing':'View original job');a.href=job.canonical_url;a.target='_blank';a.rel='noopener noreferrer';details.append(a,savedListingReinspection(job));if(window.WaypointSourceCopies)details.append(window.WaypointSourceCopies.create(job,{api,element,disclosure:more,onFinished:refresh,documents:()=>state.documents,renderEvidence:showAnswerEvidence}));}
  const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
  const availabilityNote=jobicyAvailabilityNote(job);if(availabilityNote)details.append(availabilityNote);
@@ -5228,9 +5267,11 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
   details.append(recover,element('p','Collects the earlier check only; it does not advance another tab’s inspection queue.','footnote'));
  }
  if(job.canonical_url && job.source!=='jobicy'){const pending=pendingApplicationCheck(),check=element('button',pending?.job===job.id?'Resume application check':'Check application page'),externalLabel=element('label','','review-label'),external=document.createElement('input');external.type='checkbox';externalLabel.append(external,document.createTextNode(' Allow one external public application destination'));check.disabled=Boolean(pending && pending.job!==job.id);check.addEventListener('click',async()=>{check.disabled=true;try{await runStandaloneApplicationCheck(job.id,{allowExternal:external.checked});}catch(error){notify(`${error.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();}finally{check.disabled=false;}});details.append(externalLabel,element('p','External checks inspect a policy-permitted destination without query, including simple fragment routes, or follow one unambiguous qualifying link. Opening it may trigger site actions; Smart Jobseeker does not fill or submit the form.','footnote'),check);}
- side.append(element('span',literalOverlapLabel(row.score),'score'));
+ if (Number.isFinite(row.score) && row.score >= 0 && row.score <= 1) {
+   side.append(element('span', literalOverlapLabel(row.score), 'score'));
+ }
  const fitBadge=element('span','','score ai-score');fitBadge.hidden=true;side.append(fitBadge);fitEntries.push({id:job.id,badge:fitBadge,card});fitBadges.set(job.id,fitBadge);if(job.id!==activeJobId)details.append(matchDetails(row,fitBadge));
- const findDuplicates=element('button','Find related duplicates with AI'),scanMore=element('button','Scan next group with AI'),scanAll=element('button','Scan up to 3 groups of all jobs'),stopScan=element('button','Stop after current model batch');findDuplicates.type=scanMore.type=scanAll.type=stopScan.type='button';stopScan.hidden=!(duplicateBatch && duplicateBatch.job===job.id);if(duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;stopScan.addEventListener('click',()=>{if(duplicateBatch && duplicateBatch.job===job.id){stopScan.disabled=true;void stopDuplicateBatch(job.id);}});
+ const findDuplicates=element('button','Check for similar jobs'),scanMore=element('button','Check next group'),scanAll=element('button','Check up to 3 groups'),stopScan=element('button','Stop after this group');findDuplicates.type=scanMore.type=scanAll.type=stopScan.type='button';stopScan.hidden=!(duplicateBatch && duplicateBatch.job===job.id);if(duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;stopScan.addEventListener('click',()=>{if(duplicateBatch && duplicateBatch.job===job.id){stopScan.disabled=true;void stopDuplicateBatch(job.id);}});
  /**
   * Collects one bounded saved-job duplicate search request.
   * @param {boolean} paged - Whether to recover a cursor.
@@ -5280,17 +5321,18 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
   const batch={job:job.id,stop:false};duplicateBatch=batch;stopScan.hidden=false;findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;
   try{for(let group=0;group<3 && !batch.stop;group++){const result=await runDuplicateSearch(true,true,true);if(!result)return;if(result.all_jobs!==true){notify('Recovered a different duplicate search; start the all-jobs scan again.');return;}if(!Number.isSafeInteger(result.examined)||result.examined!==result.total_candidates||result.unexamined!==0){notify(batch.stop?'Duplicate scan stopped; retry the incomplete group to continue.':'The scan stopped at an incomplete group; retry it before continuing.');return;}if(typeof result.next_cursor!=='string'){notify('Reached the end of the current all-jobs scan. New or changed listings may need another review.');return;}}if(batch.stop)notify('Duplicate scan stopped after the current model batch.');else notify('Three groups checked. Start the scan again to continue.');}finally{if(duplicateBatch===batch)duplicateBatch=null;await refresh().catch(()=>{});}
  }
- findDuplicates.addEventListener('click',()=>runDuplicateSearch(false));scanMore.addEventListener('click',()=>runDuplicateSearch(true));scanAll.addEventListener('click',()=>runDuplicateBatch());details.append(findDuplicates,scanMore,scanAll,stopScan,element('p','Related scans cover up to 12 indexed employer or matching-requisition candidates at a time. The all-jobs scan checks up to three groups of 12 saved jobs in ID order, including employers with no matching tokens; it can require many runs and may miss duplicates. The first group may overlap the initial search. Progress is kept for one job in this tab; restarting can include newly added earlier jobs.','footnote'));details.append(attemptHistory(job));
+ findDuplicates.addEventListener('click',()=>runDuplicateSearch(false));scanMore.addEventListener('click',()=>runDuplicateSearch(true));scanAll.addEventListener('click',()=>runDuplicateBatch());details.append(findDuplicates,scanMore,scanAll,stopScan,element('p','Start with the company or job ID. Each search checks up to 12 possible matches. A full scan checks up to 36 saved jobs at a time and may revisit earlier results. Keep this tab open and stay on this job to keep your place. Some duplicates may be missed.','footnote'));details.append(attemptHistory(job));
 const reviewEntry = reviewById.get(job.id);
  const needsReview = Boolean(reviewEntry);
 if(needsReview)details.append(element('p',`Manual review needed: ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`,'review-label'));
 details.append(duplicateReview(job,expandedDuplicateReviews.has(job.id)));
-more.append(element('summary','Details and records'));
+more.append(element('summary','More options'));
+if (typeof row.remote_status !== 'boolean') more.append(element('p', remoteStatusText(row.remote_status), 'footnote'));
 while(details.childNodes.length>compactCount)more.append(details.childNodes[compactCount]);
 if(job.id===activeJobId)card.classList.add('selected');
 else more.append(jobDetailsActions(row, reviewEntry));
 if(more.childNodes.length>1)details.append(more);
-side.append(element('span',job.state.replaceAll('_',' '),'job-state'));
+side.append(element('span',job.state === 'discovered' ? 'Saved' : job.state.replaceAll('_',' '),'job-state'));
  if(row.archived===true)side.append(element('span','Archived','job-state'));
 if(needsReview)side.append(element('span',reviewEntry.reason_count>1?`Manual review · ${reviewEntry.reason_count}`:'Manual review','job-review-badge'));
 card.addEventListener('click',event=>{if(!event.target.closest('button,a,input,summary,details,label'))openJobDetails(job.id);});
@@ -5685,10 +5727,10 @@ async function showEmailDraft(job, {recoveredTask = null, suggestedRecipient = '
     form.append(warning);
   }
   const selectedAttachments = emailAttachmentPicker(form, job, context.documents.filter(doc => /\.pdf$/i.test(doc.name)));
-  const submit = element('button', 'Save unsent email draft'), gmail = element('button', 'Prepare Gmail application packet');
+  const submit = element('button', 'Save unsent email draft'), gmail = element('button', 'Save draft for Gmail');
   submit.type = gmail.type = 'submit';
   gmail.value = 'gmail';
-  form.append(submit, gmail, element('p', 'Preparing a Gmail packet saves an unsent message using the connected app-password account. Review it before any future submission.', 'footnote'));
+  form.append(submit, gmail, element('p', 'Both options save an unsent copy in your application history. The Gmail option requires a connected account with an app password.', 'footnote'));
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const chosen = selectedAttachments();
@@ -5802,7 +5844,7 @@ async function showStoredDrafts(job) {
   const panel = document.querySelector('#packet');
   const output = element('div');
   output.append(element('p', 'Loading drafts…'));
-  const heading = element('h3', `Saved AI drafts: ${job.title} · ${job.employer}`);
+  const heading = element('h3', `Drafts for ${job.title} · ${job.employer}`);
   heading.tabIndex = -1;
   panel.replaceChildren(heading, output);
   const pageStarts = [];
@@ -6401,7 +6443,7 @@ function showExportedPdf(panel, result, task) {
   }
   const doc = {id: result.id, name: result.name, job_id: result.job_id};
   const preview = element('button', 'Preview saved PDF');
-  const visual = element('button', 'Review PDF visually');
+  const visual = element('button', 'Check page layout');
   preview.type = visual.type = 'button';
   preview.addEventListener('click', () => {
     previewPdf(doc);
@@ -6483,7 +6525,7 @@ void recoverPendingLetterExport(letterExportRecovery).catch(error => {
  * @param {object} packet - Prepared packet, revision and support summary.
  * @returns {void} Replaces the packet view with retained text and limitations.
  */
-function showPacket(job, packet){setWorkspaceView('applications');const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${job.title} · ${job.employer}`),element('p',`Draft from profile revision ${packet.profile_revision}. Supported passages: ${packet.supported_spans}.`));if(packet.invalidated_at)panel.append(element('p','This draft is stale because a supporting fact changed.'));for(const issue of packet.unsupported)panel.append(element('p',issue));const text=element('pre',packet.body);panel.append(text);}
+function showPacket(job, packet){setWorkspaceView('applications');const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${job.title} · ${job.employer}`),element('p',`Passages backed by your profile: ${packet.supported_spans}. Profile version: ${packet.profile_revision}.`));if(packet.invalidated_at)panel.append(element('p','A detail in your profile has changed. Check this draft before using it.'));for(const issue of packet.unsupported)panel.append(element('p',issue));const text=element('pre',packet.body);panel.append(text);}
 /** @typedef {{id: string, name: string, size: number}} SavedDocument */
 let conversionFollowing=false,conversionAdmission=false,conversionRuntime;
 const conversionKey='waypoint-conversion';
@@ -7684,7 +7726,7 @@ function showAtsCheck(doc) {
  * @param {object} profile - Current saved profile values.
  * @returns {void} Replaces summary sections and their empty states.
  */
-function renderProfileSummary(profile){const summary=document.querySelector('#profile-summary');summary.replaceChildren();const name=profile.full_name || [profile.first_name,profile.last_name].filter(Boolean).join(' '),location=[profile.city,profile.region,profile.country].filter(Boolean).join(', ');const entries=[['Full name',name],['Preferred name',profile.preferred_name],['Phone',profile.phone],['Location',location],['Email',profile.email],['LinkedIn',profile.linkedin],['Website',profile.website]].filter(([,value])=>typeof value==='string' && value.trim());if(!entries.length)summary.append(element('p','No personal details saved yet. Select Edit to add them.','footnote'));for(const [label,value] of entries){const row=element('div','','profile-summary-row');row.append(element('span',label),element('span',value));summary.append(row);}const preferences=document.querySelector('#preferences-summary');preferences.replaceChildren();for(const [label,value] of [['Remote filter',profile.search_remote_only==='on'?'Remote roles':null],['Allowed locations',profile.search_locations],['Job search',profile.instructions],['Documents',profile.document_instructions]])if(typeof value==='string' && value.trim()){preferences.append(element('strong',label),element('p',value));}if(!preferences.childNodes.length)preferences.append(element('p','No instructions saved yet.','footnote'));}
+function renderProfileSummary(profile){const summary=document.querySelector('#profile-summary');summary.replaceChildren();const name=profile.full_name || [profile.first_name,profile.last_name].filter(Boolean).join(' '),location=[profile.city,profile.region,profile.country].filter(Boolean).join(', ');const entries=[['Full name',name],['Preferred name',profile.preferred_name],['Phone',profile.phone],['Location',location],['Email',profile.email],['LinkedIn',profile.linkedin],['Website',profile.website]].filter(([,value])=>typeof value==='string' && value.trim());if(!entries.length)summary.append(element('p','No personal details saved yet. Select Edit to add them.','footnote'));for(const [label,value] of entries){const row=element('div','','profile-summary-row');row.append(element('span',label),element('span',value));summary.append(row);}const preferences=document.querySelector('#preferences-summary');preferences.replaceChildren();for(const [label,value] of [['Remote filter',profile.search_remote_only==='on'?'Remote roles':null],['Allowed locations',profile.search_locations],['Job search',profile.instructions],['Documents',profile.document_instructions]])if(typeof value==='string' && value.trim()){preferences.append(element('strong',label),element('p',value));}if(!preferences.childNodes.length)preferences.append(element('p','You haven’t added any preferences yet.','footnote'));}
 /**
  * Synchronizes a profile template selector with the saved order.
  * @param {HTMLSelectElement} select Selector to update in place.
@@ -7791,7 +7833,7 @@ function showDocumentJobCheck(doc) {
   const generation = ++documentJobCheckGeneration;
   const panel = document.querySelector('#document-job-check');
   panel.replaceChildren(element('h3', `Document checks: ${doc.name}`),
-    element('p', 'Check saved evidence for one job. This does not inspect the PDF again or authorize an application.', 'footnote'));
+    element('p', 'Choose a job to see earlier results for this PDF. Viewing them does not run a new check or approve an application.', 'footnote'));
   const button = element('button', 'Check saved evidence');
   const output = element('div', '', 'document-job-results');
   button.type = 'button';
@@ -7824,7 +7866,7 @@ function showDocumentJobCheck(doc) {
       for (const line of documentJobCheckLines(report)) output.append(element('p', line, 'footnote'));
       output.append(element('p', report.note || 'Review the full PDF, its factual content and its suitability for this job.', 'review-label'));
       appendSavedDocumentReviews(output, report, doc, jobId, isCurrent);
-      const review = element('button', 'Review PDF visually for this job');
+      const review = element('button', 'Check PDF layout for this job');
       const ats = element('button', 'Check CV against this job');
       review.type = ats.type = 'button';
       review.addEventListener('click', () => {
@@ -7860,7 +7902,7 @@ function showDocumentJobCheck(doc) {
  * @param {object} doc - Saved document name.
  * @returns {string} PDF review, supported conversion or unavailable conversion notice.
  */
-function documentPreparationStatus(doc){return /\.pdf$/i.test(doc.name)?'PDF format · review before attaching':/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)?'Convert to PDF before attaching':'PDF conversion unavailable for this format';}
+function documentPreparationStatus(doc){return /\.pdf$/i.test(doc.name)?'Review before attaching':/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)?'Convert to PDF before attaching':'PDF conversion unavailable for this format';}
 /**
  * Tests a document against the name query and selected format/template filter.
  * @param {object} doc - Saved document ID and name.
@@ -7979,8 +8021,8 @@ function documentRow(doc, templates) {
     element('small', `${extension} · ${Math.ceil(doc.size / 1024)} KiB`),
     element('small', documentPreparationStatus(doc), 'document-status'),
   );
-  if (templates.cv_template_id === doc.id) name.append(element('small', 'Selected CV template', 'document-template'));
-  if (templates.cover_template_id === doc.id) name.append(element('small', 'Selected cover-letter template', 'document-template'));
+  if (templates.cv_template_id === doc.id) name.append(element('small', 'CV template', 'document-template'));
+  if (templates.cover_template_id === doc.id) name.append(element('small', 'Cover letter template', 'document-template'));
   identity.append(icon, name);
   item.append(identity);
 
@@ -7988,13 +8030,14 @@ function documentRow(doc, templates) {
    * Adds an explicit action to the saved document row.
    * @param {string} label - Action caption.
    * @param {Function} execute - Callback receiving its button.
+   * @param {HTMLElement} [group] - Visible row or its optional checks.
    * @returns {void} Appends the action control.
    */
-  function addAction(label, execute) {
+  function addAction(label, execute, group = item) {
     const button = element('button', label);
     button.type = 'button';
     button.addEventListener('click', () => execute(button));
-    item.append(button);
+    group.append(button);
   }
 
   if (/\.(txt|md|docx|pdf)$/i.test(doc.name)) {
@@ -8003,15 +8046,20 @@ function documentRow(doc, templates) {
       void reviewDocumentText(doc, button, {mode});
     });
   }
-  addAction('Download', button => downloadSavedDocument(doc, button));
-  if (pdf || /\.docx$/i.test(doc.name)) addAction('Check CV against job', () => showAtsCheck(doc));
-  if (pdf) {
-    addAction('Check for job', () => showDocumentJobCheck(doc));
-    addAction('Review PDF visually', () => showDocumentVisual(doc));
-    addAction('Preview PDF', () => previewPdf(doc));
-  }
+  if (pdf) addAction('Preview PDF', () => previewPdf(doc));
   if (/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)) {
     addAction('Convert to PDF', button => startDocumentConversion(doc, button));
+  }
+  addAction('Download', button => downloadSavedDocument(doc, button));
+  if (pdf || /\.docx$/i.test(doc.name)) {
+    const checks = element('details', '', 'document-checks');
+    checks.append(element('summary', 'Document checks'));
+    addAction('Compare CV with a job', () => showAtsCheck(doc), checks);
+    if (pdf) {
+      addAction('Check page layout', () => showDocumentVisual(doc), checks);
+      addAction('View saved checks by job', () => showDocumentJobCheck(doc), checks);
+    }
+    item.append(checks);
   }
   return item;
 }
@@ -8369,7 +8417,7 @@ function canRunFitBatch() {
 function renderFitBatch() {
  const assess = document.querySelector('#assess-selected');
  const stop = document.querySelector('#stop-fit-batch');
- assess.textContent = fitBatch ? 'Resume assessments' : 'Assess selected with local AI';
+ assess.textContent = fitBatch ? 'Resume assessments' : 'Check job matches';
  stop.hidden = !fitBatch;
  if (fitBatch) {
   stop.disabled = fitBatch.stop && fitBatchRunning;
@@ -9956,7 +10004,7 @@ function renderDraftBatch() {
  const skip = document.querySelector('#batch-draft-skip');
  const status = document.querySelector('#batch-draft-status');
  const log = document.querySelector('#batch-draft-log');
- button.textContent = draftBatch ? 'Resume drafting' : 'Draft selected with local AI';
+ button.textContent = draftBatch ? 'Resume drafting' : 'Create drafts';
  button.hidden = rankedRecovery && !draftBatch;
  stop.hidden = !draftBatch;
  stop.disabled = !!draftBatch?.stop && draftBatchRunning;
@@ -10135,7 +10183,7 @@ function saveReviewQueue() {
  */
 function syncReviewQueueJobAction(button) {
   const queued = reviewQueue.includes(button.dataset.queueJob);
-  button.textContent = queued ? 'Remove from form review queue' : 'Add to form review queue';
+  button.textContent = queued ? 'Remove from review list' : 'Add to review list';
   const full = !queued && reviewQueue.length >= 20;
   button.disabled = reviewQueueBusy || full;
   button.title = full ? 'The form review queue holds up to 20 jobs.' : '';
@@ -13484,11 +13532,35 @@ function restoreDocumentReview(){
 restoreDocumentReview();
 
 
+let gmailStatusVersion = 0;
+
 /**
  * Reads local Gmail connection and secure-storage status.
  * @returns {Promise<void>} Displays connection availability without opening or sending mail.
  */
-async function gmailStatus(){const state=await api('/api/gmail/status',{});document.querySelector('#gmail-info').textContent=state.connected?'Gmail credentials saved locally. In-app sending is not available yet.':state.secure_storage?'No Gmail account connected.':'Gmail connection requires Windows DPAPI storage.';}
+async function gmailStatus() {
+  const request = ++gmailStatusVersion;
+  const actions = document.querySelector('#gmail-actions');
+  const info = document.querySelector('#gmail-info');
+  actions.disabled = true;
+  try {
+    const status = await api('/api/gmail/status', {});
+    if (request !== gmailStatusVersion) return;
+    if (typeof status.connected !== 'boolean' || typeof status.secure_storage !== 'boolean') {
+      throw new Error('Gmail returned an incomplete connection status.');
+    }
+    actions.hidden = actions.disabled = !status.connected;
+    info.textContent = status.connected
+      ? 'Gmail is connected. Smart Jobseeker can save drafts but can’t send applications.'
+      : status.secure_storage ? 'No Gmail account connected.'
+      : 'Connect Gmail on Windows to protect your sign-in details.';
+  } catch (error) {
+    if (request !== gmailStatusVersion) return;
+    actions.hidden = true;
+    info.textContent = 'Couldn’t check your Gmail connection. Refresh the page to try again.';
+    throw error;
+  }
+}
 /**
  * Follows the retained inbox-count task and displays its terminal observation.
  * @param {string} id - Original inbox check task ID.
@@ -14217,7 +14289,7 @@ function quickSearchChoices(form){
 
 document.querySelector('#web-search').addEventListener('submit',async event=>{
  event.preventDefault();
- const form=event.currentTarget,button=form.querySelector('button');
+ const form=event.currentTarget,button=form.querySelector('button[type=submit]');
  if(button.disabled)return;
  const panel=document.querySelector('#web-search-results');
  button.disabled=true;panel.replaceChildren(element('p','Searching…'));
@@ -14258,7 +14330,7 @@ document.querySelector('#web-search').addEventListener('submit',async event=>{
  * @returns {Promise<void>} Collects the saved search or offers pending recovery, then restores the control state.
  */
 async function restoreWebSearch(){
- const button=document.querySelector('#web-search button');
+ const button=document.querySelector('#web-search button[type=submit]');
  button.disabled=true;
  try{
   const saved=savedQuickSearch();
@@ -15243,7 +15315,7 @@ async function resumeTemplateEdit(){
 }
 document.querySelector('#resume-template-edit').addEventListener('click',()=>void resumeTemplateEdit());
 updateTemplateEditControl();
-void recoverPendingTemplateEdit().catch(error=>{updateTemplateEditControl(`Could not discover original edit: ${error.message}`);notify(error.message);});
+void recoverPendingTemplateEdit().catch(error=>{updateTemplateEditControl(`Couldn’t check for unfinished document edits: ${error.message}`);notify(error.message);});
 
 void recoverEmailAnswer().catch(error => notify(`Could not recover email draft: ${error.message}`));
 

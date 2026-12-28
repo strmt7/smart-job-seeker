@@ -29,7 +29,7 @@ async function fixture({saved, pending, statuses}) {
         webSearchFollowing: false,
         document: {querySelector(selector) {
             if (selector === '#web-search') return form;
-            if (selector === '#web-search button') return button;
+            if (selector === '#web-search button[type=submit]') return button;
             if (selector === '#web-search-results') return panel;
             throw Error(selector);
         }},

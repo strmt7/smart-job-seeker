@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const src=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const begin=src.indexOf("if(job.canonical_url && job.source!=='jobicy'){");
-const end=src.indexOf('side.append(element(',begin);
+const end=src.indexOf('if (Number.isFinite(row.score)',begin);
 assert.ok(begin>=0&&end>begin);
 function node(tag,text=''){return {tag,textContent:text,children:[],listeners:{},checked:false,append(...x){this.children.push(...x);},addEventListener(event,fn){this.listeners[event]=fn;}};}
 async function test(enabled){const details=node('div'),calls=[];const context={job:{id:'fixture',canonical_url:'https://example.test/job',source:'user_supplied_url'},details,pendingApplicationCheck:()=>null,element:node,document:{createElement:tag=>node(tag),createTextNode:text=>node('text',text)},runStandaloneApplicationCheck:async(job,choices)=>{calls.push({job,choices});},sessionStorage:{setItem(){},removeItem(){}},followApplicationCheck:async()=>{},notify(){},renderJobs(){},recoverPendingApplicationCheck:async()=>{}};

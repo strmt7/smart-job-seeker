@@ -91,7 +91,7 @@ app.stderr.on('data',()=>{});
  fs.mkdirSync(secondDirectory,{recursive:true});fs.writeFileSync(path.join(secondDirectory,'attempt.json'),JSON.stringify({attempt_id:secondAttempt,job_id:job.id,status:'manual_review',started_at:1750000000,submitted:null,submitted_by_waypoint:false,page_capture_available:false}));
  fs.writeFileSync(path.join(secondDirectory,'events.jsonl'),JSON.stringify({type:'review_interrupted',time:1750000001})+'\n');
  const before=sha(events);await page.evaluate(async()=>{await refresh();setWorkspaceView('applications');});
- await page.getByText('Details and records',{exact:true}).click();const summary=page.locator('summary').filter({hasText:/^Application records$/});await summary.click();const details=summary.locator('..');
+ await page.locator('#jobs summary').filter({hasText:/^More options$/}).click();const summary=page.locator('summary').filter({hasText:/^Application records$/});await summary.click();const details=summary.locator('..');
  const entry=details.locator('.attempt-entry').filter({hasText:attempt}),secondEntry=details.locator('.attempt-entry').filter({hasText:secondAttempt});
  await entry.waitFor();await secondEntry.waitFor();const names=await Promise.all([entry.getAttribute('aria-label'),secondEntry.getAttribute('aria-label')]);
  assert.equal(new Set(names).size,2);for(const name of names){assert.match(name,/^Application record [12] on page 1: /);assert.equal(await details.getByRole('group',{name,exact:true}).count(),1);}

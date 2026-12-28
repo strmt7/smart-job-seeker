@@ -14,7 +14,7 @@ assert.equal(context.documentMatchesFilter(zip,'','convertible'),false);
 assert.equal(context.documentMatchesFilter(pdf,'','templates',{cv_template_id:'a'}),true);
 assert.equal(context.documentMatchesFilter(docx,'','templates',{cv_template_id:'a'}),false);
 assert.equal(context.documentMatchesFilter(zip,'','all'),true);
-assert.match(context.documentPreparationStatus(pdf),/review before attaching/);
+assert.match(context.documentPreparationStatus(pdf),/Review before attaching/);
 assert.match(context.documentPreparationStatus(docx),/Convert to PDF/);
 assert.match(context.documentPreparationStatus(zip),/unavailable/);
 assert.doesNotMatch(context.documentPreparationStatus(pdf),/ready/i);

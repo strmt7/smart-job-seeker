@@ -229,7 +229,7 @@ async function qualify() {
     };
     const openJob = async () => {
       await page.getByRole('heading',{name:'Fictional preparation role',level:2,exact:true}).waitFor();
-      await page.getByText('Details and records',{exact:true}).click();
+      await page.locator('#jobs summary').filter({hasText:/^More options$/}).click();
     };
     const responseFor = endpoint => page.waitForResponse(response =>
       response.request().method() === 'POST' && new URL(response.url()).pathname === endpoint);
