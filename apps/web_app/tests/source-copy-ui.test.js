@@ -147,7 +147,7 @@ function harness(api, onFinished, latest = () => null) {
 (async () => {
   const identity = {task_id:'run-stop', job_id:'prepared-job', preview:true};
   const progress = {...identity, status:'running', phase:'rehearsal',
-    preparation:{source_attempt_id:'source-copy'}, cancelling:false};
+    preparation:{source_attempt_id:'source-copy',saved_contacts:true,documents:[{document_id:'unresolved-pdf'}]}, cancelling:false};
   const saved = {...identity, status:'cancelled', kind:'recorded_preview',
     retained_preparation:{status:'saved',name:'stopped-preparation-manifest.json'}};
   let active = true, requests = 0, release, polls = 0, refreshed = 0;
@@ -164,6 +164,27 @@ function harness(api, onFinished, latest = () => null) {
   }, () => { refreshed++; }, () => active ? null : saved);
   const panel = h.create(identity.job_id);
   await settle();
+  const record=disclosureWith(panel,'Record details');
+  assert(record && !record.open);
+  assert(find(record,node=>node.tag==='code' && node.textContent==='source-copy'));
+  const live=status(panel);
+  assert.match(live.textContent,/saved contacts/);
+  assert.match(live.textContent,/1 PDF selected/);
+  assert.doesNotMatch(live.textContent,/source-copy|unresolved-pdf/);
+  const other=h.create('unrelated-job');
+  await settle();
+  assert.match(status(other).textContent,/prepared for another job/);
+  assert.doesNotMatch(status(other).textContent,/source-copy|saved contacts|PDF/);
+  assert(!disclosureWith(other,'Record details'));
+  record.open=true;
+  const current=live.textContent;
+  let repeated=0;
+  Object.defineProperty(live,'textContent',{get(){return this.value ?? current;},
+    set(text){this.value=text;repeated++;}});
+  await h.tick();
+  assert.equal(repeated,0,'Polling the same progress must not repeat a live announcement');
+  assert.equal(disclosureWith(panel,'Record details'),record);
+  assert(record.open);
   const stop = button(panel, 'Stop preparation');
   const pending = stop.listeners.click();
   await h.tick();
@@ -179,11 +200,12 @@ function harness(api, onFinished, latest = () => null) {
   await h.tick();
   assert.equal(refreshed, 1);
   assert(stop.hidden);
+  assert(!disclosureWith(panel,'Record details'));
   assert.match(status(panel).textContent, /Stopped\..*stopped-preparation-manifest/);
   const reopened = h.create(identity.job_id);
   await settle();
   assert.match(status(reopened).textContent, /Stopped\..*stopped-preparation-manifest/);
-  assert.equal(polls, 4);
+  assert.equal(polls, 5, 'One unchanged poll, two cancellation polls, startup and the terminal result');
   assert.equal(requests, 1);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 (async () => {
@@ -297,11 +319,11 @@ function harness(api, onFinished, latest = () => null) {
   }
   const factsOnly=harness(async()=>{}).preview({views:[],candidate_facts_current:false,rehearsal:{scope:'saved_candidate_materials',candidate_source:{contacts_selected:false,facts_selected:true,documents:[]}}},{});
   assert(find(factsOnly,node=>node.textContent.includes('Reviewed qualifications have changed')));
-  assert(find(factsOnly,node=>node.textContent==='This saved copy uses your reviewed qualifications. Answers, later steps and server validation still need review.'));
+  assert(find(factsOnly,node=>node.textContent==='You selected your reviewed qualifications for autofill. Check the answers and remaining steps. The employer’s site may run additional checks.'));
   const historyOnly=harness(async()=>{}).preview({views:[],rehearsal:{scope:'saved_candidate_materials',candidate_source:{contacts_selected:false,history_selected:true,documents:[]}}},{});
-  assert(find(historyOnly,node=>node.textContent==='This saved copy uses your checked career history. Answers, later steps and server validation still need review.'));
+  assert(find(historyOnly,node=>node.textContent==='You selected your checked career history for autofill. Check the answers and remaining steps. The employer’s site may run additional checks.'));
   const staleHistory=harness(async()=>{}).preview({views:[],candidate_profile_current:false,rehearsal:{scope:'saved_candidate_materials',candidate_source:{history_selected:true,documents:[]}}},{});
-  assert(find(staleHistory,node=>node.textContent==='Saved candidate information has changed since this rehearsal. Review the saved answers before using them.'));
+  assert(find(staleHistory,node=>node.textContent==='Your profile has changed. Check the saved answers against your current details.'));
   const pdfs=[{id:'one',name:'Candidate CV.pdf',size:1024},{id:'two',name:'Letter.pdf',size:2048},{id:'three',name:'Registration.pdf',size:512},{id:'four',name:'Template.docx',size:4096}];
   const checkId = 'ab'.repeat(16);
   let selectedRequest;
@@ -365,7 +387,7 @@ function harness(api, onFinished, latest = () => null) {
   await button(picker,'Preview saved page').listeners.click();assert.equal(selectedRequest.selected_documents,undefined,'Preview ignores rehearsal selection');
   button(supporting,'Remove').listeners.click();assert.equal(rows.children.length,2);
   const materials=harness(async()=>{}).preview({views:[],rehearsal:{scope:'saved_candidate_materials',candidate_source:{contacts_selected:false,documents:[{filename:'resume.pdf',selection:{role:'cv'}}]}}},{});
-  assert(find(materials,node=>node.textContent==='This saved copy uses explicitly selected PDFs. Document content, layout, later steps and server validation still need review.'));
+  assert(find(materials,node=>node.textContent==='You selected your PDFs for autofill. Check the PDF contents, layout and remaining steps. The employer’s site may run additional checks.'));
   assert(find(materials,node=>node.textContent==='CV · resume.pdf'));
 
   for (const [enabled, action, expected] of [[false,'Try autofill offline',false],[true,'Try autofill offline',true],[true,'Preview saved page',false]]) {
@@ -431,10 +453,10 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(several,node=>node.textContent==='2 embedded pages could not be inspected.'));
   assert(!button(harness(async()=>{}).preview({views:[shellPage,{...application,review_observation:true}]},{}),'View embedded form'));
   const candidatePanel=harness(async()=>{}).preview({...preview,rehearsal:{scope:'saved_candidate_contacts',fields:[]}},{});
-  assert(find(candidatePanel,node=>node.textContent==='This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'));
-  assert.equal(Boolean(find(candidatePanel,node=>typeof node.textContent==='string'&&node.textContent.startsWith('Rehearsal uses fictional details'))),false);
+  assert(find(candidatePanel,node=>node.textContent==='You selected your saved contact details for autofill. No documents were selected. Check the remaining steps and any requirements on the employer’s site.'));
+  assert.equal(Boolean(find(candidatePanel,node=>typeof node.textContent==='string'&&node.textContent.startsWith('This was a test with sample details.'))),false);
   const noCandidateImage=harness(async()=>{}).preview({views:[],rehearsal:{scope:'saved_candidate_contacts',fields:[]}},{});
-  assert(find(noCandidateImage,node=>typeof node.textContent==='string'&&node.textContent.startsWith('This saved copy uses a snapshot')));
+  assert(find(noCandidateImage,node=>typeof node.textContent==='string'&&node.textContent.startsWith('You selected your saved contact details for autofill.')));
   for (const [changes,closed] of [[{},true],[{native_closed:false},false],[{closure_reverified:false},false],[{scope:'live'},false],[{post_visual:{inspection:'uncertain',blocking_dialogs:[]}},false]]) {
     const action={view:1,status:'closed_in_saved_copy',scope:'fictional_saved_copy_only',native_closed:true,closure_reverified:true,post_visual:{inspection:'complete',blocking_dialogs:[]},followup_capture:'saved',to:2,...changes};
     const panel=harness(async()=>{}).preview({...preview,views:[preview.views[0],{...preview.views[1],after_dialog:true}],rehearsal:{scope:'fictional_saved_form',dialogs:[action],fields:[]}},{});
@@ -543,7 +565,7 @@ function harness(api, onFinished, latest = () => null) {
   const reviewSelect = find(review,node => node.tag==='select');
   assert.equal(reviewSelect.value,'1');
   assert.equal(reviewSelect.focused,true);
-  assert(find(review,node => node.textContent==='The rehearsal stopped here. Inspect this saved view before continuing.'));
+  assert(find(review,node => node.textContent==='Autofill stopped here. Check this part of the form before continuing.'));
   assert.equal(find(review,node => node.textContent==='The rehearsal stopped for review.'),undefined);
   assert.equal(find(review,node => node.textContent==='No fields were tested in this view.'),undefined);
   await button(review,'View image').listeners.click();
@@ -861,7 +883,7 @@ function harness(api, onFinished, latest = () => null) {
   ]) {
     const historical = summaryPreview(true,verifiedRecord,{},isolatedReplay,archive,candidate);
     assert(find(historical,node => node.textContent==='Summary needs review'));
-    assert(find(historical,node => node.textContent==='The saved inputs or file inventory could not be verified. Review the saved evidence.'));
+    assert(find(historical,node => node.textContent==='We couldn’t verify the saved details or file list. Check the application record before using these answers.'));
     assert.equal(find(historical,node => node.textContent==='Summary answers verified'),undefined);
     const historicalSelect = find(historical,node => node.tag==='select');
     historicalSelect.value='0';
@@ -1708,6 +1730,10 @@ function harness(api, onFinished, latest = () => null) {
   assert.match(status(panel).textContent, /^Preparation needs review\./);
   assert.match(status(panel).className, /review-label/);
   assert.equal(copyQueries, 0, 'Completed-copy lookup waits until preparation opens');
+  const original=disclosureWith(panel,'Record details');
+  assert(original && !original.open);
+  assert(find(original,node=>node.textContent===copy));
+  assert(!find(original,node=>node.className==='review-label'),'Keep warnings visible');
   async function toggle(open) {
     preparation.open = open;
     await preparation.listeners.toggle();
@@ -1715,7 +1741,9 @@ function harness(api, onFinished, latest = () => null) {
   await toggle(true);
   assert.equal(copyQueries, 1);
   assert.equal(starts, 0, 'Opening preparation is read-only');
-  assert(find(preparation, node => node.textContent === `Source page record ${copy}.`));
+  const sourceDetails = disclosureWith(preparation, 'Record details');
+  assert(sourceDetails && !sourceDetails.open);
+  assert(find(sourceDetails, node => node.tag === 'code' && node.textContent === copy));
   assert(find(preparation, node => node.textContent === 'The saved page has gaps that need review.'));
   button(preparation, 'Add PDF').listeners.click();
   const pdf = find(preparation, node => node.attributes['aria-label'] === 'Selected PDF');

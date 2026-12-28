@@ -24,6 +24,10 @@ main.workspace-opening { display: block; width: min(520px,calc(100% - 32px)); he
 .source-copy [hidden] { display: none !important; }
 .source-copy-status,.source-copy-result { overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .source-copy-status:empty { display: none; }
+.page-record-details { margin: 6px 0; font-size: 12px; line-height: 1.5; }
+.page-record-details summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--ink); }
+.page-record-details > span { display: block; margin-top: 6px; font-weight: 600; }
+.page-record-details code { overflow-wrap: anywhere; user-select: all; }
 .source-copy-result { margin-top: 10px; }
 .source-copy-view { display: grid; gap: 5px; margin: 10px 0; }
 .source-copy-view select { width: 100%; min-width: 0; max-width: 100%; }

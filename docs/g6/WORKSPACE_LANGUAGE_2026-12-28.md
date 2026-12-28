@@ -130,3 +130,29 @@ It needed an explicit UTF-8 declaration for the exact text check.
 The final worker reported cleanup and exited successfully. All 204
 UI test files, the accessible-name inventory and the updated preparation
 script's syntax check passed. The full model journey remains open.
+
+## What goes into a saved application
+
+The application panel now names the selected inputs and groups them
+into one sentence. If a PDF name is missing, the panel shows a count.
+The user can expand **Record details** to find the original page ID
+or the saved file list. Profile changes, missing evidence and unfinished
+checks remain visible with the section closed. The job being prepared
+keeps its own details when another job is open.
+
+The design follows [GOV.UK guidance on optional details](https://design-system.service.gov.uk/components/details/)
+and [W3C guidance on status updates](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html).
+The tracker comparison also included [Teal's saved job workflow](https://help.tealhq.com/en/articles/9524931-bookmarking-a-job).
+An unchanged poll no longer replaces text in the live region. A DOM
+observer confirmed that the open record remained in place while the
+status stayed unchanged. This check covers DOM updates. It does not
+establish what a particular screen reader announces.
+
+The final isolated component run used the current script and styles
+with fictional job responses. No horizontal overflow was observed
+at 320, 390, 460 or 768 CSS pixels. At 320 the saved page ID fit,
+Stop remained available, and the changed-profile and missing-preview
+warnings were visible with Record details closed. Stop cleared the
+running record ID. The worker confirmed cleanup. All 204 UI test
+files and the accessible-name inventory passed. The full visual
+follow-up script passed syntax checking only.

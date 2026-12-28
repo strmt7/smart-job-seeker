@@ -76,7 +76,7 @@ async function bounded(promise,label,ms=15000){let timer;try{return await Promis
  });
  const researchHost=page.locator('#public-research-qualification'),checkbox=researchHost.getByRole('checkbox',{name:'Research technical issues online'}),contacts=researchHost.getByRole('checkbox',{name:'Use saved contact details'}),history=researchHost.getByRole('checkbox',{name:'Use checked career history'});
  assert.equal(await contacts.isChecked(),false);
- assert.equal(await researchHost.getByText('This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.',{exact:true}).count(),1);
+ assert.equal(await researchHost.getByText('You selected your saved contact details for autofill. No documents were selected. Check the remaining steps and any requirements on the employer’s site.',{exact:true}).count(),1);
  assert.equal(await checkbox.isChecked(),false);await checkbox.check();assert.equal(await checkbox.isChecked(),true);await checkbox.uncheck();
  assert.equal(await researchHost.getByText('These notes do not approve or retry any application action.',{exact:true}).count(),1);
  assert.equal(await researchHost.getByText('Some search services were unavailable. Results may be incomplete.',{exact:true}).count(),1);
@@ -127,7 +127,7 @@ async function bounded(promise,label,ms=15000){let timer;try{return await Promis
  for(const width of [320,390,768,1440,1920]){
   await resizeViewport({width,height:1000});await historyResult.scrollIntoViewIfNeeded();
   assert.equal(await historyResult.evaluate(el=>el.scrollWidth>el.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1),false,`History result overflow at ${width}`);
-  assert.equal(await historyResult.getByText('Saved candidate information has changed since this rehearsal. Review the saved answers before using them.',{exact:true}).count(),1);
+  assert.equal(await historyResult.getByText('Your profile has changed. Check the saved answers against your current details.',{exact:true}).count(),1);
   assert.equal(await historyResult.getByText('History questions and answers are saved in this application record.',{exact:true}).count(),1);
   assert.equal(await historyResult.getByText('Saved history · Quality Engineer at Fictional Works',{exact:true}).count(),1);
   evidence.cases.push(`checked history provenance and revision warning at ${width}px`);
@@ -252,7 +252,7 @@ async function bounded(promise,label,ms=15000){let timer;try{return await Promis
  await terminalReview.getByRole('button',{name:'Open review view',exact:true}).click();
  assert.equal(await terminalSelect.inputValue(),'1');
  assert.equal(await terminalSelect.evaluate(select=>select===document.activeElement),true);
- assert.equal(await terminalReview.getByText('The rehearsal stopped here. Inspect this saved view before continuing.',{exact:true}).count(),1);
+ assert.equal(await terminalReview.getByText('Autofill stopped here. Check this part of the form before continuing.',{exact:true}).count(),1);
  assert.equal(await terminalReview.evaluate(el=>el.scrollWidth>el.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1),false);
  await captureViewport('terminal-review-320.png');
  evidence.cases.push('captured manual-review view at 320px');

@@ -94,7 +94,7 @@
         && count(archive.files) > 0 && archive.files <= 2000
         && fingerprint(source?.snapshot_sha256) && source.snapshot_sha256 === readback?.snapshot_sha256
         && source.scope === readback?.scope) return null;
-    return 'The saved inputs or file inventory could not be verified. Review the saved evidence.';
+    return 'We couldn’t verify the saved details or file list. Check the application record before using these answers.';
   }
   // Older saved runs left halted false while searching for other frames.
   // Only the last transition describes the handoff for the whole run.
@@ -265,8 +265,8 @@
     if ((source?.scope === 'saved_candidate_contacts' || source?.contacts_selected === true
         || source?.history_selected === true || source?.facts_selected === true) && profile !== true) {
       issues.push(profile === false
-        ? 'Saved candidate information has changed since this rehearsal. Review the saved answers before using them.'
-        : 'The current candidate information could not be verified. Review this saved snapshot.');
+        ? 'Your profile has changed. Check the saved answers against your current details.'
+        : 'We couldn’t check your current profile. Review the saved answers before using them.');
     }
     const documents = preview?.verified_candidate_inputs?.documents;
     const linked = Array.isArray(documents) && documents.some(doc => doc?.visual_review);
@@ -495,6 +495,20 @@
     }
   }
   /**
+   * Show optional record identifiers. Keep any warning outside the disclosure.
+   * @param {Function} el Workspace element factory.
+   * @param {string} attempt Saved page ID, or empty when only the file list is known.
+   * @param {boolean} inventory Whether the checked record includes the preparation file list.
+   * @returns {HTMLDetailsElement} Closed disclosure without links or file access.
+   */
+  function recordDetails(el, attempt, inventory = false) {
+    const details = el('details', '', 'page-record-details');
+    details.append(el('summary', 'Record details'));
+    if (attempt) details.append(el('span', 'Saved page ID'), el('code', attempt));
+    if (inventory) details.append(el('span', 'File list'), el('code', 'preparation-manifest.json'));
+    return details;
+  }
+  /**
    * Builds the static preview header and retains the status state used by its view selector.
    * @param {HTMLElement} section Saved preview region.
    * @param {object} preview Saved archive and review evidence.
@@ -516,17 +530,15 @@
       : emptyPage ? 'No editable fields were found. Check whether this position still accepts applications.'
       : 'The rehearsal stopped for review.';
     const stopNotice = needsManualReview(rehearsal) && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
-    if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
-    if (typeof preview?.source_page?.attempt_id === 'string') {
-      section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
-    }
+    if (!options.inline) section.append(el('summary', rehearsal ? 'Offline autofill check' : 'Page preview'));
+    const source = preview?.source_page?.attempt_id;
+    const attempt = typeof source === 'string' ? source : '';
     const archiveIssue = preparationArchiveIssue(preview);
-    if (archiveIssue) {
-      section.append(el('p', archiveIssue, 'review-label'));
-    } else if (preview?.preparation_archive?.status === 'saved') {
-      section.append(el('p', 'File inventory saved as preparation-manifest.json in the application record.', 'footnote'));
-    }
+    const inventory = !archiveIssue && preview?.preparation_archive?.status === 'saved'
+      && preview.preparation_archive.name === 'preparation-manifest.json';
+    if (archiveIssue) section.append(el('p', archiveIssue, 'review-label'));
     for (const issue of issues) section.append(el('p', issue, 'review-label'));
+    if (attempt || inventory) section.append(recordDetails(el, attempt, inventory));
     appendSavedResearch(section, rehearsal, el);
     if (rehearsal) {
       const inputs=[];
@@ -534,14 +546,14 @@
       if(rehearsal.candidate_source?.history_selected===true)inputs.push('your checked career history');
       if(rehearsal.candidate_source?.facts_selected===true)inputs.push('your reviewed qualifications');
       const hasPdfs=Array.isArray(rehearsal.candidate_source?.documents)&&rehearsal.candidate_source.documents.length>0;
-      if(hasPdfs)inputs.push('explicitly selected PDFs');
+      if(hasPdfs)inputs.push('your PDFs');
       const pendingReview = verifiedReview < 0
-        ? ` ${hasPdfs ? 'Document content, layout, later steps and server validation' : 'Answers, later steps and server validation'} still need review.` : '';
+        ? ` Check the ${hasPdfs ? 'PDF contents, layout' : 'answers'} and remaining steps. The employer’s site may run additional checks.` : '';
       section.append(el('p', rehearsal.scope === 'saved_candidate_materials'
-        ? `This saved copy uses ${inputs.length ? inputs.join(' and ') : 'a saved candidate snapshot'}.${pendingReview}`
+        ? `You selected ${inputs.length ? new Intl.ListFormat('en').format(inputs) : 'your saved details'} for autofill.${pendingReview}`
         : rehearsal.scope === 'saved_candidate_contacts'
-        ? 'This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'
-        : 'Rehearsal uses fictional details in the saved copy. Other fields, later steps and server validation still need review.', 'footnote'));
+        ? 'You selected your saved contact details for autofill. No documents were selected. Check the remaining steps and any requirements on the employer’s site.'
+        : 'This was a test with sample details. Check all answers and remaining steps on the employer’s site.', 'footnote'));
       if (stopNotice) section.append(stopNotice);
       if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal && !memoryStopped
           && !emptyPage) {
@@ -573,7 +585,7 @@
     const required = stopNotice ? requiredHandoff(preview, options) : null;
     const firstView = captures.findIndex(supportedView);
     if (firstView === -1) {
-      section.append(el('p', 'No view could be saved. Check this record’s screenshots and status.', 'review-label'));
+      section.append(el('p', 'No preview is available. Check the screenshots and status in the application record.', 'review-label'));
       return section;
     }
     const label = el('label', 'View', 'source-copy-view'), select = el('select');
@@ -740,7 +752,7 @@
       if (stopNotice) {
         stopNotice.hidden = Boolean(needs || (missingEntry && !summary));
         stopNotice.textContent = memoryStopped ? stopMessage : summary ? summaryLabel
-          : reviewOnly ? 'The rehearsal stopped here. Inspect this saved view before continuing.' : stopMessage;
+          : reviewOnly ? 'Autofill stopped here. Check this part of the form before continuing.' : stopMessage;
         stopNotice.className = verifiedSummary ? 'footnote' : 'review-label';
       }
       if (affected?.field.view === selectedView + 1) appendRecheckedField(affected.field);
@@ -1341,18 +1353,18 @@
     const researchOption = dependencies.element('input', '', '');
     researchOption.type = 'checkbox';
     researchLabel.append(researchOption, dependencies.element('span', 'Research technical issues online', ''));
-    researchLabel.title = 'Use anonymous technical context for public research after a failed check. The saved form keeps its network isolation.';
+    researchLabel.title = 'If a check fails, search the web with anonymous technical details. The saved form stays offline.';
     const historyLabel=dependencies.element('label','','check-control footnote'), historyOption=dependencies.element('input');
     historyOption.type='checkbox';historyLabel.append(historyOption,dependencies.element('span','Use checked career history'));
-    historyLabel.title='Use only saved employment and education entries marked checked. Missing dates, ambiguous records and sensitive answers stay in review.';
+    historyLabel.title='Use only work and education entries you’ve checked. You’ll still need to review missing dates, unclear details and sensitive questions.';
     const contactLabel = dependencies.element('label', '', 'check-control footnote');
     const contactOption = dependencies.element('input', '', ''); contactOption.type = 'checkbox';
     contactLabel.append(contactOption, dependencies.element('span', 'Use saved contact details', ''));
-    contactLabel.title = 'Use a snapshot of your saved contact profile in the offline copy. Candidate documents are not selected by this option.';
+    contactLabel.title = 'Use the contact details from your profile. Choose any PDFs separately.';
     const factsLabel=dependencies.element('label','','check-control footnote');
     const factsOption=dependencies.element('input','','');factsOption.type='checkbox';
     factsLabel.append(factsOption,dependencies.element('span','Use reviewed qualifications',''));
-    factsLabel.title='Use reviewed qualification facts in the offline copy. Each answer keeps its sources and still requires factual, question and image checks.';
+    factsLabel.title='Use qualifications you’ve reviewed. Each answer includes its sources and still needs to match the question and the saved image.';
     const documents=documentPicker(jobId, dependencies);
     const actions = dependencies.preparation
       ? [['Prepare offline for review', true]]
@@ -1467,7 +1479,7 @@
       const notice = retainedArchiveNotice(value.retained_preparation);
       const error = value.status === 'cancelled'
         ? (value.candidate_input_invalidated
-          ? 'Saved candidate information changed or became unavailable. Start a fresh rehearsal. Available files remain in application records.'
+          ? 'Your saved details changed or are unavailable. Check your profile and try autofill again. Any saved files are in the application record.'
           : 'Stopped. Available files remain in application records.')
         : value.error || 'The page copy could not finish. Available files remain in application records.';
       return notice ? `${error} ${notice}` : error;
@@ -1647,7 +1659,8 @@
           notice.textContent = 'Save a new page copy to use the current application link.';
           return;
         }
-        notice.textContent = `Source page record ${saved.attempt_id}.`;
+        notice.textContent = 'Autofill will use the saved copy of this page.';
+        body.append(recordDetails(el, saved.attempt_id));
         if (saved.result.needs_review === true) {
           body.append(el('p', 'The saved page has gaps that need review.', 'review-label'));
         }
@@ -1681,7 +1694,9 @@
     const status = el('p', '', 'source-copy-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const details = el('details', '', 'source-copy-result'), summary = el('summary', 'Capture details'), findings = el('div');
     const preparation = preparationView(job.id, dependencies);
-    details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, preparation, details);
+    const runDetails = el('div');
+    details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, runDetails, preparation, details);
+    let activeCopy = null;
     let saved = null, renderedResult = null, lookupError = null, watching = false;
     let lookup = 0;
     /**
@@ -1706,25 +1721,34 @@
       const showResult = !(own && state.active) && saved?.status === 'complete';
       details.hidden = !showResult;
       const messages = [];
+      const selection = own && state.active ? state.preparation : null;
+      const selectedCopy = selection?.source_attempt_id || null;
+      if (activeCopy !== selectedCopy) {
+        activeCopy = selectedCopy;
+        if (activeCopy) runDetails.replaceChildren(recordDetails(el, activeCopy));
+        else runDetails.replaceChildren();
+      }
       if (state.cleanup) messages.push('Recovering the previous attempt…');
       if (state.active) {
         const phaseMessage = state.preview && state.phase === 'starting' ? 'Opening the saved page…' : phases[state.phase] || 'Saving page copy…';
         const activity = own ? phaseMessage : task.other;
         messages.push(stopping ? (own ? task.stopping : task.otherStop) : activity);
-        const selection = own ? state.preparation : null;
         if (selection?.source_attempt_id) {
-          messages.push(`Source page record ${selection.source_attempt_id}.`);
-          const catalog = dependencies.documents?.() || [];
-          const names = (selection.documents || []).map(doc =>
-            catalog.find(item => item.id === doc.document_id)?.name || doc.document_id);
-          if (names.length === 1) messages.push(`Using ${names[0]}.`);
-          else if (names.length) messages.push(`Selected PDFs include ${names.join(', ')}.`);
           const inputs = [
             [selection.saved_contacts, 'saved contacts'],
             [selection.saved_history, 'checked career history'],
             [selection.reviewed_facts, 'reviewed qualifications'],
           ].filter(([selected]) => selected === true).map(([, label]) => label);
-          if (inputs.length) messages.push(`Uses ${inputs.join(', ')}.`);
+          const documents = selection.documents || [];
+          if (documents.length) {
+            const catalog = dependencies.documents?.() || [];
+            const names = documents.map(doc => catalog.find(item => item.id === doc.document_id)?.name);
+            if (names.some(name => !name)) {
+              messages.push(`${names.length} ${names.length === 1 ? 'PDF' : 'PDFs'} selected. File names unavailable.`);
+            } else if (names.length === 1) inputs.push(names[0]);
+            else messages.push(`Selected PDFs include ${new Intl.ListFormat('en').format(names)}.`);
+          }
+          if (inputs.length) messages.push(`Using ${new Intl.ListFormat('en').format(inputs)}.`);
         }
       }
       if (state.error && (state.active || own || state.job === null)) messages.push(state.error);
@@ -1740,7 +1764,8 @@
         }
       }
       if (lookupError) messages.push(lookupError);
-      status.textContent = messages.join(' ');
+      const message = messages.join(' ');
+      if (status.textContent !== message) status.textContent = message;
       if (showResult && renderedResult !== saved) {
         renderedResult = saved;
         findings.replaceChildren();
