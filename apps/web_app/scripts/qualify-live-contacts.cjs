@@ -81,7 +81,7 @@ function contactsBridge() {
       await page.waitForLoadState('networkidle');
       const job = page.getByRole('button', {name:'Show details for Fictional opening at Example', exact:true});
       await job.click();
-      await page.getByRole('button', {name:'Open application preparation', exact:true}).click();
+      await page.getByRole('button', {name:'Prepare application', exact:true}).click();
       const selected = page.locator('#application-job');
       assert.equal(await selected.getAttribute('data-job-id'), 'grouped-ui');
       await page.screenshot({path:file('selected.png')});
@@ -101,7 +101,7 @@ function contactsBridge() {
         const checked = await toggle.elementHandle();
         await checked.uncheck();
         await page.getByRole('button', {name:'Show details for Product designer at Studio Example', exact:true}).click();
-        await page.getByRole('button', {name:'Open application preparation', exact:true}).click();
+        await page.getByRole('button', {name:'Prepare application', exact:true}).click();
         assert.equal(await selected.getAttribute('data-job-id'), 'second-ui');
         assert.ok(await review.isHidden());
         assert.ok(await review.evaluate(node => node.inert));

@@ -65,7 +65,10 @@ assert.equal(count.textContent, '');
 visibility.value = 'all';
 checked.push({});
 fields['.filters-panel'].dispatchEvent(new Event('change'));
-assert.equal(count.textContent, '2 active');
+assert.equal(count.textContent, '1 active');
+checked.pop();
+fields['.filters-panel'].dispatchEvent(new Event('change'));
+assert.equal(count.textContent, ''); // The visible list picker is separate from the hidden filters.
 
 // A filtered list and a genuinely empty workspace have different next steps.
 const script = fs.readFileSync('apps/web_app/web/app.js', 'utf8');

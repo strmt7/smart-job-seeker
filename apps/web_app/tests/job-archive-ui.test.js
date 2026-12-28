@@ -43,6 +43,29 @@ test('active, archived, availability and all filters preserve saved jobs and act
   assert.deepEqual([...selected], ['legacy']);
 });
 
+test('shortlist contains active shortlisted jobs and drafts, including with a search', () => {
+  const values = { '#filter': { value: '' }, '#job-visibility-filter': { value: 'shortlist' },
+    '#review-only': { checked: false }, '#observation-filter': { checked: false } };
+  const jobs = [row('saved'), row('one'), row('two'), row('archived', true), row('closed')];
+  for (const item of jobs.slice(1)) item.job.state = 'shortlisted';
+  jobs[2].job.state = 'prepared';
+  jobs[4].jobicy_status = { status: 'closed', checked_at: 300 };
+  const context = {
+    state: { jobs, reviews: [{ job_id: 'two' }] },
+    document: { querySelector: name => values[name] },
+  };
+  vm.runInNewContext([...availability, block('function canSelectJobForReview('),
+    block('function filteredJobRows(')].join('\n'), context);
+  const visible = () => context.filteredJobRows().map(item => item.job.id).join(',');
+  assert.equal(visible(), 'one,two');
+  values['#filter'].value = ' ONE ';
+  assert.equal(visible(), 'one');
+  values['#review-only'].checked = true;
+  assert.equal(visible(), '');
+  values['#filter'].value = '';
+  assert.equal(visible(), 'two');
+});
+
 function visibilityFixture({ refresh, api } = {}) {
   const actions = [];
   const notices = [];

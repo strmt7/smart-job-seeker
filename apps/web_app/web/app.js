@@ -612,6 +612,7 @@ function element(tag,text,cls){const e=document.createElement(tag);e.textContent
  * @returns {boolean} Whether selection persistence succeeded or was unnecessary.
  */
 function updateSelection() {
+  updateSelectionTotal();
   const saved = !selectionReconciled || saveJobSelection(sessionStorage, selectedJobs);
   const browseOnly = ['archived', 'availability'].includes(document.querySelector('#job-visibility-filter')?.value);
   const canSelect = selectionReconciled && !browseOnly && !shortlisting;
@@ -619,7 +620,8 @@ function updateSelection() {
   document.querySelector('#selected-count').textContent = `${selectedJobs.size} selected${atLimit ? ' · selection limit reached' : ''}${!saved ? ' · selection may not survive reload' : ''}`;
   document.querySelector('#shortlist-selected').disabled = !canSelect || selectedJobs.size === 0;
   document.querySelector('#assess-selected').disabled = !canRunFitBatch();
-  document.querySelector('#select-visible').disabled = !canSelect || atLimit;
+  document.querySelector('#select-visible').disabled = !canSelect || atLimit
+    || !document.querySelector('#jobs .job-select input:enabled:not(:checked)');
   document.querySelector('#clear-selection').disabled = shortlisting || selectedJobs.size === 0;
   return saved;
 }
@@ -659,7 +661,7 @@ function repeatabilityQualificationMessage(r){if(r?.qualification_inputs==='same
  * @param {number} score Overlap fraction between zero and one.
  * @returns {string} Percentage or explicit unavailable/zero-match notice.
  */
-function literalOverlapLabel(score){if(typeof score!=='number'||!Number.isFinite(score)||score<0||score>1)return 'Text overlap unavailable';if(score===0)return 'No complete statement matches';return `${Math.round(score*100)}% text overlap`;}
+function literalOverlapLabel(score){if(typeof score!=='number'||!Number.isFinite(score)||score<0||score>1)return 'Text overlap unavailable';if(score===0)return 'No exact phrases';return `${Math.round(score*100)}% text overlap`;}
 /**
  * Describes only the state at entry. Later reviews can invalidate a match.
  * @param {object} outcome Reviewed prefill receipt.
@@ -2036,15 +2038,15 @@ function matchDetails(row,fitBadge){
  let salaryLoaded = false;
  const loadSalary = async () => {
   salaryLoaded = true;
-  salary.replaceChildren(element('p', 'Checking saved salary evidence…', 'footnote'));
+  salary.replaceChildren(element('p', 'Looking for pay details…', 'footnote'));
   try {
    const result = await api('/api/listing-salary-evidence', listingEvidenceRequest(row.job));
    salary.replaceChildren();
    const hasBoardPay = showBoardSalary(salary, result.board_salary, result.board_compensation);
    if (result.listing_capture_status === 'unreadable') {
-    salary.append(element('p', 'The saved listing capture could not be read. Check the original listing before using its dates or contact details.', 'review-label'));
+    salary.append(element('p', 'We couldn’t read the saved copy. Check dates and contact details in the original listing.', 'review-label'));
    } else if (result.salary_evidence != null) showCapturedSalary(salary, result);
-   else if (!hasBoardPay && !result.greenhouse_pay_supported) salary.append(element('p', 'No structured salary evidence is available in the saved capture.', 'footnote'));
+   else if (!hasBoardPay && !result.greenhouse_pay_supported) salary.append(element('p', 'No salary was recorded separately. Check the job description for pay details.', 'footnote'));
    if (result.greenhouse_pay_supported) showGreenhousePay(salary, result.greenhouse_pay, row.job, loadSalary);
    showListingDateEvidence(salary, result);
    showSavedSearchContext(salary, result);
@@ -2070,15 +2072,34 @@ function matchDetails(row,fitBadge){
     });
     salary.replaceChildren(element('p', error.message, 'review-label'), retry);
    } else {
-    salary.replaceChildren(element('p', `Could not read saved salary evidence: ${error.message}. Close and reopen to retry.`, 'review-label'));
+    salary.replaceChildren(element('p', `Couldn’t load pay details. ${error.message} Close this section and open it again to retry.`, 'review-label'));
    }
   }
  };
  box.addEventListener('toggle', () => { if (box.open && !salaryLoaded) return loadSalary(); });
- box.append(element('p','Text overlap is the share of reviewed qualification statements found literally in the saved job title or description; it does not include employer, location, or search instructions. An AI estimate is a separate, subjective assessment that considers the reviewed qualifications and search preferences. Neither percentage is a probability or a guarantee of suitability.'));
- for(const reason of row.unknown_constraints || [])box.append(element('p',`Constraint needs review: ${reason}`,'review-label'));
+ const explanation = element('details', '', 'match-explanation');
+ explanation.append(
+   element('summary', 'How are matches calculated?'),
+   element('p', 'Text overlap is the percentage of your reviewed qualifications that appear word for word in the job title or description. It leaves out the company, location and search preferences.'),
+   element('p', 'The local AI compares your reviewed qualifications and preferences with the job. Its estimate is subjective. Neither score predicts your chances of getting hired.'),
+ );
+ box.append(explanation);
+ for(const reason of row.unknown_constraints || [])box.append(element('p',`Check this requirement · ${reason}`,'review-label'));
  const matches=Array.isArray(row.matched)?row.matched:[];
- if(row.match_basis==='no_reviewed_qualifications')box.append(element('p','Add reviewed qualifications to calculate text overlap.'));else if(row.match_basis==='no_description')box.append(element('p','The saved listing has no description, so a text-overlap score is unavailable.'));else if(matches.length){box.append(element('p','Qualifications found in the saved job text:'));const list=document.createElement('ul');for(const fact of matches)list.append(element('li',fact));box.append(list);}else box.append(element('p','No complete qualification statement matched literally. Individual words or skills can still match; use the AI assessment and review the job for a fuller comparison.'));
+ if (row.match_basis === 'no_reviewed_qualifications') {
+   box.append(element('p', 'Add reviewed qualifications to compare them with this job.'));
+ } else if (row.match_basis === 'no_description') {
+   box.append(element('p', 'There’s no saved job description to compare.'));
+ } else if (matches.length) {
+   box.append(element('p', 'Your qualifications mentioned in the listing'));
+   const list = document.createElement('ul');
+   for (const fact of matches) list.append(element('li', fact));
+   box.append(list);
+ } else if (row.score === 0) {
+   box.append(element('p', 'None of your qualifications appear word for word. The job may still call for the same skills.'));
+ } else {
+   box.append(element('p', 'The matching phrases are unavailable. Check the job description against your qualifications.', 'review-label'));
+ }
  const assess=element('button','Assess with local AI'),output=element('div','','fit-output');
  /**
   * Displays saved fit evidence and the optional human review scenario.
@@ -3186,7 +3207,7 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  * @returns {object[]} Filtered rows in current workspace order.
  */
 function filteredJobRows() {
-  const query = document.querySelector('#filter').value.toLowerCase();
+  const query = document.querySelector('#filter').value.trim().toLowerCase();
   const visibility = document.querySelector('#job-visibility-filter')?.value;
   const reviewIds = document.querySelector('#review-only').checked
     ? new Set(state.reviews.map(review => review.job_id)) : null;
@@ -3194,6 +3215,7 @@ function filteredJobRows() {
   const elapsed = observationOnly ? observationElapsedSeconds() : null;
   return state.jobs.filter(row => {
     const {job} = row;
+    if (visibility === 'shortlist' && !canSelectJobForReview(row)) return false;
     if (visibility === 'archived' && row.archived !== true) return false;
     if (visibility === 'availability' && !jobNeedsAvailabilityReview(row)) return false;
     if ((!visibility || visibility === 'active') && !activeWorkspaceJob(row)) return false;
@@ -3504,7 +3526,7 @@ function jobVisibilityButton(row, { apply, reload = refresh } = {}) {
   button.addEventListener('click', async () => {
     if (jobVisibilityRequests.has(job.id)) return;
     if (!Number.isSafeInteger(revision) || revision < 0) {
-      notify('Job visibility could not be verified. Reload the workspace to try again.');
+      notify('We couldn’t tell whether this job is archived. Reload to try again.');
       return;
     }
     jobVisibilityRequests.add(job.id);
@@ -3512,7 +3534,7 @@ function jobVisibilityButton(row, { apply, reload = refresh } = {}) {
     try {
       const saved = await api('/api/jobs/visibility', { id: job.id, archived, archive_revision: revision });
       if (saved?.archived !== archived || !Number.isSafeInteger(saved.archive_revision) || saved.archive_revision !== revision + 1) {
-        throw new Error('The saved job visibility could not be verified. Reload the workspace before trying again.');
+        throw new Error('We couldn’t confirm the change. Reload before trying again.');
       }
       if (apply) {
         apply(saved);
@@ -3711,7 +3733,7 @@ function jobDetailsActions(row, reviewEntry) {
   const active = activeWorkspaceJob(row);
   if (active && job.state === 'discovered') actions.append(shortlistJobButton(job));
   if (active && ['shortlisted', 'prepared'].includes(job.state)) {
-    const prepare = element('button', 'Open application preparation', 'job-primary');
+    const prepare = element('button', 'Prepare application', 'job-primary');
     prepare.type = 'button';
     prepare.dataset.jobFocus = 'preparation';
     prepare.addEventListener('click', () => openApplicationJob(job.id));
@@ -3804,7 +3826,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   back.dataset.jobFocus = 'back';
   back.addEventListener('click', returnToSavedJobs);
   panel.replaceChildren(back);
-  const visibility = row && !shown ? 'The selected job is outside these results.' : '';
+  const visibility = row && !shown ? 'This job is outside the current list.' : '';
   if (status.textContent !== visibility) status.textContent = visibility;
   if (!row) {
     if (state.jobs.length || scoped) {
@@ -3821,7 +3843,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
       button.addEventListener('click', () => shortcut.click());
       actions.append(button);
     }
-    start.append(title, element('p', 'Search by role, skill or location. If you already have a job link, use Add job to save it here.'), actions);
+    start.append(title, element('p', 'Search by role, skill or location, or save a job you’ve already found.'), actions);
     const intake = document.querySelector('#document-intake');
     if (intake && state.documents?.length === 0) {
       const upload = element('button', 'Add your CV', 'button-secondary');
@@ -3832,7 +3854,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
         focusWorkspaceRegion('workspace-pane');
         intake.querySelector('summary').focus();
       });
-      start.append(element('h3', 'Have a CV ready?'), element('p', 'Keep it in Documents to use as a template when you apply.'), upload);
+      start.append(element('h3', 'Have a CV ready?'), element('p', 'Upload it once and use it as a starting point for each application.'), upload);
     }
     panel.replaceChildren(start);
     return null;
@@ -3869,10 +3891,10 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     if (contacts) panel.append(contacts);
   }
   if (constraintReviewLabel(row)) {
-    panel.append(element('p', 'Open Why this score? to review search criteria for this job.', 'selected-review-notice'));
+    panel.append(element('p', 'Check your search criteria under Salary and match.', 'selected-review-notice'));
   }
   if (reviewEntry) {
-    panel.append(element('p', `Manual review needed: ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`, 'selected-review-notice'));
+    panel.append(element('p', `Needs review · ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`, 'selected-review-notice'));
     panel.append(reviewReasonManager(job, scoped?.refreshJob, previouslyOpenedReasons === job.id));
   }
   const description = element('div', '', 'selected-description');
@@ -3935,7 +3957,7 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
   if (availabilityNote) panel.append(availabilityNote);
   if (allowPreparation && eligible) panel.append(preparationActions(job, refreshJob));
   else if (allowPreparation && job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
-    panel.append(element('p', 'Shortlist this job to prepare your CV and cover letter or check the application form.'), shortlistJobButton(job, refreshJob));
+    panel.append(element('p', 'Add this job to your shortlist to draft documents or check the application form.'), shortlistJobButton(job, refreshJob));
   } else {
     if (job.state === 'prepared') panel.append(packetAction(job, refreshJob));
     const details = element('button', 'Open job details', 'button-secondary');
@@ -4518,11 +4540,31 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
   const cards = document.createDocumentFragment();
   for (const row of jobs) cards.append(renderSavedJobCard(row, context));
   if (!jobs.length) {
-    const message = visibility === 'archived' ? 'No archived jobs match these filters.'
-      : visibility === 'availability' ? 'No checked jobs are closed or unverified.'
-      : state.jobs.length ? 'No jobs match the current filters.'
+    const search = document.querySelector('#filter');
+    const review = document.querySelector('#review-only');
+    const age = document.querySelector('#observation-filter');
+    const restricted = Boolean(search.value.trim() || review.checked || age.checked);
+    const message = restricted ? 'No jobs match your search and filters.'
+      : visibility === 'shortlist' ? 'Your shortlist is empty. Choose Shortlist on an active job to add it.'
+      : visibility === 'archived' ? 'No archived jobs yet.'
+      : visibility === 'availability' ? 'None of the jobs checked are closed or unverified.'
+      : state.jobs.length ? 'No jobs in this list.'
         : 'Your saved jobs will appear here.';
-    cards.append(element('p', message, 'empty'));
+    const empty = element('div', '', 'empty');
+    empty.append(element('p', message));
+    if (restricted) {
+      const clear = element('button', 'Clear search and filters', 'button-secondary');
+      clear.type = 'button';
+      clear.addEventListener('click', () => {
+        search.value = '';
+        review.checked = age.checked = false;
+        // One change updates the list, sort and filter count. Keep the chosen list.
+        review.dispatchEvent(new Event('change', { bubbles: true }));
+        search.focus();
+      });
+      empty.append(clear);
+    }
+    cards.append(empty);
   }
   container.replaceChildren(cards);
 
@@ -4668,7 +4710,7 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     if (allowPreparation) {
       if (job.state === 'discovered') preparationAction = shortlistJobButton(job, refreshJob);
       else if (['shortlisted', 'prepared'].includes(job.state)) {
-        preparationAction = element('button', 'Open application preparation', 'job-primary');
+        preparationAction = element('button', 'Prepare application', 'job-primary');
         preparationAction.type = 'button';
         preparationAction.dataset.jobFocus = 'preparation';
         preparationAction.addEventListener('click', () => openApplicationJob(id));
@@ -5247,24 +5289,24 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  }
  const availability = jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed);
  const stale = currentListingObservation(row.observation, observationElapsed).status === 'old';
- details.append(element('p', availability, jobNeedsAvailabilityReview(row) || stale ? 'review-label' : 'footnote'));
+ details.append(element('p', availability, jobNeedsAvailabilityReview(row) || stale ? 'review-label' : 'footnote job-availability'));
  if (jobObservationNeedsReview(row.observation, observationElapsed)) {
    const refreshBoard = refreshSourceBoard(job, row.source_board);
    if (refreshBoard) details.append(refreshBoard);
  }
- for (const reason of row.excluded_reasons || []) details.append(element('p', `Outside search criteria: ${reason}`, 'review-label'));
- for (const reason of row.unknown_constraints || []) details.append(element('p', `Search criterion needs review: ${reason}`, 'review-label'));
+ for (const reason of row.excluded_reasons || []) details.append(element('p', `Outside your preferences · ${reason}`, 'review-label'));
+ for (const reason of row.unknown_constraints || []) details.append(element('p', `Check this requirement · ${reason}`, 'review-label'));
  const compactCount=details.childNodes.length;const more=document.createElement('details');more.className='job-more';more.dataset.jobId=job.id;more.open=expandedRecords.has(job.id) || pendingApplicationCheck()?.job===job.id || applicationChecks.has(job.id) || duplicateBatch?.job===job.id;if(job.canonical_url){const a=element('a',job.source==='jobicy'?'View Jobicy listing':'View original job');a.href=job.canonical_url;a.target='_blank';a.rel='noopener noreferrer';details.append(a,savedListingReinspection(job));if(window.WaypointSourceCopies)details.append(window.WaypointSourceCopies.create(job,{api,element,disclosure:more,onFinished:refresh,documents:()=>state.documents,renderEvidence:showAnswerEvidence}));}
  const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
  const availabilityNote=jobicyAvailabilityNote(job);if(availabilityNote)details.append(availabilityNote);
  if(applicationChecks.has(job.id)){const check=applicationChecks.get(job.id);details.append(element('p',applicationCheckMessage(check,job,row),'footnote'));}
  if(unclaimedApplicationCheck?.job===job.id){
-  const receipt=unclaimedApplicationCheck,recover=element('button','Recover earlier queued application check');
+  const receipt=unclaimedApplicationCheck,recover=element('button','Get previous result');
   recover.type='button';recover.addEventListener('click',async()=>{
    recover.disabled=true;
    try{await recoverUnclaimedApplicationCheck(receipt);}catch(error){notify(error.message);}finally{recover.disabled=false;}
   });
-  details.append(recover,element('p','Collects the earlier check only; it does not advance another tab’s inspection queue.','footnote'));
+  details.append(recover,element('p','This won’t start another check or advance checks in other tabs.','footnote'));
  }
  if(job.canonical_url && job.source!=='jobicy'){const pending=pendingApplicationCheck(),check=element('button',pending?.job===job.id?'Resume application check':'Check application page'),externalLabel=element('label','','review-label'),external=document.createElement('input');external.type='checkbox';externalLabel.append(external,document.createTextNode(' Allow one external public application destination'));check.disabled=Boolean(pending && pending.job!==job.id);check.addEventListener('click',async()=>{check.disabled=true;try{await runStandaloneApplicationCheck(job.id,{allowExternal:external.checked});}catch(error){notify(`${error.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();}finally{check.disabled=false;}});details.append(externalLabel,element('p','External checks inspect a policy-permitted destination without query, including simple fragment routes, or follow one unambiguous qualifying link. Opening it may trigger site actions; Smart Jobseeker does not fill or submit the form.','footnote'),check);}
  if (Number.isFinite(row.score) && row.score >= 0 && row.score <= 1) {
@@ -5321,10 +5363,10 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
   const batch={job:job.id,stop:false};duplicateBatch=batch;stopScan.hidden=false;findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;
   try{for(let group=0;group<3 && !batch.stop;group++){const result=await runDuplicateSearch(true,true,true);if(!result)return;if(result.all_jobs!==true){notify('Recovered a different duplicate search; start the all-jobs scan again.');return;}if(!Number.isSafeInteger(result.examined)||result.examined!==result.total_candidates||result.unexamined!==0){notify(batch.stop?'Duplicate scan stopped; retry the incomplete group to continue.':'The scan stopped at an incomplete group; retry it before continuing.');return;}if(typeof result.next_cursor!=='string'){notify('Reached the end of the current all-jobs scan. New or changed listings may need another review.');return;}}if(batch.stop)notify('Duplicate scan stopped after the current model batch.');else notify('Three groups checked. Start the scan again to continue.');}finally{if(duplicateBatch===batch)duplicateBatch=null;await refresh().catch(()=>{});}
  }
- findDuplicates.addEventListener('click',()=>runDuplicateSearch(false));scanMore.addEventListener('click',()=>runDuplicateSearch(true));scanAll.addEventListener('click',()=>runDuplicateBatch());details.append(findDuplicates,scanMore,scanAll,stopScan,element('p','Start with the company or job ID. Each search checks up to 12 possible matches. A full scan checks up to 36 saved jobs at a time and may revisit earlier results. Keep this tab open and stay on this job to keep your place. Some duplicates may be missed.','footnote'));details.append(attemptHistory(job));
+ findDuplicates.addEventListener('click',()=>runDuplicateSearch(false));scanMore.addEventListener('click',()=>runDuplicateSearch(true));scanAll.addEventListener('click',()=>runDuplicateBatch());details.append(findDuplicates,scanMore,scanAll,stopScan,element('p','Start with the company or job ID to compare up to 12 listings. A wider search checks up to 36 saved jobs and can repeat earlier results. Keep this tab on the same job to hold your place. Some duplicates may be missed.','footnote'));details.append(attemptHistory(job));
 const reviewEntry = reviewById.get(job.id);
  const needsReview = Boolean(reviewEntry);
-if(needsReview)details.append(element('p',`Manual review needed: ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`,'review-label'));
+if(needsReview)details.append(element('p',`Needs review · ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`,'review-label'));
 details.append(duplicateReview(job,expandedDuplicateReviews.has(job.id)));
 more.append(element('summary','More options'));
 if (typeof row.remote_status !== 'boolean') more.append(element('p', remoteStatusText(row.remote_status), 'footnote'));
@@ -10216,7 +10258,35 @@ function reviewQueueJobAction(job) {
  * Synchronizes selected count and review/draft action eligibility.
  * @returns {void} Updates queue and batch controls without starting work.
  */
-function updateReviewSelection(){const browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#review-selected-count').textContent=`${reviewSelectedJobs.size} selected for review`;document.querySelector('#queue-reviews').disabled=browseOnly||reviewQueueBusy||reviewSelectedJobs.size===0||reviewSelectedJobs.size>20||reviewQueue.length>0;document.querySelector('#batch-draft').disabled=draftBatchRunning||(!draftBatch&&(browseOnly||reviewSelectedJobs.size===0||reviewSelectedJobs.size>10));document.querySelector('#clear-review-selection').disabled=reviewSelectedJobs.size===0;document.querySelector('#select-visible-review').disabled=!document.querySelector('#jobs .job-review-select input');}
+function updateReviewSelection() {
+  updateSelectionTotal();
+  const browseOnly = ['archived', 'availability'].includes(document.querySelector('#job-visibility-filter')?.value);
+  const count = reviewSelectedJobs.size;
+  document.querySelector('#review-selected-count').textContent = `${count} selected for review`;
+  document.querySelector('#queue-reviews').disabled = browseOnly || reviewQueueBusy || count === 0 || count > 20 || reviewQueue.length > 0;
+  document.querySelector('#batch-draft').disabled = draftBatchRunning || (!draftBatch && (browseOnly || count === 0 || count > 10));
+  document.querySelector('#clear-review-selection').disabled = count === 0;
+  document.querySelector('#select-visible-review').disabled = count >= 20
+    || !document.querySelector('#jobs .job-review-select input:enabled:not(:checked)');
+}
+
+/**
+ * Keeps the collapsed selection menu in sync across pages and filters.
+ * @returns {void} Displays the size of the two separate job selections.
+ */
+function updateSelectionTotal() {
+  const count = selectedJobs.size + reviewSelectedJobs.size;
+  const total = document.querySelector('#selection-total');
+  const label = count ? String(count) : '';
+  if (total.textContent !== label) total.textContent = label;
+  const notice = document.querySelector('#outside-selection');
+  const visible = count ? document.querySelectorAll('#jobs .job-select input:checked, #jobs .job-review-select input:checked').length : 0;
+  const other = count - visible;
+  const message = other > 0
+    ? `${other} selected ${other === 1 ? 'job is' : 'jobs are'} outside this page. Each action includes all selected jobs in its group.` : '';
+  notice.hidden = !message;
+  if (notice.textContent !== message) notice.textContent = message;
+}
 const reviewQueueLabels = new Map([
   ['ready', ''],
   ['archived', 'Archived. Restore it from job details to inspect.'],
@@ -13643,7 +13713,7 @@ function setupStorageFolder(form, info) {
     path.disabled = temporary;
     button.disabled = temporary || saving;
     if (temporary) {
-      info.textContent = `Active temporary workspace: ${status.active || 'unavailable'}. This process uses a workspace override; restart without it to change the saved folder.`;
+      info.textContent = `Active temporary workspace: ${status.active || 'unavailable'}. Restart without the temporary folder setting to change where you save your work.`;
     } else if (status || savedFolder !== null) {
       info.textContent = `Active: ${status?.active || 'unavailable'} · Configured: ${savedFolder ?? status.configured}`;
     }

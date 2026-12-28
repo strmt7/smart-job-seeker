@@ -39,7 +39,16 @@ const matchDetails = vm.runInNewContext(`(${source.slice(start, end)})`, {
   api: async route => route === '/api/listing-salary-evidence' ? {search_context_status: 'omitted_size_limit'} : {},
 });
 (async () => {
-  const box = matchDetails({job: {id: 'fixture'}}, {});
+  for (const score of [null, 0.8]) {
+    const incomplete = matchDetails({job: {id: 'fixture'}, score, matched: []}, {});
+    assert.ok(incomplete.items.some(item => item.cls === 'review-label' && /phrases are unavailable/.test(item.text)));
+    assert.ok(!incomplete.items.some(item => /None of your qualifications/.test(item.text)));
+  }
+  const box = matchDetails({job: {id: 'fixture'}, score: 0, matched: []}, {});
+  assert.ok(box.items.some(item => /None of your qualifications/.test(item.text)));
+  const explanation = box.items.find(item => item.cls === 'match-explanation');
+  assert.match(explanation.items[1].text, /word for word/);
+  assert.match(explanation.items[2].text, /Neither score predicts/);
   box.open = true;
   for (const action of box.events.toggle) await action();
   const evidence = box.items.find(item => item.cls === 'salary-evidence');

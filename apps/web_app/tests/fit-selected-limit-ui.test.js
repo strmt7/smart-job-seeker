@@ -28,21 +28,24 @@ function context(size, saved = null) {
   const storage = new Map(saved ? [['waypoint-fit-batch', JSON.stringify(saved)]] : []);
   const ctx = {
     selectedJobs: new Set(Array.from({length:size}, (_, i) => `job-${i}`)),
+    reviewSelectedJobs: new Set(['other-page']),
     shortlisting: false, fitBatchRunning: false, autoFitRunning: false, selectionReconciled: true, rankedRecovery: false,
     saveJobSelection: () => true,
     fitBatch: null, runs: 0, lastOptions: null,
-    document: {querySelector(selector) {
+    document: {querySelectorAll: () => Array(size), querySelector(selector) {
       if (!nodes.has(selector)) nodes.set(selector, {addEventListener: (_type, fn) => { listeners[selector] = fn; }});
       return nodes.get(selector);
     }},
     sessionStorage: {getItem: key => storage.get(key), removeItem: key => storage.delete(key)},
     saveFitBatch() {}, runFitBatch(options) { ctx.runs++; ctx.lastOptions = options; },
   };
-  vm.runInNewContext([limit, line('const JOB_SELECTION_LIMIT'), update, allowed, assess, click].join('\n'), ctx);
+  vm.runInNewContext([limit, line('const JOB_SELECTION_LIMIT'), block('function updateSelectionTotal()'), update, allowed, assess, click].join('\n'), ctx);
   return {ctx, nodes, listeners, storage};
 }
 const full = context(100);
 full.ctx.updateSelection();
+assert.equal(full.nodes.get('#selection-total').textContent, '101');
+assert.match(full.nodes.get('#outside-selection').textContent, /1 selected job is outside/);
 assert.equal(full.nodes.get('#assess-selected').disabled, false);
 full.listeners['#assess-selected']();
 assert.equal(full.ctx.fitBatch.ids.length, 100);

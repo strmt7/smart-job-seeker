@@ -120,8 +120,7 @@
       // Keep active restrictions discoverable when the panel is closed.
       const count = document.querySelector('#active-filter-count');
       const update = () => {
-        const active = filters.querySelectorAll('input:checked').length
-          + Number(filters.querySelector('#job-visibility-filter').value !== 'active');
+        const active = filters.querySelectorAll('input:checked').length;
         count.textContent = active ? `${active} active` : '';
       };
       filters.addEventListener('change', update);

@@ -94,10 +94,19 @@ work since the last checkpoint. The app reports failures to save a checkpoint
 or completed history. Up to 100 selected search links persist. Reload if
 another window changed the saved selection.
 
-In Jobs, select one role at a time or use **Select visible** under **Batch
-actions and review queue** to add the current page. The running tab keeps up
-to 10,000 selected roles across reloads. At the limit, deselect a role before
-adding another. **Shortlist selected** applies the current selection.
+Use the list next to **Search saved jobs** to switch between active jobs,
+your shortlist, archived jobs, closed or unverified listings and all jobs.
+The shortlist includes active jobs with a prepared draft. Search and filters
+apply within that list. Clearing them keeps the list and any selections.
+
+Tick jobs, then open **Selection**. Use **Shortlist selected** for saved
+jobs. The tab remembers up to 10,000 of these selections across reloads.
+Shortlisted jobs have separate controls for reviewing forms and creating
+drafts. Each action includes its group’s selections on other pages and
+behind filters. Check the counts before continuing.
+
+For one job, choose **Shortlist**, then **Prepare application**. Opening
+the application panel doesn’t create a draft or send an application.
 
 During some upgrades, the app rechecks legacy requisitions in the background.
 It checks one eligible job or skips a page of 64 at a time. Progress survives

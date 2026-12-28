@@ -9,5 +9,6 @@ const render=vm.runInNewContext(`(${line})`,{element:node,document});
 render({search_remote_only:'on',search_locations:'Berlin\nParis'});
 assert.ok(preferences.childNodes.some(item=>item.text==='Remote roles'));
 assert.ok(preferences.childNodes.some(item=>item.text==='Berlin\nParis'));
-assert.match(source,/Outside search criteria:/);assert.match(source,/Search criterion needs review:/);
+assert.ok(source.includes('Outside your preferences · ${reason}'));
+assert.ok(source.includes('Check this requirement · ${reason}'));
 console.log('Search filter UI checks passed.');

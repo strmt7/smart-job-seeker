@@ -231,7 +231,7 @@ async function check(browser, server, width, height) {
         await page.locator('.job-title').filter({hasText:'Designer'}).waitFor();
         const details = page.locator('.job-more').first();
         if (!await details.evaluate(el=>el.open)) await details.locator('summary').first().click();
-        const notice = details.getByText(/Manual review needed:/).first();
+        const notice = details.getByText(/^Needs review · /).first();
         await notice.waitFor();
         const text = await notice.innerText();
         const reasons = ['Visual result saved before interruption', 'The visual check failed.',

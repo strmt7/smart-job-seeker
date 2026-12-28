@@ -17,7 +17,7 @@ for (const [unknown, shown] of [[['salary: not stated'], true], [[], false]]) {
     panel: selectedPanel, row:{unknown_constraints:unknown}, constraintReviewLabel,
     element:(_tag,text,cls)=>({text,cls})
   });
-  assert.equal(selectedPanel.children.some(node=>node.text.includes('review search criteria')), shown);
+  assert.equal(selectedPanel.children.some(node=>node.text.includes('Check your search criteria under Salary and match.')), shown);
 }
 const rows = ['clear', 'unknown', 'conflict', 'missing', 'excluded'].map(id => ({job:{id,title:id,employer:'E',location:''}, ...(id === 'excluded' ? {excluded_reasons:['constraint']} : {})}));
 const nodes = {'#filter':{value:''},'#review-only':{checked:false},'#sort-reviewed':{},'#sort-attention':{},'#sort-default':{},'#sort-reviewed-status':{}};

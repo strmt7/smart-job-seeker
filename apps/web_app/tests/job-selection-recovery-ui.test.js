@@ -41,8 +41,9 @@ context.reconcileJobSelection(stale, [{job:{id:'found',state:'discovered'}}, unr
 values.delete('waypoint-selected-jobs');
 assert.match(source,/document\.querySelector\('#shortlist-selected'\)\.addEventListener\('click', async \(\) => \{\r?\n\s*if \(!selectionReconciled/);
 const nodes=new Map();
-const ui={selectedJobs:new Set(['job-a']),selectionReconciled:false,rankedRecovery:false,shortlisting:false,fitBatchRunning:false,autoFitRunning:false,fitBatch:null,FIT_BATCH_LIMIT:100,sessionStorage:storage,saveJobSelection:context.saveJobSelection,document:{querySelector(key){if(!nodes.has(key))nodes.set(key,{});return nodes.get(key);}}};
-vm.runInNewContext([limit,block('updateSelection'),block('canRunFitBatch')].join('\n'),ui);
+const ui={selectedJobs:new Set(['job-a']),selectionReconciled:false,rankedRecovery:false,shortlisting:false,fitBatchRunning:false,autoFitRunning:false,fitBatch:null,FIT_BATCH_LIMIT:100,sessionStorage:storage,saveJobSelection:context.saveJobSelection,document:{querySelectorAll:()=>[],querySelector(key){if(!nodes.has(key))nodes.set(key,{});return nodes.get(key);}}};
+ui.reviewSelectedJobs = new Set();
+vm.runInNewContext([limit,block('updateSelectionTotal'),block('updateSelection'),block('canRunFitBatch')].join('\n'),ui);
 ui.updateSelection();
 assert.equal(nodes.get('#shortlist-selected').disabled,true);
 assert.equal(nodes.get('#assess-selected').disabled,true);

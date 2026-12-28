@@ -10,7 +10,7 @@ assert.match(selectionMessage({qualification_inputs:'changed'}), /qualifications
 assert.match(selectionMessage({}), /unavailable/);
 const literalLine = source.split('\n').find(value => value.startsWith('function literalOverlapLabel('));
 const literalLabel = vm.runInNewContext(`(${literalLine})`);
-assert.equal(literalLabel(0), 'No complete statement matches');
+assert.equal(literalLabel(0), 'No exact phrases');
 assert.equal(literalLabel(0.5), '50% text overlap');
 assert.equal(literalLabel(null), 'Text overlap unavailable');
 assert.equal(literalLabel(NaN), 'Text overlap unavailable');

@@ -115,6 +115,46 @@ async function bounded(operation, label, milliseconds = 15000) {
     clearTimeout(timer);
   }
 }
+/**
+ * Exercises both selection groups without starting a draft or contacting a listing.
+ * @param {import('playwright-core').Page} page Isolated fictional workspace.
+ * @returns {Promise<void>} Restores the active list with no selections.
+ */
+async function checkJobLists(page) {
+  const assert = require('node:assert/strict');
+  const list = page.locator('#job-visibility-filter');
+  const selection = page.locator('.bulk-actions > summary');
+  const total = page.locator('#selection-total');
+  const filter = page.locator('#filter');
+  const jobs = page.locator('#jobs .job-title');
+  await page.locator('#jobs .job-select input').first().check();
+  assert.equal(await total.textContent(), '1');
+  await list.selectOption('shortlist');
+  assert.equal(await jobs.count(), 1);
+  await page.locator('#jobs .job-review-select input').check();
+  assert.equal(await total.textContent(), '2');
+  await selection.click();
+  assert.match(await page.locator('#outside-selection').innerText(), /1 selected job is outside/);
+  assert.equal(await page.locator('#select-visible').isDisabled(), true);
+  await page.locator('#clear-review-selection').click();
+  assert.equal(await total.textContent(), '1');
+  await selection.click();
+  await filter.fill('fictional-no-such-title');
+  assert.equal(await jobs.count(), 0);
+  await page.getByRole('button', { name: 'Clear search and filters', exact: true }).click();
+  assert.equal(await list.inputValue(), 'shortlist');
+  assert.equal(await jobs.count(), 1);
+  assert.equal(await filter.evaluate(el => document.activeElement === el), true);
+  await list.selectOption('active');
+  assert.equal(await jobs.count(), 3);
+  assert.equal(await page.locator('#jobs .job-select input:checked').count(), 1);
+  await selection.click();
+  assert.equal(await page.locator('#outside-selection').isVisible(), false);
+  await page.locator('#clear-selection').click();
+  assert.equal(await total.textContent(), '');
+  await selection.click();
+}
+
 async function checkSavedEmailDownload(address) {
   const url = new URL(address);
   const headers = {'Content-Type': 'application/json', 'X-Workspace-Token': url.hash.slice(1)};
@@ -258,7 +298,7 @@ async function checkSavedEmailDownload(address) {
         title,
         employer,
         location: 'Berlin · Hybrid',
-        state: 'discovered',
+        state: i === 1 ? 'shortlisted' : 'discovered',
         source: 'Fictional layout fixture',
       },
       score: 0,
@@ -345,6 +385,8 @@ async function checkSavedEmailDownload(address) {
     const controller = extension ? await context.newPage() : null;
     if (controller) await controller.goto('chrome-extension://' + extension.id + '/control.html');
     await page.bringToFront();
+    phase = 'saved-job-lists';
+    await checkJobLists(page);
     await page.locator('#open-job-search').click();
     if (
       !(await page
@@ -409,6 +451,12 @@ async function checkSavedEmailDownload(address) {
         const tabs = document
           .querySelector('nav[aria-label="Workspace sections"]')
           .getBoundingClientRect();
+        // A word can break inside the pane without causing horizontal overflow.
+        const title = document.querySelector('#jobs-title');
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const titleLines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top)));
+        const jobTitleClipped = titleLines.size > 1 || title.scrollWidth > title.clientWidth + 1;
         const headingClipped =
           !dialog &&
           innerWidth > 850 &&
@@ -423,6 +471,7 @@ async function checkSavedEmailDownload(address) {
           overflow: document.documentElement.scrollWidth > innerWidth + 1,
           historyOverflow: view === 'profile' && (()=>{const history=document.querySelector('#candidate-history');return Boolean(history&&history.scrollWidth>history.clientWidth+1);})(),
           headingClipped: Boolean(headingClipped),
+          jobTitleClipped,
           dialogOutside: Boolean(
             box &&
             (box.x < -1 ||
@@ -454,7 +503,7 @@ async function checkSavedEmailDownload(address) {
         path.join(scratch, 'progress.json'),
         JSON.stringify({ cases: cases.length, latest: label }),
       );
-      if (result.overflow || result.historyOverflow || result.dialogOutside || result.headingClipped)
+      if (result.overflow || result.historyOverflow || result.dialogOutside || result.headingClipped || result.jobTitleClipped)
         failures.push({ label, ...result });
       return result;
     }

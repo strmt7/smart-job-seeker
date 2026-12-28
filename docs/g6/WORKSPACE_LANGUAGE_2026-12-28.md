@@ -156,3 +156,67 @@ warnings were visible with Record details closed. Stop cleared the
 running record ID. The worker confirmed cleanup. All 204 UI test
 files and the accessible-name inventory passed. The full visual
 follow-up script passed syntax checking only.
+
+## Job lists and selections
+
+### Comparison
+
+Seven additional trackers were installed as local HTML apps. We selected
+small open-source projects that could run without accounts, build scripts
+or system changes. This sample favors offline tools. Each copy retained
+its MIT license and a content digest on the private work drive. The
+headless browser ran each in a fresh context. Requests for external assets
+were refused. No tracker code, data or screenshots entered the product.
+
+| Project and pinned source | What we observed |
+|---|---|
+| [deepaukk/job-application-tracker](https://github.com/deepaukk/job-application-tracker/tree/ac93300e01286af4d9497f4b2474f8ef71c97515) | Added a row and changed the stage in the table. |
+| [michelle7s/job-application-tracker](https://github.com/michelle7s/job-application-tracker/tree/4d7503d4219a166f53154c1f2b8b7eb3ea23c7d4) | Reviewed the Chinese job table, entry fields, stage filters and duplicate controls. |
+| [ixdon/job_application_tracker](https://github.com/ixdon/job_application_tracker/tree/bae47479be9baf5028ee6dae4f66b8ef06274c75) | Opened the manual entry dialog and compared the required fields. |
+| [srijenjgupta/Job-pipeline-tracker](https://github.com/srijenjgupta/Job-pipeline-tracker/tree/948645545c0f28a726ffb251269dcca539972e74) | Four dependencies were unavailable offline. No usable screen. |
+| [lozlrc/application-blotter](https://github.com/lozlrc/application-blotter/tree/6f36747e188c643545e58fb3011b879fb14e3ad5) | Reviewed the empty dashboard and filters for follow-up. No mail access. |
+| [egregorioproduct/jobhunt](https://github.com/egregorioproduct/jobhunt/tree/38792366db9359ed3e37e852b7f9540068e92249) | Opened an existing card and inspected separate fields for links, status, next step and notes. |
+| [minhbuilds/mynextrole](https://github.com/minhbuilds/mynextrole/tree/4cc8ff818e20db829e1f51543214b389dfe5414b) | Saved a fictional wishlist entry with a next step and checked the resulting row. |
+
+We compared these interactions with [Huntr’s job board](https://help.huntr.co/en/articles/13413245-the-job-board)
+and [Simplify’s tracker](https://help.simplify.jobs/en/articles/2140179-use-the-job-tracker).
+The most useful pattern was to keep the current list visible while
+showing the next action on the job itself. A status picker that could
+mark an application as delivered would conflict with the requirement to
+verify delivery. The picker here only changes which jobs are visible.
+
+### Decisions and checks
+
+- The list picker sits beside the search field. Shortlist uses the same
+  eligibility rule as the review selection, including active prepared
+  jobs. Clearing an empty search keeps the current list, selected jobs
+  and open application. The selected job can be outside the results.
+- Selection distinguishes saved and shortlisted jobs. The total includes
+  both groups. An additional message tells the user when any checked jobs
+  are outside this page. Select-page controls require eligible unchecked
+  jobs. A missing list of matching phrases no longer implies zero overlap.
+- We shortened labels and help in search, profile, documents, settings
+  and application preparation. Review notices now point to the existing
+  Salary and match section. Details explain what each score measures.
+  See [Microsoft’s guidance on concise language](https://learn.microsoft.com/en-us/style-guide/word-choice/use-simple-words-concise-sentences).
+- Four headless workspace passes used current web sources, an existing
+  Windows debug server, isolated storage and fictional job responses.
+  The first exposed an enabled page action with no eligible jobs. Later
+  passes exposed contradictory match details in the fictional response
+  and a broken Jobs heading at 920 pixels despite zero page overflow.
+  The fixture deliberately retains the incomplete response to check the
+  warning. The layout runner now checks the heading’s text rectangles.
+- The final pass exercised five views at 320, 390, 568, 768, 850, 851,
+  920, 1024, 1120, 1280 and 1440 CSS pixels. All 55 page and pane checks
+  passed. The two selection groups, filter reset, focus, shortcuts,
+  handoff to preparation, all license sections and the missing-phrases
+  warning passed. Each owned browser reported cleanup and zero exit codes.
+- Two wording expectations failed in the first full test pass. Updated
+  assertions check the corrected section and both constraint notices.
+  The final run passed all 204 UI test files, the accessible-name inventory
+  test and seven layout controller tests. The live-contact and interrupted
+  review scripts received syntax checks only.
+
+Recheck the embedded Windows build, real zoom, display scaling, tray,
+screen readers, translated content and rare failure states. These checks
+do not establish full interface or release acceptance.

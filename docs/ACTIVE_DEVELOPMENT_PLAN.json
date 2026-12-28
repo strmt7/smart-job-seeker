@@ -2745,6 +2745,7 @@
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
       ],
       "completed_scopes": [
+        "2026-12-28: Source assets passed 55 headless view and width checks. Shortlist, cross-page selection counts, empty search recovery and the application handoff passed with fictional jobs. Installed and zoom checks remain open. See docs/g6/WORKSPACE_LANGUAGE_2026-12-28.md#job-lists-and-selections.",
         "2026-12-02: all three document actions shared a 50-row native selector. On 20,000 saved roles a keyboard user opened an already archived role's exact document check at both 1,280 and 412 pixels, with at most 52 options rendered. Independent server-side role reads remain pending.",
         "2026-12-02: the compiled 5,000-job app reopened active and archived jobs by keyboard. Width-only observation and batched geometry reads removed split measurements for unrelated content growth. The Linux viewport matrix passed 90 cases and hosted Windows passed its browser-zoom step.",
         "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance.",
