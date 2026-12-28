@@ -247,17 +247,11 @@ impl RecordedChoiceTarget<'_> {
     /// without changing the form schema. Read each answer and share one
     /// closing inspection across the trigger and the earlier questions.
     pub(super) fn recheck(self, driver: &mut CdpDriver) -> Result<(), DriverError> {
-        for capture in self.entries {
-            driver.verify_recorded_readback(capture)?;
-        }
-        let current = driver.inspect_current()?;
+        let current = driver.recheck_recorded_answers(self.entries)?;
         if current.native_question(self.selector) != Some(self.question) {
             return Err(DriverError(
                 "The saved dropdown changed ownership. Inspect it again.".into(),
             ));
-        }
-        for capture in self.entries {
-            driver.verify_recorded_binding(capture, &current)?;
         }
         Ok(())
     }
@@ -2520,6 +2514,22 @@ impl CdpDriver {
             Ok(())
         };
         check_scope(self, "before the field review")?;
+        let hidden_before = if progressive
+            && matches!(kind, RecordedFieldKind::Text | RecordedFieldKind::Number)
+            && form
+                .hidden_required_review_count()
+                .is_some_and(|count| count > 0)
+        {
+            self.review_identity.latest.clone()
+        } else {
+            None
+        };
+        let revealed = |driver: &Self, current: &LiveForm| {
+            hidden_before
+                .as_ref()
+                .zip(driver.review_identity.latest.as_ref())
+                .is_some_and(|(before, next)| before.required_reveal(form, next, current))
+        };
         match kind {
             RecordedFieldKind::Number => {
                 BrowserDriver::check_numeric_candidate(self, selector, value)?
@@ -2577,6 +2587,9 @@ impl CdpDriver {
             kind: kind.visual_target(),
         })?;
         check_scope(self, "after the field image review")?;
+        if hidden_before.is_some() && self.review_identity.latest != hidden_before {
+            return Err(review());
+        }
         if self.recorded_field_backend(selector)? != backend {
             return Err(review());
         }
@@ -2596,7 +2609,31 @@ impl CdpDriver {
                 } else {
                     BrowserDriver::check_text_candidate(self, selector, value)?;
                 }
-                self.execute(&command)?;
+                let BrowserCommand::Fill { value, .. } = &command else {
+                    return Err(review());
+                };
+                self.fill_guarded(selector, value, |driver, node| {
+                    let current = driver.recheck_recorded_answers(verified_fields)?;
+                    if current.native_question(selector) != Some(question)
+                        || !current.schema.fields.contains(field)
+                        || current.independent_field_entry_blocked()
+                        || (current.walls != form.walls && !revealed(driver, &current))
+                        || driver.recorded_document()? != document
+                    {
+                        return Err(review());
+                    }
+                    if let Some(verify) = scope.verify_document {
+                        verify(driver)?;
+                    }
+                    // A fresh DOM inspection can invalidate frontend node IDs.
+                    // Keep the original JavaScript object and backend identity.
+                    let current_node = driver.node_id(selector)?.ok_or_else(review)?;
+                    if driver.backend_node_id(current_node)? != backend {
+                        return Err(review());
+                    }
+                    *node = current_node;
+                    driver.stop_if_non_read_request_observed(network_before)
+                })?;
                 if progressive {
                     if self.recorded_document()? != document {
                         return Err(review());
@@ -2826,6 +2863,7 @@ impl CdpDriver {
                 _ => None,
             };
             if current != *form
+                && !revealed(self, &current)
                 && !self.recorded_conditional_form(form, &current, &choice_state, backed_dropdown)
             {
                 return Err(DriverError(format!(
@@ -3302,6 +3340,21 @@ impl CdpDriver {
         capture: &RecordedFieldCapture,
     ) -> Result<(), DriverError> {
         self.verify_recorded_field_state(capture).map(|_| ())
+    }
+
+    /// Re-read all retained values, then bind them to one current form snapshot.
+    fn recheck_recorded_answers(
+        &mut self,
+        entries: &[&RecordedFieldCapture],
+    ) -> Result<LiveForm, DriverError> {
+        for entry in entries {
+            self.verify_recorded_readback(entry)?;
+        }
+        let current = self.inspect_current()?;
+        for entry in entries {
+            self.verify_recorded_binding(entry, &current)?;
+        }
+        Ok(current)
     }
 
     fn verify_recorded_field_state(

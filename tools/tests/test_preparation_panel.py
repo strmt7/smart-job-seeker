@@ -1,6 +1,7 @@
 """Verify sequential collection and independent grading of panel segments."""
 
 import argparse
+from copy import deepcopy
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import StringIO
@@ -15,6 +16,65 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import qualify_preparation_ui as preparation
 import summarize_form_panel as grader
+
+
+class ReopenedEntryTests(unittest.TestCase):
+    """Recovery requires the original evidence and cannot earn completion credit."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.images = Path(directory.name)
+        self.image = self.images / '0001.png'
+        self.image.write_bytes(b'original')
+        digest = hashlib.sha256(self.image.read_bytes()).hexdigest()
+        control = dict(origin='https://form.invalid', sections=['Address'],
+                       logical=dict(schema=1, selector='#city', scopes=[], document_url='https://form.invalid/apply'))
+        item = dict(kind='text', label='Address — City', control=control)
+        view = dict(kind='page', scope_view=1, section=1, fields=[item])
+        first = dict(deepcopy(item), status='changed_after_entry', native_verified=False,
+                     image=self.image.name, sha256=digest, view=1)
+        steps = [dict(view=1, status='conditional_reinspection', next_view=2),
+                 dict(view=2, status='stopped', reason='field_changed', changed_entry=1)]
+        self.preview = dict(views=[view, deepcopy(view)], rehearsal=dict(halted=True, sections=steps, fields=[first]))
+        self.ui = dict(changed_entry_review=dict(entry=1, view=1, stopped_view=2, image_sha256=digest))
+
+    def test_reopen_is_separate_from_both_grades(self):
+        self.assertFalse(grader.verify_changed_entry_reopen(self.preview, {}, self.images))
+        observed = grader.verify_changed_entry_reopen(self.preview, self.ui, self.images)
+        self.assertTrue(observed)
+        row = dict(expected='manual_review', outcome='not_qualified', changed_entry_reopened=observed,
+                   critical_entry_or_uncertainty=2)
+        report = grader.counts([row])
+        self.assertEqual(report['changed_entries_reopened'], 1)
+        self.assertEqual(report['unqualified_journeys'], 1)
+        self.assertEqual(report['critical_entry_or_uncertainty'], 2)
+        self.assertEqual(report['verified_final_reviews'] + report['verified_manual_reviews'], 0)
+
+    def test_reopen_rejects_misattribution(self):
+        for key, value in [('entry', True), ('entry', 2), ('view', 2), ('stopped_view', 1), ('image_sha256', 'a'*64)]:
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                ui = deepcopy(self.ui)
+                ui['changed_entry_review'][key] = value
+                grader.verify_changed_entry_reopen(self.preview, ui, self.images)
+        for mutate in (
+            lambda p: p['rehearsal']['fields'][0].update(native_verified=True),
+            lambda p: p['rehearsal']['fields'][0].update(status='visually_matched'),
+            lambda p: p['rehearsal']['sections'][1].update(changed_entry=0),
+            lambda p: p['rehearsal']['sections'][0].update(next_view=3),
+            lambda p: p['rehearsal']['sections'].pop(0),
+            lambda p: p['views'][0]['fields'][0]['control']['logical'].update(selector='#other'),
+            lambda p: p['views'][1].update(final_review=True),
+            lambda p: p['views'][1].update(section=2),
+            lambda p: p['views'][1].update(scope_view=2),
+        ):
+            preview = deepcopy(self.preview)
+            mutate(preview)
+            with self.assertRaises(ValueError):
+                grader.verify_changed_entry_reopen(preview, self.ui, self.images)
+        self.image.write_bytes(b'replaced')
+        with self.assertRaises(ValueError):
+            grader.verify_changed_entry_reopen(self.preview, self.ui, self.images)
 
 
 class PreparationPanelTests(unittest.TestCase):

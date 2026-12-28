@@ -1870,6 +1870,179 @@ fn verify_office_review(html: &str, case: &str, evidence: &str) {
 }
 
 #[test]
+#[ignore = "isolated archived controls across a conditional view change"]
+fn recorded_typing_rechecks_answers_from_the_preceding_view() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let template = include_str!("../tests/fixtures/form-conditional-typing.html");
+    for (name, reset) in [
+        ("typing-a", false),
+        ("typing-b", true),
+        ("replacement", false),
+    ] {
+        let url = format!("https://{name}.fixture.invalid/apply");
+        let mut html = template.replace("RESET_ON_INPUT", &reset.to_string());
+        if name == "replacement" {
+            html = html.replace(
+                "if (city.value)",
+                "if (city.value) country.replaceWith(country.cloneNode(true)); if (city.value)",
+            );
+        }
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(name),
+            &url,
+            &html,
+            None,
+            None,
+        );
+        let initial = driver.open(&url).unwrap();
+        assert_eq!(initial.hidden_required_review_count(), Some(1));
+        let attempt = driver.rehearse_recorded_field_progressive(
+            &initial,
+            "#city",
+            "Ottawa",
+            &[],
+            |_| Ok(()),
+        );
+        if name == "replacement" {
+            let value = evaluate(&mut driver, "document.getElementById('city').value");
+            let replay = driver.rehearsal_replay_report().unwrap();
+            driver.execute(&BrowserCommand::Close).unwrap();
+            assert!(attempt.is_err());
+            assert_eq!(value, "O");
+            assert_eq!(replay["blocked"], 0);
+            assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+            continue;
+        }
+        let city = attempt.unwrap();
+        let next = city
+            .continuation()
+            .expect("country must appear after city entry");
+        driver.verify_recorded_field(&city).unwrap();
+        let country = driver.rehearse_recorded_field_progressive(
+            next,
+            "#country",
+            "Canada",
+            &[&city],
+            |_| Ok(()),
+        );
+        let value = evaluate(&mut driver, "document.getElementById('country').value");
+        let retained = driver.verify_recorded_field(&city);
+        if let Ok(capture) = &country {
+            driver.verify_recorded_field(capture).unwrap();
+        }
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(country.is_ok(), !reset, "{name}");
+        assert_eq!(retained.is_ok(), !reset, "{name}");
+        assert_eq!(value, if reset { "C" } else { "Canada" }, "{name}");
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
+#[test]
+#[ignore = "isolated archived controls that change while another answer is being typed"]
+fn recorded_typing_stops_at_the_first_changed_answer() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/address";
+    let long = format!("{} extra", "α".repeat(34));
+    for (event, text, retained) in [
+        ("focus", "Sample", ""),
+        ("keydown", "Sample", ""),
+        ("input", "Sample", "S"),
+        ("owner", "Sample", "S"),
+        (
+            "segment",
+            long.as_str(),
+            long.split_at(long.find(' ').unwrap() + 1).0,
+        ),
+        ("stable", "Sample", "Sample"),
+    ] {
+        let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+            <form><label for="town">Town</label><input id="town">
+            <label for="street">Street</label><input id="street"></form>
+            <script>
+            const town = document.querySelector('#town'), street = document.querySelector('#street');
+            const scenario = 'SCENARIO';
+            const reset = () => town.value = 'Reset';
+            street.onfocus = () => { if (scenario === 'focus') reset(); };
+            street.onkeydown = e => { if (scenario === 'keydown' && e.code === 'KeyS') reset(); };
+            street.oninput = () => {
+                if (!street.value) return;
+                if (scenario === 'input' || scenario === 'segment') reset();
+                if (scenario === 'owner') street.name = 'other';
+            };
+            </script>"#.replace("SCENARIO", event);
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(event),
+            url,
+            &html,
+            None,
+            None,
+        );
+        let form = driver.open(url).unwrap();
+        let town = driver
+            .rehearse_recorded_field_progressive(&form, "#town", "Lima", &[], |_| Ok(()))
+            .unwrap();
+        let result = driver.rehearse_recorded_field_progressive(
+            &form,
+            "#street",
+            text,
+            &[&town],
+            |_| Ok(()),
+        );
+        let actual = evaluate(&mut driver, "document.querySelector('#street').value");
+        let prior = driver.verify_recorded_field(&town);
+        if event == "stable" {
+            for fail in [false, true] {
+                let node = driver.node_id("#street").unwrap().unwrap();
+                let mut handle = String::new();
+                let read = driver.with_field_object(node, |driver, object| {
+                    handle = object.to_owned();
+                    driver.verify_aria_object(object, false)?;
+                    if fail {
+                        return Err(DriverError("forced readback failure".into()));
+                    }
+                    Ok(())
+                });
+                assert_eq!(
+                    read.err().map(|e| e.0),
+                    fail.then(|| "forced readback failure".to_owned())
+                );
+                assert!(!handle.is_empty());
+                assert!(
+                    driver
+                        .cdp
+                        .call(
+                            "Runtime.getProperties",
+                            json!({
+                                "objectId": handle, "ownProperties": true
+                            })
+                        )
+                        .is_err(),
+                    "a finished field read retained a browser handle"
+                );
+            }
+        }
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(actual, retained, "{event}");
+        assert_eq!(result.is_ok(), event == "stable", "{event}");
+        assert_eq!(
+            prior.is_ok(),
+            matches!(event, "owner" | "stable"),
+            "{event}"
+        );
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
+#[test]
 #[ignore = "explicit isolated archive with a previous answer changed during selection"]
 fn recorded_selection_stops_when_opening_or_hover_changes_an_earlier_value() {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Applicant address</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    main { max-width: 35rem; }
+    label { display: block; margin: 14px 0 6px; }
+    input, button { font: inherit; padding: 6px; min-width: 15rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Applicant address</h1>
+    <form>
+      <fieldset>
+        <legend>Home address</legend>
+        <label for="city">City</label>
+        <input id="city" autocomplete="address-level2" required>
+        <div id="location" hidden>
+          <label for="country">Country of residence</label>
+          <input id="country" autocomplete="country-name" required>
+        </div>
+      </fieldset>
+      <button id="review" type="button">Review application</button>
+    </form>
+  </main>
+  <script>
+    const city = document.getElementById('city');
+    const country = document.getElementById('country');
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+    city.addEventListener('input', () => {
+      if (city.value) document.getElementById('location').hidden = false;
+    });
+    country.addEventListener('input', () => {
+      if (RESET_ON_INPUT && country.value) city.value = '';
+    });
+    document.getElementById('review').addEventListener('click', () => {
+      if (!city.value || !country.value) return;
+      sessionStorage.setItem('address', JSON.stringify({city:city.value, country:country.value}));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

@@ -5220,12 +5220,23 @@ impl CdpDriver {
                 ))),
             }
         }
-        self.verify_aria_validity(node, false)?;
+        self.verify_aria_object(object, false)?;
         self.stop_if_non_read_request_observed(network_before)
     }
 
     fn fill(&mut self, selector: &str, value: &PacketValue) -> Result<(), DriverError> {
-        let Some(node) = self.node_id(selector)? else {
+        self.fill_guarded(selector, value, |_, _| Ok(()))
+    }
+
+    /// Recorded entry also checks earlier answers between browser input events.
+    /// A page can change them without moving focus or replacing the current node.
+    fn fill_guarded(
+        &mut self,
+        selector: &str,
+        value: &PacketValue,
+        check_entry: impl Fn(&mut Self, &mut u64) -> Result<(), DriverError>,
+    ) -> Result<(), DriverError> {
+        let Some(mut node) = self.node_id(selector)? else {
             return Err(DriverError(format!("field {selector} not found")));
         };
         if matches!(
@@ -5244,16 +5255,8 @@ impl CdpDriver {
                 self.trace.push(format!("attached {name} to {selector}"));
                 Ok(())
             }
-            PacketValue::Text(t) => {
-                let resolved = self
-                    .cdp
-                    .call("DOM.resolveNode", json!({"nodeId":node}))
-                    .map_err(derr)?;
-                let object = resolved
-                    .pointer("/object/objectId")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| DriverError("Cannot inspect text field".into()))?;
-                let check = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function() { return (this.isConnected && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]')) && ((this instanceof HTMLTextAreaElement || (this instanceof HTMLInputElement && ['text','email','tel','url','search','number'].includes(this.type))) && !this.matches(':disabled') && !this.readOnly && !this.hasAttribute('list') && this.getAttribute('role')?.toLowerCase() !== 'combobox' && !['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()) || (this.getAttribute('contenteditable')?.toLowerCase() === 'plaintext-only' || (['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox' && (this.getAttribute('aria-label')?.trim() || this.getAttribute('aria-labelledby')?.trim()))) && this.isContentEditable && !this.querySelector('input,textarea,select,button,[contenteditable]') && this.getAttribute('aria-disabled') !== 'true' && this.getAttribute('aria-readonly') !== 'true'); }","returnByValue":true})).map_err(derr)?;
+            PacketValue::Text(t) => self.with_field_object(node, |driver, object| {
+                let check = driver.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function() { return (this.isConnected && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]')) && ((this instanceof HTMLTextAreaElement || (this instanceof HTMLInputElement && ['text','email','tel','url','search','number'].includes(this.type))) && !this.matches(':disabled') && !this.readOnly && !this.hasAttribute('list') && this.getAttribute('role')?.toLowerCase() !== 'combobox' && !['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()) || (this.getAttribute('contenteditable')?.toLowerCase() === 'plaintext-only' || (['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox' && (this.getAttribute('aria-label')?.trim() || this.getAttribute('aria-labelledby')?.trim()))) && this.isContentEditable && !this.querySelector('input,textarea,select,button,[contenteditable]') && this.getAttribute('aria-disabled') !== 'true' && this.getAttribute('aria-readonly') !== 'true'); }","returnByValue":true})).map_err(derr)?;
                 if check.get("exceptionDetails").is_some()
                     || check.pointer("/result/value").and_then(Value::as_bool) != Some(true)
                 {
@@ -5261,10 +5264,10 @@ impl CdpDriver {
                         "Text field is unavailable or requires manual handling".into(),
                     ));
                 }
-                self.check_number_candidate(object, t)?;
-                self.check_text_candidate(object, t)?;
+                driver.check_number_candidate(object, t)?;
+                driver.check_text_candidate(object, t)?;
                 let rich = if t.contains('\n') {
-                    let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function() { return ['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox'; }","returnByValue":true})).map_err(derr)?;
+                    let result = driver.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function() { return ['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox'; }","returnByValue":true})).map_err(derr)?;
                     if result.get("exceptionDetails").is_some() {
                         return Err(DriverError(
                             "Text editor could not be inspected; review it manually".into(),
@@ -5287,51 +5290,58 @@ impl CdpDriver {
                     ));
                 }
                 // Observation is partial and cannot prevent a page from sending data.
-                let network_before = self.observed_non_read_requests()?;
+                let network_before = driver.observed_non_read_requests()?;
                 // Focus the control and insert text through Chromium input.
                 // Input.insertText does not reproduce physical keystroke events.
                 // Replace existing content instead of appending to it.
-                self.cdp
+                driver.cdp
                     .call("DOM.focus", json!({ "nodeId": node }))
                     .map_err(derr)?;
-                let focus = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function() { return this.getRootNode().activeElement === this && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && !((this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) && (this.hasAttribute('list') || this.getAttribute('role')?.toLowerCase() === 'combobox' || ['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()))); }","returnByValue":true})).map_err(derr)?;
+                let focus = driver.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function() { return this.getRootNode().activeElement === this && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]') && !((this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) && (this.hasAttribute('list') || this.getAttribute('role')?.toLowerCase() === 'combobox' || ['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()))); }","returnByValue":true})).map_err(derr)?;
                 if focus.pointer("/result/value").and_then(Value::as_bool) != Some(true) {
                     return Err(DriverError(
                         "Text field did not retain safe focus or changed to a choice control; review it manually".into(),
                     ));
                 }
-                if !self.control_visibility_and_path(node)?.0 {
+                if !driver.control_visibility_and_path(node)?.0 {
                     return Err(DriverError(
                         "Field became hidden on focus; review it manually".into(),
                     ));
                 }
+                check_entry(driver, &mut node)?;
+                driver.stop_if_non_read_request_observed(network_before)?;
                 // Focus handlers may change min, max or step.
-                self.check_number_candidate(object, t)?;
-                self.check_text_candidate(object, t)?;
-                self.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":2})).map_err(derr)?;
-                self.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":2})).map_err(derr)?;
-                self.ensure_text_focus(node, object)?;
-                self.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8})).map_err(derr)?;
-                self.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8})).map_err(derr)?;
-                self.ensure_text_focus(node, object)?;
-                self.stop_if_non_read_request_observed(network_before)?;
+                driver.check_number_candidate(object, t)?;
+                driver.check_text_candidate(object, t)?;
+                driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":2})).map_err(derr)?;
+                driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":2})).map_err(derr)?;
+                check_entry(driver, &mut node)?;
+                driver.ensure_text_focus(node, object)?;
+                driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8})).map_err(derr)?;
+                driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8})).map_err(derr)?;
+                check_entry(driver, &mut node)?;
+                driver.ensure_text_focus(node, object)?;
+                driver.stop_if_non_read_request_observed(network_before)?;
                 if rich {
                     for (index, line) in t.split('\n').enumerate() {
-                        self.ensure_text_focus(node, object)?;
-                        self.stop_if_non_read_request_observed(network_before)?;
+                        driver.ensure_text_focus(node, object)?;
+                        driver.stop_if_non_read_request_observed(network_before)?;
                         if index > 0 {
-                            self.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"modifiers":8})).map_err(derr)?;
-                            self.ensure_text_focus(node, object)?;
-                            self.cdp.call("Input.dispatchKeyEvent", json!({"type":"char","key":"Enter","code":"Enter","text":"\r","unmodifiedText":"\r","windowsVirtualKeyCode":13,"modifiers":8})).map_err(derr)?;
-                            self.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"modifiers":8})).map_err(derr)?;
+                            driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"modifiers":8})).map_err(derr)?;
+                            check_entry(driver, &mut node)?;
+                            driver.ensure_text_focus(node, object)?;
+                            driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"char","key":"Enter","code":"Enter","text":"\r","unmodifiedText":"\r","windowsVirtualKeyCode":13,"modifiers":8})).map_err(derr)?;
+                            driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"modifiers":8})).map_err(derr)?;
+                            check_entry(driver, &mut node)?;
                         }
                         if !line.is_empty() {
                             for segment in text_segments(line) {
-                                self.ensure_text_focus(node, object)?;
-                                self.stop_if_non_read_request_observed(network_before)?;
-                                self.cdp
+                                driver.ensure_text_focus(node, object)?;
+                                driver.stop_if_non_read_request_observed(network_before)?;
+                                driver.cdp
                                     .call("Input.insertText", json!({"text":segment}))
                                     .map_err(derr)?;
+                                check_entry(driver, &mut node)?;
                             }
                         }
                     }
@@ -5345,31 +5355,34 @@ impl CdpDriver {
                         let (code, key_code, modifiers, unmodified) = ascii_key(character)
                             .ok_or_else(|| DriverError("Unsupported keyboard character".into()))?;
                         let key = character.to_string();
-                        self.ensure_text_focus(node, object)?;
-                        self.stop_if_non_read_request_observed(network_before)?;
-                        self.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":key,"code":code,"windowsVirtualKeyCode":key_code,"modifiers":modifiers})).map_err(derr)?;
-                        self.ensure_text_focus(node, object)?;
-                        self.cdp.call("Input.dispatchKeyEvent", json!({"type":"char","key":key,"code":code,"text":key,"unmodifiedText":unmodified.to_string(),"windowsVirtualKeyCode":key_code,"modifiers":modifiers})).map_err(derr)?;
-                        self.ensure_text_focus(node, object)?;
-                        self.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":key,"code":code,"windowsVirtualKeyCode":key_code,"modifiers":modifiers})).map_err(derr)?;
+                        driver.ensure_text_focus(node, object)?;
+                        driver.stop_if_non_read_request_observed(network_before)?;
+                        driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"rawKeyDown","key":key,"code":code,"windowsVirtualKeyCode":key_code,"modifiers":modifiers})).map_err(derr)?;
+                        check_entry(driver, &mut node)?;
+                        driver.ensure_text_focus(node, object)?;
+                        driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"char","key":key,"code":code,"text":key,"unmodifiedText":unmodified.to_string(),"windowsVirtualKeyCode":key_code,"modifiers":modifiers})).map_err(derr)?;
+                        driver.ensure_text_focus(node, object)?;
+                        driver.cdp.call("Input.dispatchKeyEvent", json!({"type":"keyUp","key":key,"code":code,"windowsVirtualKeyCode":key_code,"modifiers":modifiers})).map_err(derr)?;
+                        check_entry(driver, &mut node)?;
                     }
                 } else {
                     for segment in text_segments(t) {
-                        self.ensure_text_focus(node, object)?;
-                        self.stop_if_non_read_request_observed(network_before)?;
-                        self.cdp
+                        driver.ensure_text_focus(node, object)?;
+                        driver.stop_if_non_read_request_observed(network_before)?;
+                        driver.cdp
                             .call("Input.insertText", json!({ "text": segment }))
                             .map_err(derr)?;
+                        check_entry(driver, &mut node)?;
                     }
                 }
                 // The final input event can itself hide or replace the control,
                 // move focus, or display an overlay. Do not report a completed
                 // fill until the same field is still visible and focused.
-                self.verify_entered_text(node, object, t, network_before)?;
-                self.trace
+                driver.verify_entered_text(node, object, t, network_before)?;
+                driver.trace
                     .push(format!("typed {} chars into {selector}", t.chars().count()));
                 Ok(())
-            }
+            }),
             PacketValue::Bool(b) => {
                 let resolved = self
                     .cdp
@@ -5439,14 +5452,36 @@ impl CdpDriver {
     // ARIA validation is independent of native HTML constraint validation.
     // Radio-group errors may be reported on the group or the checked radio.
     fn verify_aria_validity(&mut self, node: u64, radio: bool) -> Result<(), DriverError> {
+        self.with_field_object(node, |driver, object| {
+            driver.verify_aria_object(object, radio)
+        })
+    }
+
+    /// Keep a browser handle local to one field operation, even when a check
+    /// rejects the action. Preserve the operation error if cleanup also fails.
+    fn with_field_object<T>(
+        &mut self,
+        node: u64,
+        operation: impl FnOnce(&mut Self, &str) -> Result<T, DriverError>,
+    ) -> Result<T, DriverError> {
         let resolved = self
             .cdp
-            .call("DOM.resolveNode", json!({"nodeId": node}))
+            .call("DOM.resolveNode", json!({"nodeId":node}))
             .map_err(derr)?;
         let object = resolved
             .pointer("/object/objectId")
             .and_then(Value::as_str)
-            .ok_or_else(|| DriverError("Cannot inspect field validation state".into()))?;
+            .ok_or_else(|| DriverError("Cannot inspect the current field".into()))?;
+        let result = operation(self, object);
+        let release = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let value = result?;
+        release.map_err(derr)?;
+        Ok(value)
+    }
+
+    fn verify_aria_object(&mut self, object: &str, radio: bool) -> Result<(), DriverError> {
         let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(radio) {
             const invalid = element => { const value = (element.getAttribute('aria-invalid') || '').trim().toLowerCase(); return value !== '' && value !== 'false'; };
             if (!this.isConnected || invalid(this)) return false;
@@ -5456,12 +5491,7 @@ impl CdpDriver {
             const radios = group.querySelectorAll('input[type=radio]'); if (radios.length > 5000) return false;
             const checked = Array.from(radios).filter(r => r.name === this.name && r.form === this.form && r.checked);
             return checked.length === 1 && !invalid(checked[0]);
-        }"#,"arguments":[{"value":radio}],"returnByValue":true}));
-        let released = self
-            .cdp
-            .call("Runtime.releaseObject", json!({"objectId":object}));
-        let result = result.map_err(derr)?;
-        released.map_err(derr)?;
+        }"#,"arguments":[{"value":radio}],"returnByValue":true})).map_err(derr)?;
         if result.get("exceptionDetails").is_some()
             || result.pointer("/result/value").and_then(Value::as_bool) != Some(true)
         {
@@ -6526,29 +6556,24 @@ impl BrowserDriver for CdpDriver {
                 "Previously filled field is not visibly rendered; review it manually".into(),
             ));
         }
-        let resolved = self
-            .cdp
-            .call("DOM.resolveNode", json!({"nodeId":node}))
-            .map_err(derr)?;
-        let object = resolved
-            .pointer("/object/objectId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| DriverError("Cannot inspect previously filled field".into()))?;
-        match self.text_readback(object, expected)? {
-            TextReadback::Valid => {}
-            TextReadback::Changed if self.retained_international_telephone(object, expected)? => {}
-            TextReadback::Changed => {
-                return Err(DriverError(
-                    "A previously filled field changed or became invalid".into(),
-                ))
+        self.with_field_object(node, |driver, object| {
+            match driver.text_readback(object, expected)? {
+                TextReadback::Valid => {}
+                TextReadback::Changed
+                    if driver.retained_international_telephone(object, expected)? => {}
+                TextReadback::Changed => {
+                    return Err(DriverError(
+                        "A previously filled field changed or became invalid".into(),
+                    ))
+                }
+                TextReadback::Invalid { reason, .. } => {
+                    return Err(DriverError(format!(
+                        "A previously filled field failed a browser constraint: {reason}"
+                    )))
+                }
             }
-            TextReadback::Invalid { reason, .. } => {
-                return Err(DriverError(format!(
-                    "A previously filled field failed a browser constraint: {reason}"
-                )))
-            }
-        }
-        self.verify_aria_validity(node, false)
+            driver.verify_aria_object(object, false)
+        })
     }
 
     fn choice_snapshot(

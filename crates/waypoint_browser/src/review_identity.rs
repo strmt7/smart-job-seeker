@@ -347,6 +347,22 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    /// For an archived rehearsal only. A changed review count is insufficient:
+    /// the original hidden nodes must become visible required questions in
+    /// their original document. No live review grant is created or extended.
+    pub(super) fn required_reveal(&self, before: &LiveForm, next: &Self, after: &LiveForm) -> bool {
+        let Some(count) = crate::review_addition(before, after) else {
+            return false;
+        };
+        let matches = |snapshot: &Self, form: &LiveForm| {
+            let docs = &snapshot.documents;
+            form.hidden_required_review_count()
+                == Some(docs.iter().map(|d| d.hidden_required.len()).sum::<usize>())
+                && form.schema.fields.len() == docs.iter().map(|d| d.fields.len()).sum::<usize>()
+        };
+        count > 0 && matches(self, before) && matches(next, after) && self.retained_in(next)
+    }
+
     /// Project only actual questions, in the same order as the form schema.
     /// Several visible controls can represent one question (e.g. radios).
     pub(super) fn questions(&self) -> impl Iterator<Item = (&str, &NativeQuestion)> {

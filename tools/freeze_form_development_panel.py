@@ -355,40 +355,99 @@ def stage_address_pairs(root):
     return write_panel(root, cases, "fictional-address-pairs", 1)
 
 
-def stage_focus_pair(root):
-    """Freeze a detached country picker with and without a city reset on focus.
-
-    Both cases reveal the picker after city entry. Keep them outside the
-    promotion panel, with identical candidate inputs and review resources.
-    """
-    folder = FIXTURES / "conditional-focus"
-    template = (folder / "index.html").read_bytes()
-    review = (folder / "review.html").read_bytes()
-    if template.count(b"RESET_ON_FOCUS") != 1:
-        raise ValueError("Missing or repeated focus condition in the paired fixture")
+def stage_address_case(root, case_id, locale, city, country, code, bodies, frozen_on,
+                       *, section="Home address", town="City", nation="Country of residence", reset=False):
+    """Declare address truth. A country without an option code is entered as plain text."""
     group = f"{FORM} > fieldset:nth-child(1)"
+    location = f"{group} > div:nth-child(4)"
+    fields = [
+        control("city", town, "text", section, f"{group} > input:nth-child(3)", expected={"value": city}),
+        (control("country", nation, "text", section, f"{location} > input:nth-child(2)", expected={"value": country})
+         if code is None else
+         control("country", nation, "select", section, f"{location} > button:nth-child(2)",
+                 expected={"value": country, "option_value": code})),
+    ]
+    if reset:
+        terminal = {"kind": "manual_review", "reason": "field_changed", "barriers": []}
+    else:
+        terminal = {"kind": "final_review", "reason": "no_editable_fields",
+                    "rows": [final_row(field, field["expected"]["value"]) for field in fields]}
+    return stage_case(
+        root, case_id, "dependent-portal", locale, {"city": city, "country": country},
+        fields, terminal, additional_pages={"review.html": "/review"},
+        conditional={"section": 1, "trigger": "city", "before": ["city"], "after": ["city", "country"]},
+        bodies=bodies, frozen_on=frozen_on)
+
+
+def stage_reset_pair(root, template_path, name, marker, code, panel_id, frozen_on):
+    """Change one event handler while preserving candidate facts and review resources."""
+    template = template_path.read_bytes()
+    review = (FIXTURES / "conditional-focus" / "review.html").read_bytes()
+    if template.count(marker) != 1:
+        raise ValueError("Missing or repeated reset condition in the paired fixture")
     cases = []
-    for case_id, reset in (("focus-a", False), ("focus-b", True)):
-        fields = [
-            control("city", "City", "text", "Home address", f"{group} > input:nth-child(3)",
-                    expected={"value": "Ottawa"}),
-            control("country", "Country of residence", "select", "Home address",
-                    f"{group} > div:nth-child(4) > button:nth-child(2)",
-                    expected={"value": "Canada", "option_value": "CA"}),
-        ]
-        if reset:
-            terminal = {"kind": "manual_review", "reason": "field_changed", "barriers": []}
-        else:
-            terminal = {"kind": "final_review", "reason": "no_editable_fields",
-                        "rows": [final_row(field, field["expected"]["value"]) for field in fields]}
-        cases.append(stage_case(
-            root, case_id, "dependent-portal", "en-CA", {"city": "Ottawa", "country": "Canada"},
-            fields, terminal, additional_pages={"review.html": "/review"},
-            conditional={"section": 1, "trigger": "city", "before": ["city"], "after": ["city", "country"]},
-            bodies={"index.html": template.replace(b"RESET_ON_FOCUS", b"true" if reset else b"false"),
-                    "review.html": review}, frozen_on="2026-12-27"))
+    for suffix, reset in (("a", False), ("b", True)):
+        cases.append(stage_address_case(
+            root, f"{name}-{suffix}", "en-CA", "Ottawa", "Canada", code, reset=reset,
+            bodies={"index.html": template.replace(marker, b"true" if reset else b"false"),
+                    "review.html": review}, frozen_on=frozen_on))
     bind_recorded_labels(cases)
-    return write_panel(root, cases, "conditional-portal-pair", 1)
+    return write_panel(root, cases, panel_id, 1)
+
+
+def stage_focus_pair(root):
+    """Freeze a detached country picker with and without a city reset on focus."""
+    return stage_reset_pair(root, FIXTURES / "conditional-focus/index.html", "focus", b"RESET_ON_FOCUS",
+                            "CA", "conditional-portal-pair", "2026-12-27")
+
+
+def stage_typing_pair(root):
+    """Freeze an editable country with and without a city reset during typing."""
+    template = REPO / "crates/waypoint_browser/tests/fixtures/form-conditional-typing.html"
+    return stage_reset_pair(root, template, "typing", b"RESET_ON_INPUT", None, "conditional-text-pair", "2026-12-28")
+
+
+def stage_style_pair(root):
+    """Freeze Greek and English lookalike controls in the same development family."""
+    folder = FIXTURES / "conditional-focus"
+    pages = {name: (folder / name).read_bytes().decode("utf-8") for name in ("index.html", "review.html")}
+    changes = {
+        "RESET_ON_FOCUS": "false",
+        "min-width: 15rem;": ("box-sizing: border-box; width: 18rem; border: 1px solid #53667c; "
+                             "border-radius: 6px; background: #f0f3f6; color: #141d31; text-align: center;"),
+        "left: 350px": "left: 380px",
+        'data-value="IE" aria-selected="false">Ireland': 'data-value="GR" aria-selected="false">Greece',
+        'data-value="CA" aria-selected="false">Canada': 'data-value="IE" aria-selected="false">Ireland',
+    }
+    for old, new in changes.items():
+        if pages["index.html"].count(old) != 1:
+            raise ValueError("Style pair no longer matches the original country picker")
+        pages["index.html"] = pages["index.html"].replace(old, new)
+    greek = {
+        "Applicant address": "Διεύθυνση υποψηφίου", "Home address": "Διεύθυνση κατοικίας",
+        "City": "Πόλη", "Country of residence": "Χώρα διαμονής", "Choose a country": "Επιλέξτε χώρα",
+        "Review application": "Έλεγχος αίτησης", "Submit application": "Υποβολή αίτησης",
+        "Ireland": "Ιρλανδία", "Greece": "Ελλάδα",
+    }
+
+    def localized(locale, translations):
+        result = {}
+        for name, template in pages.items():
+            page = template.replace('lang="en-CA"', f'lang="{locale}"')
+            for label, translated in translations.items():
+                page = page.replace(f">{label}<", f">{translated}<")
+            result[name] = page.encode("utf-8")
+        return result
+
+    cases = [
+        stage_address_case(root, "style-el", "el-GR", "Καλαμάτα", "Ελλάδα", "GR",
+                          localized("el-GR", greek), "2026-12-28",
+                          section="Διεύθυνση κατοικίας", town="Πόλη", nation="Χώρα διαμονής"),
+        stage_address_case(root, "style-en", "en-GB", "Kalamata", "Greece", "GR",
+                          localized("en-GB", {}), "2026-12-28"),
+    ]
+    bind_recorded_labels(cases)
+    return write_panel(root, cases, "matching-widget-styles", 1)
 
 
 def stage_nested_captions(root):
@@ -748,13 +807,21 @@ def main():
                            help="Stage only the nested mailing address development case")
     selection.add_argument("--focus-pair", action="store_true",
                            help="Stage the matched stable and focus-reset dropdown cases")
+    selection.add_argument("--style-pair", action="store_true",
+                           help="Stage Greek and English lookalike text, picker and command controls")
+    selection.add_argument("--typing-pair", action="store_true",
+                           help="Stage matched conditional inputs with and without an earlier answer reset")
     parser.add_argument("--browser-bundle", type=Path,
                         help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    if args.focus_pair:
+    if args.typing_pair:
+        corpus = stage_typing_pair(root)
+    elif args.style_pair:
+        corpus = stage_style_pair(root)
+    elif args.focus_pair:
         corpus = stage_focus_pair(root)
     elif args.nested_captions:
         corpus = stage_nested_captions(root)

@@ -15,7 +15,7 @@ with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import check_conditional_steps, check_final_rows, control_key, sha, validate_corpus
     from freeze_form_development_panel import (
         REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_focus_pair, stage_nested_captions,
-        stage_panel,
+        stage_panel, stage_style_pair, stage_typing_pair,
     )
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
@@ -151,6 +151,21 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         stable, reset = stage_focus_pair(root)["cases"]
         self.assertEqual(sha(root / "corpus.private.json"),
                          "4b89348034e84a391458b9927846e69731cd4b3516668d0578859eaca59f0c4d")
+        self.assert_reset_pair(root, stable, reset, b"if (false)", b"if (true)")
+
+    def test_typing_pair_preserves_candidate_and_only_changes_the_input_handler(self):
+        root = self.root / "typing"
+        stable, reset = stage_typing_pair(root)["cases"]
+        self.assertEqual(sha(root / "corpus.private.json"),
+                         "0900524eb0fae03a03887fbbc1a2863c95029a240a23d49ab3f7c82dac69d5c1")
+        for case in (stable, reset):
+            self.assertEqual([field["kind"] for field in case["expected_fields"]], ["text", "text"])
+            self.assertEqual(case["expected_fields"][1]["expected"], {"value": "Canada"})
+        self.assert_reset_pair(root, stable, reset, b"if (false && country.value)", b"if (true && country.value)")
+
+    def assert_reset_pair(self, root, stable, reset, off, on):
+        self.assertIn(sha(root / "corpus.private.json") + f"  {root.name}-pair",
+                      (TOOLS / "muse-development-panels.sha256").read_text(encoding="ascii").splitlines())
         self.assertEqual(stable["candidate_snapshot_sha256"], reset["candidate_snapshot_sha256"])
         self.assertEqual(stable["workflow"]["conditional_steps"], reset["workflow"]["conditional_steps"])
         self.assertEqual(stable["workflow"]["terminal"]["kind"], "final_review")
@@ -159,8 +174,22 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         before, after = [root / case["id"] / "source-page/archive" for case in (stable, reset)]
         self.assertEqual(sha(before / "review.html"), sha(after / "review.html"))
         original = (before / "index.html").read_bytes()
-        self.assertEqual(original.count(b"if (false)"), 1)
-        self.assertEqual(original.replace(b"if (false)", b"if (true)"), (after / "index.html").read_bytes())
+        self.assertEqual(original.count(off), 1)
+        self.assertEqual(original.replace(off, on), (after / "index.html").read_bytes())
+
+    def test_style_pair_is_reproducible_development_exposure(self):
+        root = self.root / "style"
+        cases = stage_style_pair(root)["cases"]
+        digest = sha(root / "corpus.private.json")
+        self.assertEqual(digest, "088b364d63a2e2e1f9afbba8da8b9ee837d8eab4b50c7d9db8d0480c57b023ec")
+        self.assertIn(digest + "  style-pair",
+                      (TOOLS / "muse-development-panels.sha256").read_text(encoding="ascii").splitlines())
+        self.assertEqual([c["provenance"]["locale"] for c in cases], ["el-GR", "en-GB"])
+        for case in cases:
+            self.assertEqual(case["partition"], "development")
+            self.assertEqual(case["provenance"]["template_ancestors"], ["dependent-portal"])
+            self.assertEqual(case["expected_fields"][1]["expected"]["option_value"], "GR")
+            self.assertEqual(case["workflow"]["terminal"]["kind"], "final_review")
 
     def test_address_pairs_vary_order_within_each_locale_and_keep_former_city_unknown(self):
         directory = self.root / "pairs"

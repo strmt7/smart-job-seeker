@@ -14,8 +14,12 @@ The [conditional picker pair](docs/g1/CONDITIONAL_FOCUS_PAIR_2026-12-28.md)
 covered one English form. After a visual classification change the stable
 case reached final review. When focusing the picker changed an earlier
 answer, the workspace stopped and reopened the original image with a
-warning. That case remained incomplete. Lookalike commands and editable
-controls in other languages still need comparison.
+warning. That case remained incomplete. One [Greek lookalike case](docs/g1/ENTRY_AND_RECOVERY_2026-12-28.md)
+verified two answers before the latest typing changes. The matching
+English run and a same-build comparison are pending. The new checks
+stop on observed changes between input operations. They add work on
+long forms and cannot undo the event that caused a change or prevent
+scripts from sending data. See the [next steps](docs/DEVELOPMENT_REVIEW_2026-12-28.md).
 
 The [installed Strata comparison](docs/g1/STRATA_INSTALLED_2026-12-26.md)
 found two errors in eight synthetic checks with the saved Qwen profile.

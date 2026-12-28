@@ -22,7 +22,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   arbitrary step counts. Remove waits and ceilings after qualifying their replacements on the
   same workload.
 - Follow the [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-12-27.md), [execution
-  plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md), [active
+  plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md), [development
+  review](docs/DEVELOPMENT_REVIEW_2026-12-28.md), [active
   queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) and [architecture implementation
   plan](docs/architecture/IMPLEMENTATION_2026-11-21.md). Honor `next_task`, `start_requirements`
   and completion dependencies. Prepare independent work where possible. Keep R01–R14 identities

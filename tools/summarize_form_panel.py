@@ -13,7 +13,7 @@ import runpy
 from tempfile import TemporaryDirectory
 
 from form_corpus import (GROUPED_LAYOUT, MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, STRATA_PROFILE,
-                         bind_case, check_strata_resources, evaluate_saved_preview, exact_count,
+                         bind_case, check_strata_resources, control_key, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, retained_image, strata_assets, validate_corpus)
 from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES as RECEIPT_BYTES,
                                     PANEL_RUN_NAME, PARTITIONS, PROFILE,
@@ -385,6 +385,7 @@ def counts(rows):
     verified = outcomes['verified_declared_final_review']
     manual = len(rows) - len(eligible)
     verified_manual = outcomes['verified_declared_manual_review']
+    reopened = sum(row.get('changed_entry_reopened') is True for row in rows)
     resources = resource_summary(rows)
     return {
         **({'resources': resources} if resources else {}),
@@ -405,6 +406,7 @@ def counts(rows):
         'verified_manual_reviews': verified_manual,
         'manual_review_rates': review_rates('manual', verified_manual, manual, scored - eligible_scored),
         'unqualified_journeys': outcomes['not_qualified'],
+        **({'changed_entries_reopened': reopened} if reopened else {}),
         'harness_failures': outcomes['harness_failure'],
         **({'refused_launches': dict(refused)} if refused else {}),
         'interruptions': dict(Counter(row['interruption_reason'] for row in rows if 'interruption_reason' in row)),
@@ -727,6 +729,58 @@ def check_manual_replay(row, preview):
         row['issues'] = [*row['issues'], 'Manual stop lacks evidence that replay served an archived response']
 
 
+def verify_changed_entry_reopen(preview, recovery, screenshots):
+    """Bind the reopened warning to its original image and terminal stop.
+
+    Called after compiled source, lifecycle, replay and grade verification.
+    Older receipts without a UI observation get no diagnostic. This does
+    not validate the answer or change the workflow outcome.
+    """
+    if 'changed_entry_review' not in recovery:
+        return False
+    run = preview['rehearsal']
+    views, steps, entries = preview['views'], run['sections'], run['fields']
+    if (run.get('halted') is not True or not steps or not views
+            or any(view.get('final_review') is True for view in views)):
+        raise ValueError('Changed entry lacks an exclusive manual stop')
+    stop = steps[-1]
+    index = stop.get('changed_entry')
+    if (stop.get('status') != 'stopped' or stop.get('reason') != 'field_changed'
+            or not exact_count(stop.get('view'), len(views))
+            or type(index) is not int or not 1 <= index <= len(entries)):
+        raise ValueError('Changed entry stop does not identify a saved answer')
+    field = entries[index - 1]
+    start = field.get('view')
+    if (type(start) is not int or not 1 <= start <= len(views)
+            or field.get('native_verified') is not False or field.get('status') != 'changed_after_entry'
+            or field.get('sensitive') or retained_image(field, screenshots) is None):
+        raise ValueError('Missing invalidation or original field image')
+    original = views[start - 1]
+    key = control_key(field.get('control'), 5)
+    matches = [item for item in original.get('fields', []) if control_key(item.get('control'), 5) == key]
+    if (len(matches) != 1 or matches[0].get('kind') != field.get('kind')
+            or matches[0].get('label') != field.get('label')):
+        raise ValueError('Reopened field differs from the original question')
+    # Only a contiguous conditional chain may refer back across saved views.
+    if (len(steps) <= len(views) - start
+            or any(type(original.get(k)) is not int or original[k] < 1 for k in ('scope_view', 'section'))
+            or original['scope_view'] > start or original.get('kind') not in ('page', 'frame')):
+        raise ValueError('Missing changed entry transitions')
+    for offset in range(len(views) - start):
+        step = steps[-2 - offset]
+        end = len(views) - offset
+        view = views[end - 1]
+        if (step.get('status') != 'conditional_reinspection' or not exact_count(step.get('view'), end - 1)
+                or not exact_count(step.get('next_view'), end) or view.get('kind') != original.get('kind')
+                or not exact_count(view.get('scope_view'), original.get('scope_view'))
+                or not exact_count(view.get('section'), original.get('section'))):
+            raise ValueError('Changed entry crossed an unverified section boundary')
+    expected = dict(entry=index, view=start, stopped_view=len(views), image_sha256=field['sha256'])
+    if native_evidence_digest(recovery['changed_entry_review']) != native_evidence_digest(expected):
+        raise ValueError('Reopened image or view does not match the changed entry')
+    return True
+
+
 def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=False,
                          study=None, segment_sha256=None):
     """Regrade one bound case or account for an unfinished compiled attempt.
@@ -902,6 +956,8 @@ def compiled_case_result(path, receipt, root, corpus, case, *, track_readbacks=F
                   original_candidate_verified=version >= 3)
     if strata:
         check_manual_replay(result, terminal['result']['preview'])
+        if verify_changed_entry_reopen(terminal['result']['preview'], recovery, record / 'screenshots'):
+            result['changed_entry_reopened'] = True
         result['model_unused'] = unused
         result['enlarged_text_details'] = grade.get('enlarged_text_details', 0)
         result['enlarged_readbacks'] = grade.get('enlarged_readbacks', 0)

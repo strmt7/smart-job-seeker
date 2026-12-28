@@ -148,10 +148,14 @@ class CompareIntakesTests(unittest.TestCase):
                 evaluation.MuseStudy.from_preflight(report)
 
     def test_independent_launcher_refuses_missing_history_and_development_options(self):
-        self.assertGreaterEqual(len(evaluation.recorded_panels()), 5)
-        with patch.object(evaluation, 'compare_intakes') as compare, self.assertRaisesRegex(ValueError, 'inventory'):
-            evaluation.preflight(self.intake, [self.panel])
-        compare.assert_not_called()
+        required = evaluation.recorded_panels()
+        self.assertGreaterEqual(len(required), 8)
+        for missing in required:
+            panels = [replace(self.panel, sha256=digest) for digest in required - {missing}]
+            with (self.subTest(missing=missing), patch.object(evaluation, 'compare_intakes') as compare,
+                  self.assertRaisesRegex(ValueError, 'inventory')):
+                evaluation.preflight(self.intake, panels)
+            compare.assert_not_called()
         flags = ['evaluate', '--corpus', str(self.intake.corpus), '--sha256', self.intake.sha256,
                  '--development', str(self.panel.corpus), self.panel.sha256, 'run',
                  '--package', 'pkg', '--node', 'node', '--playwright', 'pw']

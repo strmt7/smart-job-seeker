@@ -802,6 +802,34 @@ These are separate questions. The ordinary completion grader still
 rejects an invalidated answer. Keep its failure and report the stop and
 recovery evidence separately. Never include these cases in the blind set.
 
+The compiled panel summary reports `changed_entry_reopened` for a verified
+recovery observation and `changed_entries_reopened` when the count is
+positive. The grader checks the revoked native status, original question
+and screenshot, ordered view transitions within the same section and the
+reopened image digest. Older receipts without that observation get no
+credit. A contradictory observation fails verification.
+
+### Visually similar controls
+
+Use `py -3.13 -B tools/freeze_form_development_panel.py --style-pair` for
+the Greek and English variants of the same portal. Both use the same style
+for an editable city, a detached country picker and a review command.
+Check the second option's native value `GR`, the localized text of both
+answers and the terminal review. Keep both cases in development, even
+when only one has run. The two pairs share a layout ancestor.
+
+### A change during typing across views
+
+Run `py -3.13 -B tools/freeze_form_development_panel.py --typing-pair`.
+The [native fixture](../crates/waypoint_browser/tests/fixtures/form-conditional-typing.html)
+reveals a country text input when the city is entered. Only the Boolean
+in the input handler differs. For `typing-a`, verify the full country,
+unchanged city and final review. For `typing-b`, verify an entry stop
+on the first nonempty input, revocation of the earlier city and the
+original image on reopening. An early refusal cannot prove recovery.
+The native test checks the partial text directly. A recorded failure
+without that observation cannot establish how many characters were typed.
+
 ### Check every development panel before independent evaluation
 
 Include earlier revisions and separately authored controls that informed
@@ -819,6 +847,9 @@ py -3.13 -B tools/compare_form_intakes.py `
   --additional-development $revision6Corpus $revision6Digest `
   --additional-development $pairedCorpus $pairedDigest `
   --additional-development $nestedCorpus $nestedDigest `
+  --additional-development $focusCorpus $focusDigest `
+  --additional-development $styleCorpus $styleDigest `
+  --additional-development $typingCorpus $typingDigest `
   --intake-corpus $intakeCorpus --intake-sha256 $intakeDigest `
   --intake-archives $intakeRoot --preflight-held-out
 if ($LASTEXITCODE) { throw 'Independent inputs have not passed preflight' }
@@ -872,7 +903,10 @@ $evaluation = @(
   '--development', $revision5Corpus, $revision5Digest,
   '--development', $revision6Corpus, $revision6Digest,
   '--development', $pairedCorpus, $pairedDigest,
-  '--development', $nestedCorpus, $nestedDigest
+  '--development', $nestedCorpus, $nestedDigest,
+  '--development', $focusCorpus, $focusDigest,
+  '--development', $styleCorpus, $styleDigest,
+  '--development', $typingCorpus, $typingDigest
 )
 & $python -B @evaluation preflight
 if ($LASTEXITCODE) { throw 'Check the frozen inputs before running' }
