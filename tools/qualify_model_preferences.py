@@ -247,8 +247,7 @@ def check_settings(folder):
                         response = context.request.get(f'{origin}/api/{route}', headers=headers)
                         assert response.status == 400 and response.json() == {'error': 'unknown endpoint'}
                     page.locator('nav[aria-label="Workspace sections"] a[href="#settings-section"]').click()
-                    if page.locator('#local-tools').get_attribute('open') is None:
-                        page.locator('#local-tools > summary').click()
+                    page.locator('.settings-nav a[href="#settings-model"]').click()
                     status = page.locator('#native-runtime-info')
                     expect(status).to_contain_text('65,536 tokens requested')
                     assert page.locator('[data-runtime-start]').count() == 1

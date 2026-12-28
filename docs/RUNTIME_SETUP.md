@@ -196,7 +196,7 @@ $env:SJS_STRATA_PROFILE = '1'
 ./target/debug/waypoint_web.exe --headless
 ```
 
-In **Settings → Local tools**, check the native model. A successful check
+In **Settings → Local model**, choose **Test the model**. A successful check
 requires exact text and image answers from one worker and confirmed
 shutdown. This check is specific to the session. It does not certify the
 saved model or a complete application. A saved selection conflicts with
@@ -684,7 +684,7 @@ are required. Offline packaging accepts exact verified local archives, including
 
 ## PDF setup and repair
 
-Settings > **Local tools and setup > Set up tools** installs missing PDF tools,
+Settings > **Local tools > Set up tools** installs missing PDF tools,
 Chromium, LibreOffice and llama.cpp in the background. The selector can repair
 one private runtime. Provisioning uses app-private Python and PDF tools.
 
@@ -695,7 +695,8 @@ dependencies and can recover the same check after an interrupted response.
 Explicit custom paths retain precedence and their diagnostics. Installing a private copy
 does not replace an override or automatically repeat a form interaction.
 
-1. To use the tools supplied with the app, clear **Custom Python executable**
+1. Open **Settings > PDF tools > Custom installation**. To use the tools
+   supplied with the app, clear **Path to Python**
    and leave **Download a fresh copy** clear. Select **Set up PDF tools**. The
    app checks the existing private interpreter, then the bundled interpreter.
    Either can finish setup without a download. The result identifies the exact

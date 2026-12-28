@@ -220,3 +220,76 @@ verify delivery. The picker here only changes which jobs are visible.
 Recheck the embedded Windows build, real zoom, display scaling, tray,
 screen readers, translated content and rare failure states. These checks
 do not establish full interface or release acceptance.
+
+## Starting a search and changing settings
+
+Nine additional open-source interfaces were installed as pinned HTML files
+with their licenses in an ignored study directory. Each page ran in a new
+offline context inside the isolated Windows browser. We compared the first
+screen and then tried individual controls in fresh contexts. Eight showed
+controls. No account, external asset, personal document or third-party code
+was needed in Smart Jobseeker.
+
+| Project and revision | Scope of observation |
+|---|---|
+| [ceciliaidangwork-oss/remote-job-tracker](https://github.com/ceciliaidangwork-oss/remote-job-tracker/tree/301a5e0d6f555c10b5b9e867a72347134c1c9665) | Opened Add a job. Required company and title were separate from optional follow-up details. |
+| [zhangWJPJ/job-tracker](https://github.com/zhangWJPJ/job-tracker/tree/f93b21efbac16c0b492ee425bda96dc17dde3218) | Read the Chinese record and import menus. Page errors before and after the add action made the result inconclusive. |
+| [yaswantkk18/resume-builder](https://github.com/yaswantkk18/resume-builder/tree/8988c561104815d31240a6bf1d3abf4e7710e9b8) | Opened My CVs from the editor and found the new résumé action there. |
+| [migcarva/resume-builder](https://github.com/migcarva/resume-builder/tree/e9395080a28445ca67f2b0464c8008e3937adb51) | Compared the work experience controls and tried Add Role. Persistence was outside this check. |
+| [miladbasery/Atoresume](https://github.com/miladbasery/Atoresume/tree/f8b03b28a39920066602bbb0fc7572c71d2e54fa) | Opened work experience in the Persian interface. The action to add employment appeared in that section. |
+| [lxakshaseth/NeoResume](https://github.com/lxakshaseth/NeoResume/tree/d53424d7f283b01a2f2c8554f66e8764691f8e30) | Tried Experience and reviewed the section links. No export or save check. |
+| [Jc-965/PlainResume](https://github.com/Jc-965/PlainResume/tree/e0b53d311315c48ad9d6b36adbb4cfd4367e12a5) | Read the template, sample and download controls. The sample action timed out. |
+| [mdistiakislam/ATS-CV-Builder-Pro](https://github.com/mdistiakislam/ATS-CV-Builder-Pro/tree/ce2a91139f0f68bf6ccc0145f6c3827b63a6990a) | Read the personal, work and education sections. The job entry action timed out. |
+| [mikemarrotte/resume-engine](https://github.com/mikemarrotte/resume-engine/tree/8b940c091cd3d986620f683c9b701b486936a87c) | No usable controls appeared offline. |
+
+We also compared [Huntr’s job entry](https://help.huntr.co/en/articles/11479680-saving-jobs-to-huntr),
+[Teal’s résumé comparison](https://help.tealhq.com/en/articles/12060992-using-the-job-matcher)
+and [Reactive Resume’s settings structure](https://github.com/reactive-resume/reactive-resume/blob/main/docs/guides/whats-new-in-v6.mdx)
+through public documentation. We used the [GOV.UK details guidance](https://design-system.service.gov.uk/components/details/)
+to distinguish occasional options from information everyone needs.
+
+- The empty workspace now offers four routes. A saved document removes the
+  CV shortcut. A filtered list still offers a way back to saved jobs.
+- Find jobs opens a single search. Search several phrases shares the same
+  provider. Choosing a provider only changes the address. Switching to a
+  custom address clears the preset highlight. A suggested phrase opens its
+  parent sections before focus moves. Search results and the stop action
+  remain outside the collapsible phrase editor.
+- Listing checks appear when there is a selection or work to recover.
+  A failed save and its retry remain visible when the list is collapsed.
+- Each settings link shows one page. Other forms stay mounted to preserve
+  in-progress work. Local tools covers installation and the converter.
+  PDF tools covers setup, custom paths and checks. Local model distinguishes
+  the requested configuration from a successful model test.
+- The first visual pass showed the model button before the model name and
+  custom PDF options squeezed beside the introduction. The second pass
+  puts the configuration first and gives options a separate row.
+
+### Verification
+
+The source pass used an existing debug server. The second pass used the
+rebuilt Windows debug executable, SHA-256
+`f822f03e0b1ce9c13eabe264b7213ebc90f4f335d6e9815c04f73ab3a63aaedd`.
+The runner checked served web assets against the checkout and used
+temporary local storage, fictional jobs and documents. The zero-capability
+headless browser reported complete cleanup. Browser and app exited with
+code zero. Local comparison receipts are in `peers-7n4x1w0v` and
+`peers-x_chzdz0`. The two workspace runs are `view-bp1ka37v` and
+`view-_rwlpd6f` under the same ignored study directory.
+
+Five main views passed at the eleven widths above. Six settings pages
+also passed individual visibility and horizontal overflow checks at 320,
+851 and 1120 CSS pixels. Back and Forward preserved an unsaved Python
+path. Closing and reopening search kept a typed phrase and provider.
+All license sections opened. Three test expectations needed updates
+for the new action name, search limit wording and model description.
+All 204 UI test files and the accessible-name inventory test then passed.
+The focused Windows tests passed six setup and four PDF tests, with
+three and eleven opt-in cases skipped respectively. A reused log name
+interrupted the launcher between groups. The PDF group and workspace
+Clippy passed on a new run with separate files.
+
+This check did not install a runtime, send email, load a model or test
+an employer site. The packaged build, actual zoom and Windows scaling,
+spoken announcements, localized layouts and less common recovery paths
+still need separate evidence.

@@ -294,7 +294,7 @@ fn run(
             let python=crate::runtime_setup::ensure_pdf_tools()?;
             (python,acquire()?)
         }
-        None => return Err("PDF tools are unavailable. Use Settings > Local tools and setup; an explicit Python override is preserved.".into()),
+        None => return Err("PDF tools are unavailable. Use Settings > PDF tools; an explicit Python override is preserved.".into()),
     };
     let (command, _staged_script) = python_script_command(&python, script, argument)?;
     #[cfg(windows)]

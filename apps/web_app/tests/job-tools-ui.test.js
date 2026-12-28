@@ -10,6 +10,7 @@ let focused;
 function control(extra = {}) {
   return Object.assign(new EventTarget(), {
     focus() { focused = this; },
+    setAttribute(name, value) { this[name] = value; },
     scrollIntoView() {},
     click() { this.dispatchEvent(new Event('click')); },
   }, extra);
@@ -37,7 +38,7 @@ const shortcuts = [
 const returns = shortcuts.map(([id, selector]) => {
   assert.ok(markup.includes(`data-return-to="${id}"`));
   const panel = control({ tagName: 'DETAILS', parentElement: tools });
-  fields['#' + id] = control();
+  fields['#' + id] = control({ textContent: id === 'open-job-search' ? 'Find jobs' : 'Add job' });
   fields[selector] = control({ parentElement: panel, closest: () => panel, value: 'draft' });
   return control({ dataset: { returnTo: id }, closest: () => tools });
 });
@@ -58,9 +59,14 @@ shortcuts.forEach(([id, selector], i) => {
 assert.equal(provider.value, '');
 providers[1].click();
 assert.equal(provider.value, 'https://wiby.me/');
+assert.deepEqual(providers.map(p => p['aria-pressed']), ['false', 'true']);
+provider.value = 'https://search.example.invalid/';
+provider.dispatchEvent(new Event('input'));
+assert.deepEqual(providers.map(p => p['aria-pressed']), ['false', 'false']);
 provider.disabled = true;
 providers[0].click();
-assert.equal(provider.value, 'https://wiby.me/');
+assert.equal(provider.value, 'https://search.example.invalid/');
+assert.deepEqual(providers.map(p => p['aria-pressed']), ['false', 'false']);
 assert.equal(count.textContent, '');
 visibility.value = 'all';
 checked.push({});
@@ -95,11 +101,19 @@ const renderSelectedJob = vm.runInNewContext(`(${render})`, {
 });
 renderSelectedJob(null, false, 0);
 const welcome = panel.children[0];
-welcome.children[2].children[1].click();
+const action = name => welcome.children.find(item => item.children[0]?.textContent === name);
+action('Find jobs').click();
+assert.equal(focused, fields['#web-search input[name="query"]']);
+action('Add job').click();
 assert.equal(focused, fields['#manual-job-form input[name="url"]']);
-welcome.children.at(-1).click();
+action('Add your CV').click();
 assert.ok(intake.open);
 assert.deepEqual(visits, ['documents', 'workspace-pane']);
+action('Your profile').click();
+assert.deepEqual(visits.slice(-2), ['profile', 'workspace-pane']);
+state.documents.push({});
+renderSelectedJob(null, false, 0);
+assert.ok(!panel.children[0].children.some(button => button.dataset.icon === 'file'));
 state.jobs.push({});
 renderSelectedJob(null, false, 0);
 assert.equal(panel.children[0].textContent, 'Back to jobs');

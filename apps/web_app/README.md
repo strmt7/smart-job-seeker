@@ -53,13 +53,13 @@ saved job fields. To recover documents, application records and the database
 together, use the closed-workspace backup and restore procedure on the
 original Windows account. [Backup and restore](../../docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Known limitations](../../KNOWN_LIMITATIONS.md)
 
-In **Settings → Local tools and setup**, choose **Set up tools** to provision
+In **Settings → Local tools**, choose **Set up tools** to provision
 missing PDF tools, Chromium, LibreOffice, and llama.cpp in private folders. The
 selector can repair an individual tool. Explicit custom paths stay selected.
-**Set up PDF tools** can verify the bundled interpreter or provision a
+In **Settings → PDF tools**, **Set up PDF tools** can verify the bundled interpreter or provision a
 private environment. **Check PDF tools** reports versions from a local
 interpreter. After an interrupted check, select the same action to collect
-its status. Select model weights separately in Settings. Wider web search
+its status. Check the configured model in **Settings → Local model**. Wider web search
 uses a user-configured SearXNG-compatible provider.
 [PDF setup, checks and repair](../../docs/RUNTIME_SETUP.md#pdf-setup-and-repair) · [Model setup](../../docs/RUNTIME_SETUP.md#native-model-installation)
 

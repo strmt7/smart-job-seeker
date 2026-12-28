@@ -173,7 +173,7 @@ try:
     }
     sys.stdout.buffer.write(json.dumps(response, ensure_ascii=False).encode("utf-8"))
 except ImportError:
-    print("PDF extraction requires pypdf in the selected Python runtime. Open Settings > Local tools and setup > Set up PDF tools. If WAYPOINT_PDF_PYTHON is set, correct or remove that override first.")
+    print("PDF extraction requires pypdf in the selected Python runtime. Open Settings > PDF tools > Set up PDF tools. If WAYPOINT_PDF_PYTHON is set, correct or remove that override first.")
     sys.exit(2)
 except Exception as error:
     print("PDF extraction failed: " + str(error)[:500])

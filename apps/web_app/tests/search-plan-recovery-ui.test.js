@@ -128,7 +128,7 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
     await laterChoice;
     assert.equal(delayed.field.value, 'Second fixture');
 
-    const batchChoice = choice('First fixture', 'Add to web batch');
+    const batchChoice = choice('First fixture', 'Add to search list');
     const retiredChoice = batchChoice.events.click();
     batchChoice.isConnected = false;
     checks.shift()({current: false});

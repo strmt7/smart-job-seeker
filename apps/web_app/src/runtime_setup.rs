@@ -345,7 +345,7 @@ pub(crate) fn ensure(tool: Tool) -> Result<PathBuf, String> {
     {
         let _guard = INSTALL
             .try_lock()
-            .map_err(|_| "Tool setup is already running; check Settings > Local tools and setup")?;
+            .map_err(|_| "Tool setup is already running; check Settings > Local tools")?;
         let control = crate::storage_settings::control_dir()?;
         std::fs::create_dir_all(&control).map_err(|e| e.to_string())?;
         let python = private_python(&control)?;
@@ -367,7 +367,7 @@ pub(crate) fn ensure_pdf_tools() -> Result<PathBuf, String> {
     {
         let _guard = INSTALL
             .try_lock()
-            .map_err(|_| "Tool setup is already running; check Settings > Local tools and setup")?;
+            .map_err(|_| "Tool setup is already running; check Settings > Local tools")?;
         let control = crate::storage_settings::control_dir()?;
         std::fs::create_dir_all(&control).map_err(|e| e.to_string())?;
         private_python(&control)

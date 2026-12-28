@@ -106,7 +106,17 @@
     }
 
     const provider = document.querySelector('#provider-url');
-    for (const choice of document.querySelectorAll('#provider-options button')) {
+    const choices = document.querySelectorAll('#provider-options button');
+    const markProvider = () => {
+      for (const choice of choices) {
+        choice.setAttribute('aria-pressed', String(provider.value.trim() === choice.dataset.provider));
+      }
+    };
+    if (provider) {
+      provider.addEventListener('input', markProvider);
+      markProvider();
+    }
+    for (const choice of choices) {
       choice.addEventListener('click', () => {
         if (!provider || provider.disabled || provider.readOnly) return;
         provider.value = choice.dataset.provider;
@@ -397,19 +407,22 @@
   });
   applyDisplay();
 
-  const settingsMarker = () => {
-    const links = [...document.querySelectorAll('.settings-nav a')];
-    const selected = links.some((link) => link.hash === root.location.hash)
-      ? root.location.hash
-      : '#settings-interface';
-    for (const link of links) {
-      if (link.hash === selected) link.setAttribute('aria-current', 'location');
+  const settingsLinks = [...document.querySelectorAll('.settings-nav a')];
+  const settingsPane = document.getElementById('workspace-pane');
+  /** Follow the settings link without replacing forms, in-progress edits or running checks. */
+  function showSettingsPage() {
+    if (settingsPane.dataset.view !== 'settings') return;
+    const active = settingsLinks.find(link => link.hash === root.location.hash) ?? settingsLinks[0];
+    for (const link of settingsLinks) {
+      document.getElementById(link.hash.slice(1)).hidden = link !== active;
+      if (link === active) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
     }
-  };
-  settingsMarker();
-  root.addEventListener('hashchange', settingsMarker);
-  new root.MutationObserver(settingsMarker).observe(document.querySelector('aside'), {
+    settingsPane.scrollTop = 0;
+  }
+  showSettingsPage();
+  root.addEventListener('hashchange', showSettingsPage);
+  new root.MutationObserver(showSettingsPage).observe(settingsPane, {
     attributes: true,
     attributeFilter: ['data-view'],
   });

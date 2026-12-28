@@ -776,12 +776,17 @@ async function checkSavedEmailDownload(address) {
       '#settings-storage',
       '#settings-email',
       '#local-tools',
+      '#settings-pdf',
+      '#settings-model',
     ]) {
       const link = page.locator('.settings-nav a[href="' + hash + '"]');
       await link.click();
       await settle();
       if ((await link.getAttribute('aria-current')) !== 'location')
         throw Error('Settings navigation did not mark its destination');
+      const visible = page.locator('.settings-content > section:visible');
+      if ((await visible.count()) !== 1 || (await visible.getAttribute('id')) !== hash.slice(1))
+        throw Error('Settings must show just the selected section: ' + hash);
       const visibleHeading = await page.evaluate((hash) => {
         const target = document.querySelector(hash),
           tabs = document
@@ -790,8 +795,18 @@ async function checkSavedEmailDownload(address) {
         return target.getBoundingClientRect().top >= tabs.bottom - 1;
       }, hash);
       if (!visibleHeading) throw Error('Settings destination is hidden behind navigation: ' + hash);
-      await audit('settings-navigation-' + hash.slice(1), hash + (hash === '#local-tools' ? '>summary' : '>h2'));
+      await audit('settings-navigation-' + hash.slice(1), hash + '>h2');
+      if (hash === '#settings-pdf') {
+        await page.locator('#pdf-setup-form summary').click();
+        await page.locator('#pdf-setup-form [name=python]').fill('unsaved draft');
+      }
     }
+    await page.locator('.settings-nav a[href="#settings-pdf"]').click();
+    const pythonPath = page.locator('#pdf-setup-form [name=python]');
+    await pythonPath.waitFor({state: 'visible'});
+    if ((await pythonPath.inputValue()) !== 'unsaved draft')
+      throw Error('Changing settings sections lost an unsaved edit');
+    await pythonPath.clear();
     await page.locator('.settings-nav a[href="#settings-interface"]').click();
     await page.locator('#display-density').selectOption('compact');
     await page.locator('#display-motion').selectOption('reduced');

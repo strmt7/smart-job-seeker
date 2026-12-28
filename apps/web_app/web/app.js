@@ -3833,29 +3833,35 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
       panel.append(title, element('p', 'Choose a job from your list to see the details.'));
       return null;
     }
-    title.textContent = 'What kind of job are you looking for?';
+    title.textContent = 'Start your job search';
     const start = element('div', '', 'job-start');
-    const actions = element('div', '', 'selected-actions');
-    for (const id of ['open-job-search', 'open-add-job']) {
-      const shortcut = document.getElementById(id);
-      const button = element('button', shortcut.textContent, id === 'open-job-search' ? 'job-primary' : 'button-secondary');
+    start.append(title);
+    // Reuse the same entry points as the sidebar without starting a search or upload.
+    const action = (name, hint, icon, open) => {
+      const button = element('button', '', 'start-action');
       button.type = 'button';
-      button.addEventListener('click', () => shortcut.click());
-      actions.append(button);
-    }
-    start.append(title, element('p', 'Search by role, skill or location, or save a job you’ve already found.'), actions);
+      button.dataset.icon = icon;
+      button.append(element('strong', name), element('span', hint));
+      button.addEventListener('click', open);
+      start.append(button);
+    };
+    const find = document.getElementById('open-job-search');
+    const add = document.getElementById('open-add-job');
+    action(find.textContent, 'Search by role, skill or location.', 'search', () => find.click());
+    action(add.textContent, 'Save a listing you’ve already found.', 'link', () => add.click());
     const intake = document.querySelector('#document-intake');
     if (intake && state.documents?.length === 0) {
-      const upload = element('button', 'Add your CV', 'button-secondary');
-      upload.type = 'button';
-      upload.addEventListener('click', () => {
+      action('Add your CV', 'Use it as a starting point for your applications.', 'file', () => {
         setWorkspaceView('documents', 'push');
         intake.open = true;
         focusWorkspaceRegion('workspace-pane');
         intake.querySelector('summary').focus();
       });
-      start.append(element('h3', 'Have a CV ready?'), element('p', 'Upload it once and use it as a starting point for each application.'), upload);
     }
+    action('Your profile', 'Update your contact details, skills and job preferences.', 'person', () => {
+      setWorkspaceView('profile', 'push');
+      focusWorkspaceRegion('workspace-pane');
+    });
     panel.replaceChildren(start);
     return null;
   }
@@ -3864,7 +3870,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const head = element('div', '', 'selected-heading');
   const location = job.location ? job.location.split('\n').join(' · ') : '';
   head.append(title, element('p', [job.employer, location].filter(Boolean).join(' · ')));
-  if (job.requisition_id) head.append(element('p', `Requisition ID · ${job.requisition_id}`, 'footnote'));
+  if (job.requisition_id) head.append(element('p', `Job reference · ${job.requisition_id}`, 'footnote'));
   const signals = element('div', '', 'selected-signals');
   signals.append(element('strong', (job.state === 'discovered' ? 'Saved' : job.state.replaceAll('_', ' ')), 'selected-job-state'),
     element('span', jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed)));
@@ -6423,7 +6429,7 @@ function showExportedPdf(panel, result, task) {
   } else if (textStatus === 'differs') {
     panel.append(element('p', 'Selectable PDF text differs from the reviewed draft. Review the PDF and correct it before attaching.', 'review-label'));
   } else if (result.text_check?.reason_code === 'missing_pdf_tools') {
-    panel.append(element('p', 'Selectable PDF text could not be checked. Set up PDF tools in Settings > Local tools and setup, then use Recheck PDF text. Review the PDF manually before attaching.', 'review-label'));
+    panel.append(element('p', 'Selectable PDF text could not be checked. Set up PDF tools in Settings > PDF tools, then use Recheck PDF text. Review the PDF manually before attaching.', 'review-label'));
   } else {
     panel.append(element('p', 'Selectable PDF text could not be checked against the reviewed draft. Review it manually before attaching.', 'review-label'));
   }
@@ -6679,7 +6685,7 @@ async function showConvertedPdf(result){
   const check=result.text_check?.status,docx=result.text_check?.scope==='docx_extract',source=docx?'extracted DOCX text':'source text';
   const detail=check==='matches'?` Selectable PDF text matches the ${source} after whitespace normalization.`:check==='differs'?` Selectable PDF text differs from the ${source}; inspect it carefully.`:check==='unavailable'?' Selectable text could not be compared; inspect it carefully.':' Selectable text was not compared.';
   const coverageNotice=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage);
-  const summary=`${result.name} saved.${detail}${result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then convert again to check its text.':''} Review its layout before use.${docx?' DOCX extraction can miss content; inspect both documents.':''}${coverageNotice?` ${coverageNotice}`:''}${result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the original DOCX keeps its revision history.':''}`;
+  const summary=`${result.name} saved.${detail}${result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > PDF tools, or check the configured Python override, then convert again to check its text.':''} Review its layout before use.${docx?' DOCX extraction can miss content; inspect both documents.':''}${coverageNotice?` ${coverageNotice}`:''}${result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the original DOCX keeps its revision history.':''}`;
   let report=document.querySelector('#conversion-result');
   if(!report){report=element('div');report.id='conversion-result';document.querySelector('#resume-conversion').after(report);}
   const preview=element('button','Preview converted PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.id,name:result.name}));
@@ -9551,7 +9557,7 @@ function renderSearchPlan(queries,inputDigest,omittedPrivate,omittedInvalid,cove
    choice.addEventListener('click', () => applySearchPlanPhrase(query, inputDigest, box, choice, document.querySelector(selector)));
    row.append(choice);
   }
-  const add = element('button', 'Add to web batch');
+  const add = element('button', 'Add to search list');
   add.type = 'button';
   add.addEventListener('click', () => appendSearchPlanToWebBatch(query, inputDigest, box, add));
   row.append(add);
@@ -9623,21 +9629,22 @@ async function appendSearchPlanToWebBatch(query, digest, box, button) {
   }
   const field = document.querySelector('#web-search-batch textarea[name=queries]');
   const binding = searchPlanBinding(field);
-  if (binding && binding !== digest) throw new Error('Clear the previous suggested batch before adding phrases from a new plan');
+  if (binding && binding !== digest) throw new Error('Clear your search list before adding a new set of suggestions.');
   const lines = field.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (lines.some(line => line.toLowerCase() === query.toLowerCase())) {
-   notify('Phrase is already in the web batch');
+   notify('That phrase is already on your search list.');
    return;
   }
-  if (lines.length >= 10) throw new Error('The web batch can contain at most 10 phrases');
+  if (lines.length >= 10) throw new Error('You can search up to 10 phrases at once.');
   lines.push(query);
   field.value = lines.join('\n');
   field.dataset.planDigest = digest;
   field.dataset.planQuery = field.value;
-  const details = field.closest('details');
-  if (details) details.open = true;
+  for (let group = field.closest('details'); group; group = group.parentElement?.closest('details')) {
+   group.open = true;
+  }
   field.focus();
-  notify('Phrase added; review the batch before searching');
+  notify('Phrase added. Check the list before searching.');
  } catch (error) {
   if (button.isConnected) notify(`Could not add search phrase: ${error.message}`);
  } finally { button.disabled = false; }
@@ -12307,10 +12314,10 @@ function runtimeStartMessage(message){document.querySelector('#runtime-start-inf
  * @returns {string} Status text that distinguishes requested from verified runtime configuration.
  */
 function nativeRuntimeStatusText(status) {
-  if (status.checking) return 'A native model check is in progress.';
+  if (status.checking) return 'Testing the local model…';
   if (status.engine === 'Strata') {
     if (!Number.isSafeInteger(status.requested_context_tokens) || !status.model) return 'Strata model status is unavailable.';
-    return `Strata · ${status.display_name || status.model} · ${status.requested_context_tokens.toLocaleString("en-US")} tokens maximum · xhigh. Manage the model in Strata. Smart Jobseeker reuses a running profile or starts a private session on demand.`;
+    return `${status.display_name || status.model} is configured in Strata. The requested maximum is ${status.requested_context_tokens.toLocaleString("en-US")} tokens with xhigh reasoning. Smart Jobseeker uses a running profile when available or starts a private session when needed.`;
   }
   if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
   if (typeof status.display_name !== 'string' || !Number.isSafeInteger(status.requested_context_tokens)) return 'Native model status is unavailable.';
@@ -12884,7 +12891,7 @@ async function retryTemplateArchive(){
  * @param {object} result - Saved edited document and PDF comparison result.
  * @returns {string} Comparison and manual-review guidance or empty text for non-DOCX output.
  */
-function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
+function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > PDF tools, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
 /**
  * Collects an exact advisory template task with bounded foreground retries.
  * @param {object} receipt Original task, digest, document, job and kind.
@@ -13769,6 +13776,9 @@ function updateCandidateSelection(){
  document.querySelector('#candidate-batch-start').disabled=!candidateSelectionReady || candidateBatchRunning || (!candidateBatch && (selectedCandidates.size===0 || selectedCandidates.size>100));
  const status=document.querySelector('#candidate-selection-save-status'),retry=document.querySelector('#candidate-save-retry');
  const dirty=candidateSelectionSaved<candidateSelectionRevision;
+ const checks=document.querySelector('#listing-checks');
+ if(checks)checks.hidden=candidateSelectionReady && candidateSelectionCanSave && !dirty
+   && !candidateSelectionSaving && !selectedCandidates.size && !candidateBatch && !candidateBatchRunning;
  if(status)status.textContent=!candidateSelectionReady?'Restoring saved selections…':!candidateSelectionCanSave?'Selection storage is unavailable. Changes are not saved; reload to recover storage.':candidateSelectionSaving?'Saving selections…':dirty?'Selections are not saved. Retry, or note your changes before reloading if another window changed them.':'Selections saved locally.';
  if(retry){retry.hidden=!candidateSelectionReady || !candidateSelectionCanSave || candidateSelectionSaving || !dirty;retry.disabled=retry.hidden;}
  const list=document.querySelector('#selected-candidates-list');if(!list || typeof list.replaceChildren!=='function')return;
@@ -16674,9 +16684,9 @@ const licenseDialog=document.querySelector('#license-dialog');
 document.querySelector('#open-license').addEventListener('click',()=>licenseDialog.showModal());
 document.querySelector('#close-license').addEventListener('click',()=>licenseDialog.close());
 const noticeText=document.querySelector('#notice-text'),noticeDescription=document.querySelector('#notice-description'),projectLicense=noticeText.textContent;let noticeData=null,noticeRequest=0;
-for(const button of document.querySelectorAll('.license-nav button'))button.addEventListener('click',async()=>{const selected=button.dataset.notice,request=++noticeRequest;for(const item of document.querySelectorAll('.license-nav button'))item.setAttribute('aria-pressed',String(item===button));const descriptions={project:'The Smart Jobseeker project license.',sqlcipher:'SQLCipher license text included with this project.',credits:'Attribution and license for incorporated code.',inventory:'A recorded dependency license inventory; it is a snapshot, not a complete set of license texts.'};noticeDescription.textContent=descriptions[selected] || '';if(selected==='project'){noticeText.textContent=projectLicense;return;}noticeText.textContent='Loading notice…';try{noticeData=noticeData || await api('/api/license-notices');if(request!==noticeRequest)return;noticeText.textContent=noticeData[selected] || 'This notice is unavailable.';}catch(error){if(request===noticeRequest)noticeText.textContent=`Notice could not be loaded: ${error.message}`;}});
+for(const button of document.querySelectorAll('.license-nav button'))button.addEventListener('click',async()=>{const selected=button.dataset.notice,request=++noticeRequest;for(const item of document.querySelectorAll('.license-nav button'))item.setAttribute('aria-pressed',String(item===button));const descriptions={project:'The Smart Jobseeker project license.',sqlcipher:'SQLCipher license text included with this project.',credits:'Credits and licenses for third-party code.',inventory:'Software included in this build. Some entries list only the license name.'};noticeDescription.textContent=descriptions[selected] || '';if(selected==='project'){noticeText.textContent=projectLicense;return;}noticeText.textContent='Loading notice…';try{noticeData=noticeData || await api('/api/license-notices');if(request!==noticeRequest)return;noticeText.textContent=noticeData[selected] || 'This notice is unavailable.';}catch(error){if(request===noticeRequest)noticeText.textContent=`Notice could not be loaded: ${error.message}`;}});
 document.querySelector('#settings-license').addEventListener('click',()=>licenseDialog.showModal());
-document.querySelector('.settings-nav a[href="#local-tools"]').addEventListener('click',()=>{document.querySelector('#local-tools').open=true;});
+
 
 const experiencePanel=document.querySelector('#experience-panel');
 const experienceForm=document.querySelector('#experience-form');

@@ -78,7 +78,7 @@ const context = {
   assert.equal(store.size, 0);
   Object.assign(nativeStatus,{engine:'Strata',model:'Muse-Glimmer',display_name:'Muse Glimmer 1.5 30B',requested_context_tokens:524288});
   await context.refreshNativeRuntimeStatus();
-  assert.match(nativeInfo.textContent, /Strata.*Muse Glimmer.*524,288.*xhigh/);
+  assert.match(nativeInfo.textContent, /Muse Glimmer.*Strata.*requested maximum.*524,288.*xhigh/);
   assert.ok(fileControls.every(control => control.hidden));
   assert.equal(fileControls[1].disabled, true);
   assert.doesNotMatch(nativeInfo.textContent, /Last check/);
