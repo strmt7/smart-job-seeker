@@ -255,6 +255,7 @@ pub(crate) fn render(
             python,
             screenshots,
             archive,
+            task,
             RehearsalVision::manual,
         );
     };
@@ -273,8 +274,13 @@ pub(crate) fn render(
         let guard = RehearsalVision::owned_guard(deadline);
         let (mut result, mut receipt) =
             crate::strata_runtime::rehearsal(attempt, task, &*guard, |session| {
-                render_archive(source, python, screenshots, archive, |browser_deadline| {
-                    RehearsalVision {
+                render_archive(
+                    source,
+                    python,
+                    screenshots,
+                    archive,
+                    task,
+                    |browser_deadline| RehearsalVision {
                         model: Some(crate::visual_review::RecordedModel::strata(
                             session,
                             guard.clone(),
@@ -282,8 +288,8 @@ pub(crate) fn render(
                         identity: json!({"engine":"Strata"}),
                         targets: Vec::new(),
                         deadline: browser_deadline.min(deadline),
-                    }
-                })
+                    },
+                )
             })?;
         if receipt["mode"] == "unused" {
             result["rehearsal"]["vision_model"] = Value::Null;
@@ -309,6 +315,7 @@ pub(crate) fn render(
             python,
             screenshots,
             prepared,
+            task,
             |deadline| RehearsalVision::native(native, deadline),
         ))
     });
@@ -329,6 +336,7 @@ pub(crate) fn render(
                 python,
                 screenshots,
                 prepared,
+                task,
                 RehearsalVision::manual,
             )?;
             result["model_admission"] =
@@ -427,6 +435,7 @@ fn render_archive<'a>(
     python: &Path,
     screenshots: &Path,
     prepared: PreparedArchive,
+    task: &str,
     create_vision: impl FnOnce(std::time::Instant) -> RehearsalVision<'a>,
 ) -> Result<Value, String> {
     use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
@@ -463,7 +472,21 @@ fn render_archive<'a>(
         {
             return Err("Saved page entry changed during setup".into());
         }
-        let mut parent = driver.open(&entry).map_err(|error| error.to_string())?;
+        let owner = task.to_owned();
+        let mut parent = driver
+            .open_recorded_with_progress(&entry, move || {
+                // Live advice only. A lost notice cannot change saved evidence.
+                let _ = crate::job_capture::report_phase(&owner, "checking_fields");
+            })
+            .map_err(|error| error.to_string())?;
+        let _ = crate::job_capture::report_phase(
+            task,
+            if source.rehearse {
+                "rehearsal"
+            } else {
+                "preview"
+            },
+        );
         // Keep the host's blocked inspection intact. Only the child can
         // receive entries, after the complete census and archive checks.
         let candidate = rehearsal.as_ref().is_some_and(|run| !run.halted)

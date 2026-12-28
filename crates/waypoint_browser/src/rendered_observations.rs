@@ -17,6 +17,27 @@ static OBSERVE: LazyLock<String> = LazyLock::new(|| {
 });
 
 impl CdpDriver {
+    /// Open an owned saved copy, notifying the caller once when its first
+    /// group of native field handles is available. The notice carries no
+    /// page content. Pages without a group do not report field progress.
+    /// # Errors
+    /// Requires an isolated rehearsal and propagates navigation and inspection errors.
+    #[cfg(windows)]
+    pub fn open_recorded_with_progress(
+        &mut self,
+        url: &str,
+        checking_fields: impl FnOnce() + Send + Sync + 'static,
+    ) -> Result<super::LiveForm, DriverError> {
+        use super::BrowserDriver;
+        if !matches!(self.browser, super::BrowserOwner::Rehearsal(_)) {
+            return Err(DriverError("Open a saved page copy first".into()));
+        }
+        self.first_field_group = Some(Box::new(checking_fields));
+        let form = self.open(url);
+        self.first_field_group = None;
+        form
+    }
+
     /// Resolve every node by its current browser ID. A label read also takes
     /// one structural control path per node. Never reuse results across reads.
     /// A protocol, cardinality or release failure invalidates the entire group.
@@ -51,6 +72,12 @@ impl CdpDriver {
             json!({"value":paths}),
         ];
         let objects = self.cdp.resolve_nodes(nodes, GROUP).map_err(derr)?;
+        #[cfg(windows)]
+        if objects.len() > 1 && paths.is_none() {
+            if let Some(notify) = self.first_field_group.take() {
+                notify();
+            }
+        }
         let (receiver, rest) = objects
             .split_first()
             .ok_or_else(|| DriverError("Missing field handle".into()))?;

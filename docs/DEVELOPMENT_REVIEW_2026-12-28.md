@@ -36,7 +36,10 @@ assessment. It did not revalidate every source line or run every suite.
    an aggregate report could not establish which changed answer it showed.
    The grader now links the observed warning to the stopped section,
    original control, invalidated answer and image. The failed journey
-   stays in the denominator.
+   stays in the denominator. The separate [preview recovery
+   check](g1/FIELD_INSPECTION_STOP_2026-12-28.md) stopped a running
+   inspection, reopened the cancelled record and previewed the same
+   saved page in a new attempt.
 3. **Evaluation.** The minimum exclusion inventory still contained five
    panels after further development. The focus, style and typing
    corpora now reproduce byte-for-byte and count as development exposure.

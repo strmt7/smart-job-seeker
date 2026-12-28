@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Fictional office preferences</title>
+<h1>Office preferences</h1>
+<form></form>
+<script>
+  const form = document.querySelector('form');
+  for (let index = 0; index < 130; index++) {
+    const row = document.createElement('div');
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.id = 'office-' + index;
+    label.htmlFor = input.id;
+    label.textContent = 'Office ' + (index + 1);
+    row.append(label, input);
+    form.append(row);
+  }
+</script>

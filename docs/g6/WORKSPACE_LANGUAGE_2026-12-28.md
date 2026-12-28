@@ -97,3 +97,36 @@ All 204 UI test files and the accessible-name inventory passed on this
 revision of the web files. Simulated responses exercised repeat saves,
 Greek details, consent, expiry, stale results and focus after edits.
 Reopening real persisted notes after an upgrade remains separate work.
+
+## Saved page preview and autofill
+
+The page preview now comes before the personal details and PDF choices.
+The separate autofill group explains when the app uses sample data. Its
+primary distinction is the action the user will take on a saved page.
+This follows the [GOV.UK button guidance](https://design-system.service.gov.uk/components/button/).
+The controls read **Preview saved page**, **PDFs to attach** and **Try
+autofill offline**. Stop distinguishes a preview, preparation and page
+copy. Moving to a different job keeps the original task and shows
+whose work would stop without displaying its selected files there.
+
+The first panel screenshots exposed a misleading state. A preview
+could already be running while both launch controls appeared available.
+The new test failed on that state before the fix. History and newly
+opened controls now follow the same running and recovery state.
+The final isolated browser run used the actual stylesheets and script
+with fictional responses. It verified that both controls were disabled,
+stopped a preview, checked both controls became available and opened
+the PDF picker. The panel fit at 768, 460, 390 and 320 CSS pixels.
+The picker also fit at 320. This was a component check at those widths,
+separate from the [compiled API run](../g1/FIELD_INSPECTION_STOP_2026-12-28.md).
+
+The first test setup lacked the browser configuration file. A later
+run reached its session deadline without a clean exit receipt and a
+diagnostic repeat located the wait in stylesheet injection. The
+[Playwright discussion](https://github.com/microsoft/playwright/issues/18207)
+describes similar symptoms without establishing the cause here.
+The fixture now uses normal stylesheet links with local responses.
+It needed an explicit UTF-8 declaration for the exact text check.
+The final worker reported cleanup and exited successfully. All 204
+UI test files, the accessible-name inventory and the updated preparation
+script's syntax check passed. The full model journey remains open.

@@ -1253,7 +1253,7 @@ pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
         return Err("This page copy is saving its report".into());
     }
     task.control.cancel.store(true, Ordering::Release);
-    Ok(json!({"ok":true,"stop_state":"requested"}))
+    Ok(json!({"ok":true,"stop_state":"requested","phase":progress.phase}))
 }
 
 /// Advances registered page-copy worker collection and cleanup/recovery state using the saved
@@ -1357,6 +1357,7 @@ fn read_progress_line(line: &str, task_id: &str) -> Option<&'static str> {
         "reading",
         "resources",
         "preview",
+        "checking_fields",
         "rehearsal",
         "saved",
     ]
@@ -1937,17 +1938,23 @@ fn run_request(
 }
 
 #[cfg(windows)]
-fn phase(request: &Request, name: &str) -> Result<(), String> {
+pub(crate) fn report_phase(task_id: &str, name: &str) -> Result<String, String> {
     use std::io::Write;
     let notice = serde_json::to_string(&WorkerProgress {
         phase: name,
-        task_id: &request.task_id,
+        task_id,
     })
     .map_err(|_| "Cannot encode capture progress")?;
     // Notify the supervisor before writing filesystem evidence. The receiver
     // leaves the terminal receipt on stdout and never reads these files.
     writeln!(std::io::stderr().lock(), "{PROGRESS_PREFIX}{notice}")
         .map_err(|_| "Cannot send capture progress")?;
+    Ok(notice)
+}
+
+#[cfg(windows)]
+fn phase(request: &Request, name: &str) -> Result<(), String> {
+    let notice = report_phase(&request.task_id, name)?;
     std::fs::write(
         request.destination.join(format!("phase-{name}.json")),
         notice,
@@ -2376,6 +2383,8 @@ mod tests {
         }
         control.observe_worker_progress(&valid, ID);
         assert_eq!(control.progress().unwrap().phase, "reading");
+        control.observe_worker_progress(&valid.replacen("reading", "checking_fields", 1), ID);
+        assert_eq!(control.progress().unwrap().phase, "checking_fields");
         control.publish().unwrap();
         control.observe_worker_progress(&valid.replacen("reading", "saved", 1), ID);
         assert_eq!(control.progress().unwrap().phase, "publishing");
@@ -2606,7 +2615,7 @@ mod tests {
                 )
                 .unwrap(),
             ),
-            "complete" | "interrupt" | "stop" => None,
+            "complete" | "interrupt" | "stop" | "inspection-stop" => None,
             _ => panic!("Select a fictional preparation scenario"),
         };
         let complete = matches!(scenario, "complete" | "interrupt");
@@ -2674,7 +2683,11 @@ mod tests {
             fs::create_dir_all(&archive).unwrap();
             // The load delay gives the app time to reopen and stop the offline browser.
             let delayed = b"<!doctype html><title>Fictional preparation fixture</title><script>const end = performance.now() + 12000; while (performance.now() < end) {}</script><h1>Fictional application</h1><label>Resume <input type=file></label>";
-            let pages: &[(&str, &str, &[u8])] = if complete {
+            let pages: &[(&str, &str, &[u8])] = if scenario == "inspection-stop" {
+                let inspection =
+                    include_str!("../tests/fixtures/preparation/field-inspection.html");
+                &[(url, "index.html", inspection.as_bytes())]
+            } else if complete {
                 &[
                     (
                         url,

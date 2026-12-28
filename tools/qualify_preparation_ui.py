@@ -883,6 +883,8 @@ def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
     for path in (
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
         REPO / "tools/strata_cancel_case.py", REPO / "tools/qualify_headless.py",
+        REPO / "tools/inspection_stop_case.py",
+        REPO / "apps/web_app/tests/fixtures/preparation/field-inspection.html",
         REPO / "apps/web_app/scripts/isolated-playwright.cjs",
         REPO / "apps/web_app/scripts/isolated-preparation.cjs",
         REPO / "tools/form_corpus.py", REPO / "tools/verify_grouped_pixels.py",
@@ -1162,7 +1164,8 @@ def native_paths(args):
     """Resolve the installed package and browser tooling for either native launcher."""
     if os.name != "nt":
         raise ValueError("Windows native qualification only")
-    if not args.package or (not getattr(args, "strata_cancel", False) and not all((args.node, args.playwright))):
+    api_only = getattr(args, "strata_cancel", False) or getattr(args, "inspection_stop", False)
+    if not args.package or (not api_only and not all((args.node, args.playwright))):
         raise ValueError("Native qualification requires --package, --node and --playwright")
     package, node, playwright = (value.resolve(strict=True) if value else None for value in
                                  (args.package, args.node, args.playwright))
@@ -1183,6 +1186,8 @@ def main():
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="extracted verified Windows app directory")
+    parser.add_argument("--inspection-stop", action="store_true",
+                        help="stop a saved 130-field preview, restart and verify recovery without inference")
     parser.add_argument("--node", type=Path)
     parser.add_argument("--playwright", type=Path, help="local playwright-core module")
     parser.add_argument("--model-directory", type=Path,
@@ -1230,6 +1235,9 @@ def main():
         parser.error("--strata-detail-zoom requires --strata")
     if args.strata_grouped_readback and not args.strata:
         parser.error("--strata-grouped-readback requires --strata")
+    if args.inspection_stop and (not args.package or any(
+            value for key, value in vars(args).items() if key not in {"inspection_stop", "package"})):
+        parser.error("--inspection-stop takes only --package")
     if args.strata_cancel:
         if any((args.fixture, args.corpus, args.case_id, args.source_directory,
                 args.candidate_snapshot, args.candidate_documents, args.preflight_only,
@@ -1349,6 +1357,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     shell = shutil.which("pwsh") or shutil.which("powershell")
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     cancel = getattr(args, "strata_cancel", False)
+    inspection_stop = getattr(args, "inspection_stop", False)
     strata = getattr(args, "strata", False)
     study = execution.study if execution else None
     if controller is None:
@@ -1363,7 +1372,11 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         raise ValueError("Strata requires an isolated rendered fictional case")
     rendered = (cancel or strata) and node is not None
     with_model = bool(model_directory) or strata
-    if cancel:
+    if inspection_stop:
+        if cancel or strata or args.fixture or model_directory or node or playwright or args.interrupt:
+            raise ValueError("Field inspection stop requires its own fictional preview")
+        scenario = "inspection-stop"
+    elif cancel:
         scenario = "strata-cancel-ui" if rendered else "strata-cancel"
     elif args.fixture:
         scenario = "history" if with_model else "history-review"
@@ -1426,7 +1439,11 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             runtime_env[key] = str(directory)
         runtime_env["WAYPOINT_WORKSPACE_DIR"] = str(root / "workspace")
         ui_seconds = 3930 if args.fixture and model_directory else 1800 if model_directory else 150
-        if cancel or strata:
+        if inspection_stop:
+            runtime_env["WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY"] = "1"
+            steps.append(("api", [sys.executable, "-B", str(REPO / "tools/inspection_stop_case.py")],
+                          runtime_env, 300, 6))
+        elif cancel or strata:
             runtime_env['SJS_STRATA_INSTALL'] = installed_directory()
             runtime_env.update(SJS_STRATA_REHEARSAL="1", WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY="1")
             if rendered:
@@ -1460,7 +1477,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         for name, command, environment, seconds, gib in steps:
             reserve = physical_reserve_bytes()
             memory_limit = gib * 2**30
-            if name in {"api", "rendered"} or (name == "ui" and strata):
+            if not inspection_stop and (name in {"api", "rendered"} or (name == "ui" and strata)):
                 # Keep the outer app + browser Job within current headroom. The
                 # nested worker independently checks Windows physical RAM.
                 available = available_physical_bytes()
@@ -1513,7 +1530,14 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             verify_strata_workspace(root, receipt)
             if receipt["playwright_sha256"] != digest(playwright / "package.json"):
                 raise RuntimeError("Playwright changed while preparing the frozen case")
-        if cancel:
+        if inspection_stop:
+            case = json.loads((root / "recovery.private.json").read_bytes())
+            expected = {"app_exit_code": 0, "workspace_listener_closed": True}
+            if (case["phase"] != "checking_fields" or case["terminal"] != "cancelled"
+                    or case["recovered_fields"] != 130 or case["task_id"] == case["fresh_task_id"]
+                    or case["before"] != expected or case["after"] != expected):
+                raise RuntimeError("Missing compiled preview stop and recovery evidence")
+        elif cancel:
             case = json.loads((root / "recovery.private.json").read_bytes())
             if rendered:
                 isolation = json.loads((root / "isolation.private.json").read_bytes())

@@ -17,9 +17,15 @@ const button = (root, text) => find(root, node => node.tag === 'button' && node.
 const status = root => find(root, node => node.attributes.role === 'status');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 function harness(api, onFinished, latest = () => null) {
-  const timers = [], window = {};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, performance, crypto: require('node:crypto').webcrypto, document: { createElement: tag => new Node(tag) }, setTimeout: callback => { timers.push(callback); } });
-  const element = (tag, text, style) => new Node(tag, text, style);
+  const timers = [], window = {}, buttons = [];
+  const element = (tag, text, style) => {
+    const node = new Node(tag, text, style);
+    if (tag === 'button') buttons.push(node);
+    return node;
+  };
+  const document = { createElement: element, querySelectorAll: selector => buttons.filter(node =>
+    node.isConnected && node.className.split(' ').some(name => selector === '.' + name)) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, performance, crypto: require('node:crypto').webcrypto, document, setTimeout: callback => { timers.push(callback); } });
   const sourceApi = async (route, body) => {
     if (route === '/api/job-source/status' && body?.job_id) return latest(body.job_id, body.completed_copy === true);
     return api(route, body);
@@ -84,7 +90,7 @@ function harness(api, onFinished, latest = () => null) {
   assert.deepEqual(letter.children.map(option => option.value), ['', 'saved-5002']);
   letter.value = 'saved-5002';
   letter.listeners.change();
-  await button(picker, 'Rehearse autofill').listeners.click();
+  await button(picker, 'Try autofill offline').listeners.click();
   assert.deepEqual(JSON.parse(JSON.stringify(submitted.selected_documents)), [
     {document_id: 'saved-204', role: 'cv', purpose: '', visual_attempt: checkId},
     {document_id: 'saved-5002', role: 'cover_letter', purpose: ''},
@@ -106,7 +112,7 @@ function harness(api, onFinished, latest = () => null) {
     throw Error(`Unexpected route ${route}`);
   });
   const preview = instance.actions('selected-job', 'saved-copy');
-  await button(preview, 'Rehearse autofill').listeners.click();
+  await button(preview, 'Try autofill offline').listeners.click();
   assert.equal(starts.length, 2);
   assert.deepEqual(starts[0], starts[1]);
   assert.match(starts[0].operation_key, /^[a-f0-9]{32}$/);
@@ -120,7 +126,7 @@ function harness(api, onFinished, latest = () => null) {
     refusals++;
     throw Object.assign(new Error('The saved copy changed.'), {httpStatus: 409});
   }).actions('selected-job', 'stale-copy');
-  await button(refused, 'Rehearse autofill').listeners.click();
+  await button(refused, 'Try autofill offline').listeners.click();
   assert.equal(refusals, 1);
   assert.equal(status(refused).textContent, 'The saved copy changed.');
 
@@ -133,7 +139,7 @@ function harness(api, onFinished, latest = () => null) {
       return {job_id: activeJob, task_id: 'older-task', status: 'complete'};
     });
     const action = owner.actions('selected-job', 'different-copy');
-    await button(action, 'Rehearse autofill').listeners.click();
+    await button(action, 'Try autofill offline').listeners.click();
     assert.match(status(action).textContent, /already has a page task running/);
     assert.deepEqual(active, ['older-task']);
   }
@@ -281,13 +287,13 @@ function harness(api, onFinished, latest = () => null) {
   await retry;
   assert(find(archived, node => node.textContent === 'Page · Section 12'));
 
-  for(const [enabled,action] of [[false,'Rehearse autofill'],[true,'Rehearse autofill'],[true,'Create recorded preview']]){
+  for(const [enabled,action] of [[false,'Try autofill offline'],[true,'Try autofill offline'],[true,'Preview saved page']]){
     let request;const instance=harness(async(route,body)=>{if(route.endsWith('/pending'))return {active:false};if(route.endsWith('/preview-start')){request=body;return {task_id:'history-task'};}if(route.endsWith('/status'))return {status:'complete',task_id:'history-task',job_id:'history-job'};throw Error('Unexpected history route');});
-    const controls=instance.actions('history-job','source');const label=find(controls,node=>node.tag==='label'&&node.children.some(child=>child.textContent==='Use checked career history'));const checkbox=label.children[0];assert.equal(Boolean(checkbox.checked),false);checkbox.checked=enabled;await button(controls,action).listeners.click();assert.equal(request.use_saved_history===true,enabled&&action==='Rehearse autofill');assert.equal(request.career_history,undefined);assert.equal(request.use_saved_contacts,undefined);
+    const controls=instance.actions('history-job','source');const label=find(controls,node=>node.tag==='label'&&node.children.some(child=>child.textContent==='Use checked career history'));const checkbox=label.children[0];assert.equal(Boolean(checkbox.checked),false);checkbox.checked=enabled;await button(controls,action).listeners.click();assert.equal(request.use_saved_history===true,enabled&&action==='Try autofill offline');assert.equal(request.career_history,undefined);assert.equal(request.use_saved_contacts,undefined);
   }
-  for(const [enabled,action] of [[false,'Rehearse autofill'],[true,'Rehearse autofill'],[true,'Create recorded preview']]){
+  for(const [enabled,action] of [[false,'Try autofill offline'],[true,'Try autofill offline'],[true,'Preview saved page']]){
     let request;const instance=harness(async(route,body)=>{if(route.endsWith('/pending'))return {active:false};if(route.endsWith('/preview-start')){request=body;return {task_id:'facts-task'};}if(route.endsWith('/status'))return {status:'complete',task_id:'facts-task',job_id:'facts-job'};throw Error('Unexpected facts route');});
-    const controls=instance.actions('facts-job','source');const label=find(controls,node=>node.tag==='label'&&node.children.some(child=>child.textContent==='Use reviewed qualifications'));const checkbox=label.children[0];assert.equal(Boolean(checkbox.checked),false);checkbox.checked=enabled;await button(controls,action).listeners.click();assert.equal(request.use_reviewed_facts===true,enabled&&action==='Rehearse autofill');assert.equal(request.facts,undefined);assert.equal(request.candidate_facts,undefined);
+    const controls=instance.actions('facts-job','source');const label=find(controls,node=>node.tag==='label'&&node.children.some(child=>child.textContent==='Use reviewed qualifications'));const checkbox=label.children[0];assert.equal(Boolean(checkbox.checked),false);checkbox.checked=enabled;await button(controls,action).listeners.click();assert.equal(request.use_reviewed_facts===true,enabled&&action==='Try autofill offline');assert.equal(request.facts,undefined);assert.equal(request.candidate_facts,undefined);
   }
   const factsOnly=harness(async()=>{}).preview({views:[],candidate_facts_current:false,rehearsal:{scope:'saved_candidate_materials',candidate_source:{contacts_selected:false,facts_selected:true,documents:[]}}},{});
   assert(find(factsOnly,node=>node.textContent.includes('Reviewed qualifications have changed')));
@@ -319,15 +325,15 @@ function harness(api, onFinished, latest = () => null) {
   const purpose=row=>find(row,node=>node.attributes['aria-label']==='Document purpose');
   assert.equal(file(rows.children[0]).children.length,4,'Only saved PDFs are offered');
   assert.equal(file(rows.children[0]).value,'','No automatic candidate selection');
-  await button(picker,'Rehearse autofill').listeners.click();
+  await button(picker,'Try autofill offline').listeners.click();
   assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/Choose a saved PDF/);
   file(rows.children[0]).value='one';add.listeners.click();file(rows.children[1]).value='two';
-  await button(picker,'Rehearse autofill').listeners.click();
+  await button(picker,'Try autofill offline').listeners.click();
   assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/only one CV/);
   purpose(rows.children[1]).value='cover_letter';purpose(rows.children[1]).listeners.change();
   add.listeners.click();const supporting=rows.children[2];purpose(supporting).value='supporting';purpose(supporting).listeners.change();file(supporting).value='three';
   const description=find(supporting,node=>node.tag==='input');assert.equal(supporting.children[2].hidden,false);
-  await button(picker,'Rehearse autofill').listeners.click();assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/Describe/);
+  await button(picker,'Try autofill offline').listeners.click();assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/Describe/);
   description.value='Professional registration';
   const search=find(picker,node=>node.attributes['aria-label']==='Find a saved PDF');search.value='letter';search.listeners.input();
   assert.equal(file(rows.children[0]).value,'one','Filtering retains an explicitly selected PDF');
@@ -338,7 +344,7 @@ function harness(api, onFinished, latest = () => null) {
   const linked = find(cvRow, node => node.attributes['aria-label'] === 'Saved visual check');
   assert.deepEqual(linked.children.map(option => option.value), ['', checkId]);
   linked.value = checkId;
-  await button(picker,'Rehearse autofill').listeners.click();
+  await button(picker,'Try autofill offline').listeners.click();
   assert.deepEqual(JSON.parse(JSON.stringify(selectedRequest.selected_documents)),[
     {document_id:'one',role:'cv',purpose:'',visual_attempt:checkId},{document_id:'two',role:'cover_letter',purpose:''},{document_id:'three',role:'supporting',purpose:'Professional registration'}]);
   assert.equal(selectedRequest.use_saved_contacts,undefined,'PDF-only mode never selects contacts');
@@ -355,14 +361,14 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(retainedCheck, node => node.textContent === 'Linked visual check has findings or incomplete checks.'));
   assert(find(retainedCheck, node => node.textContent === 'At least one linked visual check is from an earlier context.'));
   selectedRequest=undefined;file(rows.children[1]).value='one';
-  await button(picker,'Rehearse autofill').listeners.click();assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/only once/);
-  await button(picker,'Create recorded preview').listeners.click();assert.equal(selectedRequest.selected_documents,undefined,'Preview ignores rehearsal selection');
+  await button(picker,'Try autofill offline').listeners.click();assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/only once/);
+  await button(picker,'Preview saved page').listeners.click();assert.equal(selectedRequest.selected_documents,undefined,'Preview ignores rehearsal selection');
   button(supporting,'Remove').listeners.click();assert.equal(rows.children.length,2);
   const materials=harness(async()=>{}).preview({views:[],rehearsal:{scope:'saved_candidate_materials',candidate_source:{contacts_selected:false,documents:[{filename:'resume.pdf',selection:{role:'cv'}}]}}},{});
   assert(find(materials,node=>node.textContent==='This saved copy uses explicitly selected PDFs. Document content, layout, later steps and server validation still need review.'));
   assert(find(materials,node=>node.textContent==='CV · resume.pdf'));
 
-  for (const [enabled, action, expected] of [[false,'Rehearse autofill',false],[true,'Rehearse autofill',true],[true,'Create recorded preview',false]]) {
+  for (const [enabled, action, expected] of [[false,'Try autofill offline',false],[true,'Try autofill offline',true],[true,'Preview saved page',false]]) {
     let request;
     const instance=harness(async(route,body)=>{
       if(route.endsWith('/pending')) return {active:false};
@@ -371,13 +377,13 @@ function harness(api, onFinished, latest = () => null) {
       throw Error('Unexpected research UI route');
     });
     const controls=instance.actions('research-job','saved-record');
-    assert.equal(button(controls,action).className,'button-secondary');
+    assert.equal(button(controls,action).className,'button-secondary source-copy-start');
     find(controls,node=>node.tag==='label'&&node.children.some(child=>child.textContent==='Research technical issues online')).children[0].checked=enabled;
     await button(controls,action).listeners.click();
     assert.equal(request.public_research===true,expected);
-    assert.equal(request.rehearse===true,action==='Rehearse autofill');
+    assert.equal(request.rehearse===true,action==='Try autofill offline');
   }
-  for (const [enabled,action] of [[false,'Rehearse autofill'],[true,'Rehearse autofill'],[true,'Create recorded preview']]) {
+  for (const [enabled,action] of [[false,'Try autofill offline'],[true,'Try autofill offline'],[true,'Preview saved page']]) {
     let request;
     const instance=harness(async(route,body)=>{
       if(route.endsWith('/pending'))return {active:false};
@@ -389,7 +395,7 @@ function harness(api, onFinished, latest = () => null) {
     const option=find(controls,node=>node.tag==='label'&&node.children.some(child=>child.textContent==='Use saved contact details')).children[0];
     assert.equal(Boolean(option.checked),false);option.checked=enabled;
     await button(controls,action).listeners.click();
-    assert.equal(request.use_saved_contacts===true,enabled&&action==='Rehearse autofill');
+    assert.equal(request.use_saved_contacts===true,enabled&&action==='Try autofill offline');
     assert.equal(Object.keys(request).some(key=>['profile','email','contacts'].includes(key)),false);
   }
   const degraded=harness(async()=>{}).preview({views:[],rehearsal:{scope:'fictional_saved_form',public_research:[{source_status:{degraded:true},result:{status:'needs_review'}}]}},{});
@@ -1537,6 +1543,45 @@ function harness(api, onFinished, latest = () => null) {
   cancelled = true; await active.tick();
   assert.match(status(own).textContent, /^Stopped\./);
   assert.equal(button(own, 'Save another copy').disabled, false);
+
+  let stopTask;
+  const inspection = harness(async (route,body) => {
+    const identity = {task_id:'inspection', job_id:'b', preview:true};
+    if(route.endsWith('/pending'))return {...identity,active:true};
+    if(route.endsWith('/cancel')){
+      stopTask=body.task_id;
+      return {stop_state:'requested',phase:'checking_fields'};
+    }
+    if(route.endsWith('/status'))return stopTask
+      ? {...identity,status:'cancelled',kind:'recorded_preview',record_saved:true}
+      : {...identity,status:'running',phase:'checking_fields'};
+    throw Error('Unexpected route');
+  });
+  const priorActions=inspection.actions('a','previous');
+  const inspecting=inspection.create('b');
+  const elsewhere=inspection.create('a');
+  await settle();
+  assert.match(status(inspecting).textContent,/Checking the fields on the saved form/);
+  assert.equal(find(inspecting,node=>node.tag==='progress').value,2);
+  assert.match(status(elsewhere).textContent,/A preview is open for another job/);
+  assert.equal(button(elsewhere,'Stop preview').disabled,false);
+  const currentActions=inspection.actions('b','current');
+  const launches=[priorActions,currentActions].flatMap(root =>
+    [button(root,'Preview saved page'),button(root,'Try autofill offline')]);
+  assert(launches.every(node=>node.disabled));
+  assert(find(currentActions,node=>node.tag==='legend' && node.textContent==='Autofill options'));
+  assert(disclosureWith(currentActions,'PDFs to attach'));
+  const stopPreview=button(inspecting,'Stop preview');
+  await stopPreview.listeners.click();
+  assert.equal(stopTask,'inspection');
+  assert.match(status(elsewhere).textContent,/Stopping the preview for another job/);
+  assert.equal(button(elsewhere,'Stop preview').disabled,true);
+  assert.equal(stopPreview.disabled,true);
+  assert.match(status(inspecting).textContent,/Stopping the preview/);
+  await inspection.tick();
+  assert.match(status(inspecting).textContent,/^Stopped\./);
+  assert.equal(stopPreview.hidden,true);
+  assert(launches.every(node=>!node.disabled));
 
   const mismatch = harness(async route => route.endsWith('/pending') ? { active: true, task_id: 'expected', job_id: 'a' } : { task_id: 'wrong', job_id: 'a', status: 'complete' });
   const refused = mismatch.create('a'); await settle();

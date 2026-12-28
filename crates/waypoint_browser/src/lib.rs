@@ -825,6 +825,8 @@ pub struct CdpDriver {
     capture_sheet: Option<(String, String, String)>,
     captured_scope: Option<captured_frame::CapturedScope>,
     #[cfg(windows)]
+    first_field_group: Option<Box<dyn FnOnce() + Send + Sync>>,
+    #[cfg(windows)]
     mixed_frame: Option<captured_frame::MixedFrame>,
     review_identity: review_identity::Binding,
 }
@@ -2162,6 +2164,8 @@ impl CdpDriver {
             document_status: None,
             capture_sheet: None,
             captured_scope: None,
+            #[cfg(windows)]
+            first_field_group: None,
             #[cfg(windows)]
             mixed_frame: None,
             review_identity: Default::default(),

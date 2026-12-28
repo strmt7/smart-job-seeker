@@ -74,9 +74,11 @@ Keep a separate configuration directory for each document journey since
 both its snapshot and report require a new destination.
 The portable worker and replay suites passed 108 tests. Workspace Clippy passed.
 
+The [compiled preview check](FIELD_INSPECTION_STOP_2026-12-28.md) covers
+stopping during the reported inspection phase and reopening the same copy.
 The next measurement should vary answer length and retained answer count
-independently. Include cancellation during a lookup, a captured frame
-replacement and validation after reopening. Keep the matched refusal
+independently. Include cancellation inside an outstanding browser request
+and a captured frame replacement. Keep the matched refusal
 cases and verify the compiled Muse journey separately. A page may still
 change between reads. No result here establishes prevention of external
 writes on a live employer page.

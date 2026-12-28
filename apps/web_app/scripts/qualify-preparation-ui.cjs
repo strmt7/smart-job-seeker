@@ -461,7 +461,7 @@ async function qualify() {
       await page.getByLabel('Use checked career history',{exact:true}).check();
     }
     if (documentSelections.length) {
-      await page.getByText('Candidate PDFs',{exact:true}).click();
+      await page.getByText('PDFs to attach',{exact:true}).click();
       for (const [index, document] of documentSelections.entries()) {
         await page.getByRole('button',{name:'Add PDF',exact:true}).click();
         const row = page.locator('.source-document-row').nth(index);

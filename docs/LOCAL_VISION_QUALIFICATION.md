@@ -19,6 +19,7 @@ the full release matrix. Run GPU checks separately from builds.
 | Native identity across successive reveals | [Handler exercise](#consecutive-required-questions) | Original and changed controls, including hidden fields |
 | Approval or recovery across reveals | [Narrow workspace](#three-reviews-in-a-narrow-workspace) | Earlier values preserved, fresh approval, reopened records |
 | Saved job, interruption or redraw | [Workspace cases](#choosing-a-workspace-case) | Select the specific mutation and compare against an unchanged run |
+| Stop a preview during field inspection | [Compiled preview recovery](g1/FIELD_INSPECTION_STOP_2026-12-28.md) | Cancelled record, reopened copy, field sample and screenshot digest. No model required. |
 
 ## Career history suggestions
 

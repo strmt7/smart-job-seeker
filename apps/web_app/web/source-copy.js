@@ -10,7 +10,21 @@
   const state = { ...activity(null, null, false), active: false, cleanup: false };
   let client, monitor = null, recovering = null, recoveryError = null, finished;
   let savedReadTail = Promise.resolve();
-  const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
+  const phases = {
+    preparing: 'Getting the page and your selections ready…', starting: 'Starting the page copy…',
+    tools: 'Getting the browser ready…', reading: 'Reading the original page…',
+    resources: 'Saving images and other page files…', preview: 'Opening the saved page…',
+    checking_fields: 'Checking the fields on the saved form…', rehearsal: 'Checking autofill in the saved copy…',
+    saved: 'Finishing up…', publishing: 'Saving the report…',
+  };
+  const pageTasks = {
+    copy: { stop: 'Stop current copy', stopping: 'Stopping the page copy…',
+      other: 'Another job’s page copy is running. You can stop it here.', otherStop: 'Stopping the page copy for another job…' },
+    preview: { stop: 'Stop preview', stopping: 'Stopping the preview…',
+      other: 'A preview is open for another job. You can stop it here.', otherStop: 'Stopping the preview for another job…' },
+    preparation: { stop: 'Stop preparation', stopping: 'Stopping preparation…',
+      other: 'An application is being prepared for another job. You can stop it here.', otherStop: 'Stopping preparation for another job…' },
+  };
   /**
    * Renders all connected source-copy panels and removes detached views.
    * @returns {void}
@@ -18,6 +32,10 @@
   function publish() {
     for (const [node, view] of views) {
       if (node.isConnected) view.render(); else views.delete(node);
+    }
+    // History cards can outlive the job panel that started the active task.
+    for (const button of document.querySelectorAll('.source-copy-start')) {
+      button.disabled = state.active || state.cleanup;
     }
   }
   /**
@@ -1142,7 +1160,7 @@
    * @returns {{panel: HTMLElement, selection: function(): object[]}} Picker and validated selections in row order.
    */
   function documentPicker(jobId, { element: el, documents: getDocuments, api }) {
-    const panel=el('details','','source-document-picker'), summary=el('summary','Candidate PDFs'),
+    const panel=el('details','','source-document-picker'), summary=el('summary','PDFs to attach'),
       searchLabel=el('label','Find a saved PDF'), search=el('input'), list=el('div','','source-document-list'),
       add=el('button','Add PDF','button-secondary'), notice=el('p','','footnote');
     const pages = el('nav', '', 'multi-paging'), previous = el('button', 'Previous PDFs'),
@@ -1189,7 +1207,7 @@
         row.file.value = pinned?.id || '';
         if (selected && !pinned) row.resetCheck();
       }
-      add.disabled=rows.length>=16;summary.textContent=rows.length?`Candidate PDFs (${rows.length})`:'Candidate PDFs';
+      add.disabled=rows.length>=16;summary.textContent=rows.length?`PDFs to attach (${rows.length})`:'PDFs to attach';
     }
     add.addEventListener('click',()=>{
       if(rows.length>=16)return;
@@ -1284,8 +1302,10 @@
     previous.addEventListener('click', () => { page--; update(); if (previous.disabled) next.focus(); });
     next.addEventListener('click', () => { page++; update(); if (next.disabled) previous.focus(); });
     panel.addEventListener('toggle', () => { if (panel.open) update(); });
-    panel.append(summary,el('p','Choose PDFs for the offline rehearsal. You can link a saved visual check to each PDF.','footnote'),
-      searchLabel,notice,pages,list,add,el('p','Upload names: resume.pdf, cover-letter.pdf or supporting-N.pdf. Up to 16 PDFs, 10 MiB each and 64 MiB total. With PDFs selected, contacts stay empty unless you enable saved contact details.','footnote'));
+    panel.append(summary, el('p', 'You can include a saved visual check with each PDF.', 'footnote'),
+      searchLabel, notice, pages, list, add,
+      el('p', 'Up to 16 PDFs, 10 MiB each and 64 MiB in total. The saved form uses the filenames resume.pdf, cover-letter.pdf and supporting-N.pdf.', 'footnote'),
+      el('p', 'To fill in your contact details as well, select “Use saved contact details” above.', 'footnote'));
     return {panel,selection(){
       const result=rows.map(row=>({
         document_id:row.file.value,
@@ -1334,18 +1354,27 @@
     factsLabel.append(factsOption,dependencies.element('span','Use reviewed qualifications',''));
     factsLabel.title='Use reviewed qualification facts in the offline copy. Each answer keeps its sources and still requires factual, question and image checks.';
     const documents=documentPicker(jobId, dependencies);
-    root.append(contactLabel, historyLabel, factsLabel, documents.panel, researchLabel);
     const actions = dependencies.preparation
       ? [['Prepare offline for review', true]]
-      : [['Create recorded preview', false], ['Rehearse autofill', true]];
+      : [['Preview saved page', false], ['Try autofill offline', true]];
     for (const [label, rehearse] of actions) {
-      const button = dependencies.element('button', label, 'button-secondary');
+      const button = dependencies.element('button', label, 'button-secondary source-copy-start');
       button.type = 'button';
-      if (rehearse) button.title = 'Check supported fields in the offline saved copy using the chosen contact source';
+      button.disabled = state.active || state.cleanup;
+      if (rehearse) {
+        const options = dependencies.element('fieldset', '', 'autofill-options');
+        options.append(dependencies.element('legend', 'Autofill options'),
+          dependencies.element('p', 'Choose your details and PDFs or leave them out to try sample data. Nothing goes to the employer.', 'footnote'),
+          contactLabel, historyLabel, factsLabel, documents.panel, researchLabel);
+        root.append(options);
+        button.title = 'Try your selections on the saved copy. Nothing will be sent to the employer.';
+      } else {
+        button.title = 'Open the saved copy without filling in the form or using your details.';
+      }
       root.append(button);
       button.addEventListener('click', async () => {
-        if (state.active) {
-          status.textContent = 'Wait for the current page task to finish.';
+        if (state.active || state.cleanup) {
+          status.textContent = 'Wait for the current task to finish.';
           return;
         }
         client = dependencies.api;
@@ -1358,7 +1387,7 @@
           else if (state.job === jobId && state.error) status.textContent = state.error;
         } catch(error) { status.textContent=error.message; }
         finally {
-          button.disabled = false;
+          button.disabled = state.active || state.cleanup;
         }
       });
     }
@@ -1447,7 +1476,7 @@
       if (!value.record_saved) return 'Check the application record folder for available images.';
       const preview = value.result?.preview;
       const rehearsal = preview?.rehearsal;
-      const name = rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded preview';
+      const name = rehearsal ? 'Offline autofill check' : 'Page preview';
       let result = value.current_source === false ? `${name} saved for the earlier job link.` : `${name} saved in application records.`;
       const archiveIssue = preparationArchiveIssue(preview);
       const issues = reviewInputIssues(preview, reviewOptions(value));
@@ -1668,9 +1697,10 @@
       save.disabled = state.active || state.cleanup;
       const stopping = state.cancelling || Boolean(state.stopRequest);
       stop.hidden = !state.active; stop.disabled = stopping || !state.task || Boolean(state.result) || state.phase === 'publishing';
-      stop.textContent = state.preparation ? 'Stop preparation' : 'Stop current copy';
+      const task = state.preparation ? pageTasks.preparation : state.preview ? pageTasks.preview : pageTasks.copy;
+      stop.textContent = task.stop;
       progress.hidden = !state.active || !own;
-      progress.value=({preparing:0,starting:0,tools:0,reading:1,resources:2,preview:2,rehearsal:2,saved:3,publishing:3})[state.phase]??0;
+      progress.value=({preparing:0,starting:0,tools:0,reading:1,resources:2,preview:2,checking_fields:2,rehearsal:2,saved:3,publishing:3})[state.phase]??0;
       save.textContent = saved && saved.kind !== 'recorded_preview' ? 'Save another copy' : 'Save page copy';
       status.className = 'source-copy-status';
       const showResult = !(own && state.active) && saved?.status === 'complete';
@@ -1678,11 +1708,9 @@
       const messages = [];
       if (state.cleanup) messages.push('Recovering the previous attempt…');
       if (state.active) {
-        const phaseMessage = state.preview && state.phase === 'starting' ? 'Starting recorded preview…' : phases[state.phase] || 'Saving page copy…';
-        const activity = stopping
-          ? (state.preparation ? 'Stopping preparation…' : 'Stopping the background capture…')
-          : own ? phaseMessage : 'Another job’s page copy is running. You can stop it here.';
-        messages.push(activity);
+        const phaseMessage = state.preview && state.phase === 'starting' ? 'Opening the saved page…' : phases[state.phase] || 'Saving page copy…';
+        const activity = own ? phaseMessage : task.other;
+        messages.push(stopping ? (own ? task.stopping : task.otherStop) : activity);
         const selection = own ? state.preparation : null;
         if (selection?.source_attempt_id) {
           messages.push(`Source page record ${selection.source_attempt_id}.`);
@@ -1717,7 +1745,7 @@
         renderedResult = saved;
         findings.replaceChildren();
         if (saved.kind === 'recorded_preview') {
-          summary.textContent = saved.result?.preview?.rehearsal ? 'Offline autofill rehearsal' : 'Recorded page preview';
+          summary.textContent = saved.result?.preview?.rehearsal ? 'Offline autofill check' : 'Page preview';
           findings.append(previewView(saved.result?.preview, el, { api: client, jobId: job.id, attemptId: saved.attempt_id,
             inline:true, requiredInStatus:saved.status === 'complete' && saved.record_saved === true && saved.current_source === true,
             ...reviewOptions(saved) }));
