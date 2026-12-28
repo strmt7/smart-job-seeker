@@ -1347,16 +1347,30 @@ impl Store {
         Ok(())
     }
 
-    /// Returns saved application URLs keyed by job identity only when source and canonical listing
-    /// URL still match.
+    // Older databases may contain a link to a different job on the same
+    // publisher host. Recheck both the dashboard and single-job reads.
+    fn bound_route(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
+        let listing: String = row.get(0)?;
+        let route: String = row.get(1)?;
+        Ok(
+            waypoint_domain::posting_identity::bound_application_url(&listing, &route)
+                .map(String::from),
+        )
+    }
+
+    /// Returns saved application URLs keyed by job identity only when the
+    /// source, current listing and publisher path still match.
     /// # Errors
     /// Reports a database query or stored-row decoding failure.
     pub fn job_application_routes(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, rusqlite::Error> {
-        let mut stmt = self.conn.prepare("SELECT r.job_id,r.application_url FROM job_application_routes r JOIN jobs j ON j.id=r.job_id AND j.source=r.source AND j.canonical_url=r.listing_url")?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect()
+        let mut stmt = self.conn.prepare("SELECT r.listing_url,r.application_url,r.job_id FROM job_application_routes r JOIN jobs j ON j.id=r.job_id AND j.source=r.source AND j.canonical_url=r.listing_url")?;
+        let rows = stmt.query_map([], |row| {
+            let id: String = row.get(2)?;
+            Ok(Self::bound_route(row)?.map(|route| (id, route)))
+        })?;
+        rows.filter_map(Result::transpose).collect()
     }
 
     /// Returns the application URL bound to the current saved listing, or None if no binding
@@ -1368,7 +1382,7 @@ impl Store {
         id: &JobIdentityId,
     ) -> Result<Option<String>, rusqlite::Error> {
         use rusqlite::OptionalExtension;
-        self.conn.query_row("SELECT r.application_url FROM job_application_routes r JOIN jobs j ON j.id=r.job_id AND j.source=r.source AND j.canonical_url=r.listing_url WHERE r.job_id=?1", [id.as_str()], |row| row.get(0)).optional()
+        self.conn.query_row("SELECT r.listing_url,r.application_url FROM job_application_routes r JOIN jobs j ON j.id=r.job_id AND j.source=r.source AND j.canonical_url=r.listing_url WHERE r.job_id=?1", [id.as_str()], Self::bound_route).optional().map(Option::flatten)
     }
 
     /// Read one job back by identity. Additive read API used by the pipeline

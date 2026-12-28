@@ -74,6 +74,48 @@ fn board_listing(url: &Url) -> Option<(&str, &str)> {
     (!board.is_empty() && !posting.is_empty() && !posting.contains('/')).then_some((board, posting))
 }
 
+/// Checks a publisher-supplied application link against its saved listing.
+/// On shared posting hosts the organization and posting path must both
+/// survive. The suffix is provider-defined. This does not establish that
+/// the route is live or authorize a network request.
+pub fn bound_application_url(listing: &str, application: &str) -> Option<Url> {
+    if application.len() > 2048 {
+        return None;
+    }
+    let listing = public_listing_url(listing)?;
+    let application = public_listing_url(application)?;
+    if listing.origin() != application.origin()
+        || application.query().is_some()
+        || application.fragment().is_some()
+    {
+        return None;
+    }
+    if matches!(
+        listing.host_str()?,
+        "jobs.ashbyhq.com" | "jobs.lever.co" | "jobs.eu.lever.co"
+    ) {
+        let (board, posting) = board_listing(&listing)?;
+        if !is_board_name(board)
+            || !posting
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return None;
+        }
+        let suffix = application
+            .path()
+            .strip_prefix(listing.path().trim_end_matches('/'))?
+            .strip_prefix('/')?;
+        if suffix.trim_end_matches('/').is_empty()
+            || suffix.contains('%')
+            || application.path().contains("//")
+        {
+            return None;
+        }
+    }
+    Some(application)
+}
+
 /// Returns the board and UUID-shaped posting segments of an Ashby jobs URL,
 /// or None for a different host/path shape. Does not independently check
 /// URL scheme or board-name validity.
@@ -160,7 +202,28 @@ pub fn posting_namespace(raw: &str, source: &str, identifier: &str) -> Option<Po
 
 #[cfg(test)]
 mod tests {
-    use super::same_identity_text;
+    use super::{bound_application_url, same_identity_text};
+
+    #[test]
+    fn shared_application_hosts_bind_both_path_segments() {
+        for host in ["jobs.ashbyhq.com", "jobs.lever.co", "jobs.eu.lever.co"] {
+            let listing = format!("https://{host}/example/12");
+            let valid = format!("{listing}/steps/start");
+            assert!(bound_application_url(&format!("{listing}/"), &valid).is_some());
+            for path in [
+                "example/123/apply",
+                "other/12/apply",
+                "example/12/",
+                "example/12/../13/apply",
+                "example/12/%2F..%2F13",
+                "example/12//start",
+            ] {
+                assert!(
+                    bound_application_url(&listing, &format!("https://{host}/{path}")).is_none()
+                );
+            }
+        }
+    }
 
     #[test]
     fn identity_text_accepts_canonical_spellings_and_preserves_distinct_wording() {

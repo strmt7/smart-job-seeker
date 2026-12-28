@@ -1094,15 +1094,30 @@ fn ashby_application_route_is_refreshed_and_bound_to_listing() {
             .map(String::as_str),
         Some("https://jobs.ashbyhq.com/ashby/fixture/application")
     );
+    // Simulate an existing database written before shared-host validation.
+    let other = "https://jobs.ashbyhq.com/ashby/fixture2/application";
+    ws.store
+        .set_job_application_route(
+            &job.id,
+            "ashby",
+            job.canonical_url.as_deref().unwrap(),
+            Some(other),
+        )
+        .unwrap();
+    assert!(ws.job_application_routes().unwrap().is_empty());
+    assert_eq!(ws.job_application_route(&job.id).unwrap(), None);
+    let same_host = StaticFetcher::default().route(ASHBY_URL, &payload(other));
+    assert_eq!(ws.discover(&targets, &same_host, 101).unchanged, 1);
+    assert!(ws.job_application_routes().unwrap().is_empty());
     let fetcher =
         StaticFetcher::default().route(ASHBY_URL, &payload("https://other.example/apply"));
-    assert_eq!(ws.discover(&targets, &fetcher, 101).unchanged, 1);
+    assert_eq!(ws.discover(&targets, &fetcher, 102).unchanged, 1);
     assert!(ws.job_application_routes().unwrap().is_empty());
     let fetcher = StaticFetcher::default().route(
         ASHBY_URL,
         &payload("https://jobs.ashbyhq.com/ashby/fixture/application"),
     );
-    ws.discover(&targets, &fetcher, 102);
+    ws.discover(&targets, &fetcher, 103);
     let mut changed = job.clone();
     changed.source = "user_supplied_url".into();
     ws.store.upsert_job(&changed).unwrap();

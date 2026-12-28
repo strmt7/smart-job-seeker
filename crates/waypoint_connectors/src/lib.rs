@@ -505,25 +505,10 @@ fn normalized_locations<'a>(values: impl Iterator<Item = &'a str>) -> String {
 }
 
 fn safe_application_url(listing: &str, application: &str) -> Option<String> {
-    if application.len() > 2048 || !is_public_host_url(listing) || !is_public_host_url(application)
-    {
+    if !is_public_host_url(listing) || !is_public_host_url(application) {
         return None;
     }
-    let listing = url::Url::parse(listing).ok()?;
-    let application = url::Url::parse(application).ok()?;
-    if listing.scheme() != "https"
-        || application.scheme() != "https"
-        || listing.origin() != application.origin()
-        || !listing.username().is_empty()
-        || listing.password().is_some()
-        || !application.username().is_empty()
-        || application.password().is_some()
-        || application.query().is_some()
-        || application.fragment().is_some()
-    {
-        return None;
-    }
-    Some(application.to_string())
+    waypoint_domain::posting_identity::bound_application_url(listing, application).map(String::from)
 }
 
 fn fully_remote(workplace_type: &str) -> Option<bool> {
@@ -610,15 +595,11 @@ pub fn parse_lever_board(
                     .is_some_and(|id| !id.is_empty() && Some(id) == job.requisition_id.as_deref())
                 && segments.next().is_none()
         });
-        let Some(listing) = listing else {
+        if listing.is_none() {
             return Err(ConnectorError::Parse(
                 "Lever returned a listing outside the requested feed or posting ID".into(),
             ));
-        };
-        let listing_path = format!("{}/", listing.path());
-        job.application_url = job.application_url.take().filter(|url| {
-            url::Url::parse(url).is_ok_and(|parsed| parsed.path().starts_with(&listing_path))
-        });
+        }
         if feed == "lever-eu" {
             job.identity = identity_key(&namespace, job.requisition_id.as_deref(), &job.source_url);
             job.employer_namespace.clone_from(&namespace);
@@ -860,6 +841,25 @@ pub fn is_employer_board(source: &str, board: &str) -> bool {
 pub fn board_for_listing(source: &str, listing: &str) -> Option<(&'static str, String)> {
     let url = public_listing_url(listing)?;
     board_for_url(source, &url)
+}
+
+/// Extracts the board and positive public post ID from a hosted Greenhouse
+/// URL. Rejects conflicting gh_jid values. Does not verify availability.
+pub fn greenhouse_posting(address: &str) -> Option<(String, u64)> {
+    let url = public_listing_url(address)?;
+    let (_, board) = board_for_url("greenhouse", &url)?;
+    let (_, resource) = url.path().strip_prefix('/')?.split_once('/')?;
+    let id = resource.strip_prefix("jobs/")?.trim_end_matches('/');
+    if id.is_empty()
+        || !id.bytes().all(|byte| byte.is_ascii_digit())
+        || url
+            .query_pairs()
+            .any(|(key, value)| key == "gh_jid" && value != id)
+    {
+        return None;
+    }
+    let posting = id.parse::<u64>().ok().filter(|id| *id > 0)?;
+    Some((board, posting))
 }
 
 fn board_for_url(source: &str, url: &url::Url) -> Option<(&'static str, String)> {
@@ -1287,6 +1287,8 @@ mod tests {
             Some("https://jobs.ashbyhq.com/example/123/application")
         );
         for invalid in [
+            "https://jobs.ashbyhq.com/example/1234/application",
+            "https://jobs.ashbyhq.com/other/123/application",
             "http://jobs.ashbyhq.com/example/123/application",
             "https://other.example/application",
             "https://jobs.ashbyhq.com/application?token=secret",

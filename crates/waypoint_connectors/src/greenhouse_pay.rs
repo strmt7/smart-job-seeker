@@ -1,10 +1,9 @@
 //! Selected-posting pay disclosures from the public Greenhouse Job Board API.
-use crate::{board_for_url, description, published_salary, ConnectorError};
+use crate::{description, published_salary, ConnectorError};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use url::Url;
 use waypoint_domain::compensation::{GreenhousePay, GreenhouseRange};
-use waypoint_domain::posting_identity::public_listing_url;
 use waypoint_policy::{Operation, PermissionRegistry};
 
 pub struct Listing {
@@ -48,19 +47,7 @@ impl Listing {
         if source != "greenhouse" {
             return None;
         }
-        let url = public_listing_url(address)?;
-        let (_, board) = board_for_url(source, &url)?;
-        let (_, resource) = url.path().strip_prefix('/')?.split_once('/')?;
-        let id = resource.strip_prefix("jobs/")?.trim_end_matches('/');
-        if id.is_empty()
-            || !id.bytes().all(|byte| byte.is_ascii_digit())
-            || url
-                .query_pairs()
-                .any(|(key, value)| key == "gh_jid" && value != id)
-        {
-            return None;
-        }
-        let posting = id.parse::<u64>().ok().filter(|id| *id > 0)?;
+        let (board, posting) = crate::greenhouse_posting(address)?;
         Some(Self {
             address: address.to_owned(),
             board,

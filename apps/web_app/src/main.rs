@@ -3,6 +3,8 @@
 mod answer_task;
 mod application_check;
 mod application_check_routes;
+#[cfg(all(test, windows, feature = "sqlcipher"))]
+mod application_destination_sample;
 pub mod application_email;
 mod ats_check;
 mod ats_check_routes;

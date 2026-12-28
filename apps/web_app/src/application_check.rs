@@ -622,6 +622,72 @@ fn append_page_advice(
     Ok(receipt)
 }
 
+// Only the observed host move may retain the matching public post
+// number in a query. Do not copy arbitrary tracking or user parameters.
+fn greenhouse_migration(base: &Url, reached: &Url) -> bool {
+    if base.host_str() != Some("boards.greenhouse.io")
+        || reached.host_str() != Some("job-boards.greenhouse.io")
+        || base.path() != reached.path()
+        || base.fragment().is_some()
+        || reached.fragment().is_some()
+        || waypoint_domain::posting_identity::public_listing_url(reached.as_str()).is_none()
+    {
+        return false;
+    }
+    let Some((_, post)) = waypoint_connectors::greenhouse_posting(base.as_str()) else {
+        return false;
+    };
+    let expected = format!("gh_jid={post}");
+    [base, reached]
+        .iter()
+        .all(|url| url.query().is_none_or(|query| query == expected))
+}
+
+// Recognized shared boards can host unrelated employers and vacancies.
+// Preserve the posting across link discovery and redirect inspection.
+// Unknown site layouts still require the generic navigation and review checks.
+fn posting_changed(base: &Url, reached: &Url) -> bool {
+    if base == reached || base.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = base.host_str() else {
+        return false;
+    };
+    match host {
+        "jobs.ashbyhq.com" | "jobs.lever.co" | "jobs.eu.lever.co" => {
+            let mut segments = base.path_segments().into_iter().flatten();
+            let (Some(board), Some(id)) = (segments.next(), segments.next()) else {
+                return true;
+            };
+            let mut listing = base.clone();
+            listing.set_path(&format!("/{board}/{id}"));
+            listing.set_query(None);
+            listing.set_fragment(None);
+            let mut candidate = reached.clone();
+            candidate.set_fragment(None);
+            if candidate == listing && !id.is_empty() {
+                return false;
+            }
+            waypoint_domain::posting_identity::bound_application_url(
+                listing.as_str(),
+                candidate.as_str(),
+            )
+            .is_none()
+        }
+        "boards.greenhouse.io" | "job-boards.greenhouse.io" | "job-boards.eu.greenhouse.io" => {
+            let same_site =
+                base.origin() == reached.origin() || greenhouse_migration(base, reached);
+            let posting =
+                |url: &Url| waypoint_connectors::greenhouse_posting(url.as_str()).is_some();
+            !same_site
+                || !posting(base)
+                || !posting(reached)
+                || base.path().trim_end_matches('/') != reached.path().trim_end_matches('/')
+        }
+        _ => false,
+    }
+}
+
 // Follow only one unambiguous same-origin link. In particular, never navigate
 // a URL that looks like a final submit action or contains query parameters.
 // A simple fragment route may identify an in-page application section.
@@ -664,6 +730,7 @@ fn application_destination_with_external(
             || !candidate.username().is_empty()
             || candidate.password().is_some()
             || candidate == base
+            || posting_changed(&base, &candidate)
             || !waypoint_connectors::is_public_host_url(candidate.as_str())
             || ["submit", "complete", "confirm", "finish", "send"]
                 .iter()
@@ -713,14 +780,28 @@ pub(crate) fn vetted_application_destination(
 
 /// A redirect has already occurred in Chromium. Decide only whether its final
 /// destination is eligible for inspection; this cannot police prior hops.
-fn eligible_external_redirect(original: &str, current: &str, allow_external: bool) -> bool {
-    allow_external
-        && Url::parse(original)
-            .ok()
-            .zip(Url::parse(current).ok())
-            .is_some_and(|(a, b)| a.origin() != b.origin())
-        && application_destination_with_external(original, &[current.to_owned()], true).as_deref()
-            == Some(current)
+/// Requires explicit external inspection and an approved public source.
+pub(crate) fn eligible_external_redirect(
+    original: &str,
+    current: &str,
+    allow_external: bool,
+) -> bool {
+    if !allow_external {
+        return false;
+    }
+    let (Ok(base), Ok(reached)) = (Url::parse(original), Url::parse(current)) else {
+        return false;
+    };
+    if base.origin() == reached.origin() || reached.as_str() != current {
+        return false;
+    }
+    if greenhouse_migration(&base, &reached) {
+        return waypoint_workspace::default_registry()
+            .check_public_route("greenhouse", waypoint_policy::Operation::Read)
+            .is_ok();
+    }
+    application_destination_with_external(original, &[current.to_owned()], true).as_deref()
+        == Some(current)
 }
 
 /// Returns a manual identity-review notice when the reached address differs from the original but
@@ -807,6 +888,18 @@ fn email_contact_note(
     email_contact_note_from_inventory(&email_contact_inventory(links, page_text))
 }
 
+// The final optional webauthn token follows the field purpose. These are
+// advisory signals only. They neither select an answer nor authorize input.
+pub(crate) fn autocomplete_purpose(hint: Option<&str>) -> Option<&str> {
+    let mut tokens = hint?.split_ascii_whitespace().rev();
+    let last = tokens.next()?;
+    if last.eq_ignore_ascii_case("webauthn") {
+        tokens.next()
+    } else {
+        Some(last)
+    }
+}
+
 fn classify_fields(
     fields: &[waypoint_applications::form_mapping::FormField],
     followed: bool,
@@ -825,19 +918,14 @@ fn classify_fields(
         .any(|field| matches!(field.field_type, FormFieldType::File));
     let email = fields.iter().any(|field| {
         matches!(field.field_type, FormFieldType::Email)
-            || field.autocomplete.as_deref().is_some_and(|hint| {
-                hint.split_ascii_whitespace()
-                    .last()
-                    .is_some_and(|part| part.eq_ignore_ascii_case("email"))
-            })
+            || autocomplete_purpose(field.autocomplete.as_deref())
+                .is_some_and(|part| part.eq_ignore_ascii_case("email"))
     });
     let name = fields.iter().any(|field| {
-        field.autocomplete.as_deref().is_some_and(|hint| {
-            hint.split_ascii_whitespace().last().is_some_and(|part| {
-                ["name", "given-name", "family-name"]
-                    .iter()
-                    .any(|token| part.eq_ignore_ascii_case(token))
-            })
+        autocomplete_purpose(field.autocomplete.as_deref()).is_some_and(|part| {
+            ["name", "given-name", "family-name"]
+                .iter()
+                .any(|token| part.eq_ignore_ascii_case(token))
         })
     });
     let mut signals = Vec::new();
@@ -946,6 +1034,9 @@ pub(crate) fn start_bound(
             // File URLs have opaque origins, so even two parses of the same
             // fixture URL need an exact-URL equality check first.
             let redirected_external = original != reached && original.origin() != reached.origin();
+            if posting_changed(&original, &reached) {
+                return Ok(("The page no longer matches the saved job link. Check the employer and position before continuing.".into(), true));
+            }
             if redirected_external {
                 if !eligible_external_redirect(&url, &current, allow_external) {
                     return Ok((
@@ -1035,6 +1126,9 @@ pub(crate) fn start_bound(
                         return Ok(("The application link redirected to another site; review the destination manually.".into(), true));
                     }
                     let requested = Url::parse(&destination).map_err(|e| e.to_string())?;
+                    if posting_changed(&requested, &final_parsed) {
+                        return Ok(("The application link opened a different page. Check the employer and position before continuing.".into(), true));
+                    }
                     application_redirect_warning =
                         application_redirect_notice(&requested, &final_parsed);
                     inspected_url = displayable_inspected_url(&destination, &final_url);
@@ -1331,6 +1425,41 @@ mod tests {
         acknowledge, application_destination, classify_fields, displayable_inspected_url, poll,
         report_inspected_page, visual_page_advice, CheckOptions, CheckResult, Task, STATE,
     };
+
+    #[test]
+    fn shared_host_links_keep_the_same_post_even_when_a_label_is_vetted() {
+        for (base, good, wrong) in [
+            (
+                "https://jobs.lever.co/firm/one",
+                "/firm/one/apply",
+                "/firm/two/apply",
+            ),
+            (
+                "https://jobs.eu.lever.co/firm/one",
+                "/firm/one/apply",
+                "/other/one/apply",
+            ),
+            (
+                "https://jobs.ashbyhq.com/firm/one",
+                "/firm/one/application",
+                "/firm/one2/application",
+            ),
+            (
+                "https://job-boards.greenhouse.io/firm/jobs/12",
+                "#apply",
+                "/firm/jobs/123#apply",
+            ),
+        ] {
+            let listing = url::Url::parse(base).unwrap();
+            let target = listing.join(good).unwrap();
+            let changed = listing.join(wrong).unwrap();
+            assert!(!super::posting_changed(&listing, &target));
+            assert!(super::posting_changed(&target, &changed));
+            assert!(application_destination(base, &[good.into()]).is_some());
+            let links = [changed.to_string()];
+            assert!(super::vetted_application_destination(base, &links, &links, true).is_none());
+        }
+    }
 
     #[test]
     fn obstacle_summary_reports_known_signals_without_echoing_page_content() {
@@ -2924,6 +3053,13 @@ mod tests {
             pattern: None,
             autocomplete: autocomplete.map(str::to_owned),
         };
+        let contact = field(
+            "#contact",
+            FormFieldType::Text,
+            Some("section-a EMAIL webauthn"),
+        );
+        let (message, manual) = classify_fields(&[contact], false);
+        assert!(manual && message.contains("email"));
         let fields = vec![
             field("#email", FormFieldType::Email, None),
             field("#upload", FormFieldType::File, None),
@@ -3183,6 +3319,31 @@ mod tests {
             true
         )
         .is_none());
+    }
+
+    #[test]
+    fn hosted_migration_keeps_one_exact_public_post_and_explicit_external_choice() {
+        let old = "https://boards.greenhouse.io/example/jobs/123?gh_jid=123";
+        let new = "https://job-boards.greenhouse.io/example/jobs/123";
+        let expected = format!("{new}?gh_jid=123");
+        assert!(super::eligible_external_redirect(old, &expected, true));
+        assert!(!super::eligible_external_redirect(old, &expected, false));
+        assert!(super::eligible_external_redirect(old, new, true));
+        for other in [
+            format!("{new}?gh_jid=123&extra=1"),
+            format!("{new}?gh_jid=124"),
+            format!("{new}?gh_jid=123&gh_jid=123"),
+            format!("{new}#apply"),
+            new.replace("example", "other"),
+            new.replace("123", "124"),
+            new.replace("https:", "http:"),
+            new.replace(".io/", ".io:8443/"),
+        ] {
+            assert!(
+                !super::eligible_external_redirect(old, &other, true),
+                "{other}"
+            );
+        }
     }
 
     #[test]
