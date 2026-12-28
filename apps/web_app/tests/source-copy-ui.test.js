@@ -726,8 +726,31 @@ function harness(api, onFinished, latest = () => null) {
     }});
     await button(compact,'View compact copy').listeners.click();
     assert.equal(find(compact,node => node.tag==='img').alt,'Saved view of compact copy');
+    assert.equal(button(compact,'View compact copy').attributes['aria-current'],'true');
     await button(compact,'View full page').listeners.click();
     assert.equal(find(compact,node => node.tag==='img').alt,'Saved view of page');
+    assert.equal(button(compact,'View compact copy').attributes['aria-current'],'false');
+    assert.equal(button(compact,'View full page').attributes['aria-current'],'true');
+    find(compact,node => node.tag==='img').listeners.error();
+    assert.equal(button(compact,'View full page').attributes['aria-current'],'false');
+    const key = {sections:['Home address'],label:'City'};
+    const added = {sections:['Home address'],label:'Country'};
+    const extra = {...twoViews,matched_count:1,native_revalidated:true,native_incomplete:false,
+      extra_native_count:1,extra_visual_count:1,comparisons:[{key,status:'matched'}],
+      native_rows:[key,added].map(key => ({answer:{key,value:'private answer'}})),
+      visual:{phase:'final_review',observations:[key,added]},
+      reason:'The summary and the prepared answers cover different fields'};
+    const unexpected = summaryPreview(false,extra);
+    assert(find(unexpected,n=>n.textContent==='Check the extra field in the saved summary (Home address · Country).'));
+    assert(!find(unexpected,n=>n.textContent.includes('private answer')));
+    for (const change of [{native_revalidated:false},{extra_visual_count:0},{native_rows:[{},{}]},
+      {visual:{...extra.visual,observations:[key,{...added,sections:['Office']}]}}]) {
+      const uncertain = summaryPreview(false,{...extra,...change});
+      assert(find(uncertain,n=>n.textContent==='Check the extra field in the saved summary.'));
+      assert(!find(uncertain,n=>n.textContent.includes('Home address · Country')));
+    }
+    const repeated = summaryPreview(false,{...twoViews,comparisons:[{key,status:'native_label_ambiguous'}]});
+    assert(find(repeated,n=>n.textContent==='Home address · City · This field appears more than once in the saved summary. Check each answer.'));
     for (const change of [{overview_image:reading},{document_phase:{phase:'other_screen'}},
       {reading_image:{...reading,source_sha256:'e'.repeat(64)}},{reading_image:{...reading,image:terminal.image}}]) {
       const stale = summaryPreview(false,{...twoViews,...change});
@@ -775,6 +798,16 @@ function harness(api, onFinished, latest = () => null) {
     native_revalidated:true,native_incomplete:false,comparisons:[]};
   const checkedSummary = summaryPreview(true,verifiedRecord);
   assert(find(checkedSummary,node => node.textContent==='Summary answers verified'));
+  const compactReview = {...verifiedRecord,document_image:{scope:'scrolling_root',width:1280,height:1056},
+    reading_image:{layout:'white_gap_v1',source_sha256:digest,image:'0006.png',sha256:'b'.repeat(64)},
+    document_phase:{phase:'final_review'},visual:{phase:'final_review'}};
+  const loaded = (change, imageVerified) => summaryPreview(true,{...compactReview,...change},{},isolatedReplay,
+    undefined,{source:{scope:'fictional_saved_form'},imageVerified});
+  assert(find(loaded({},true),n=>n.textContent==='Summary answers verified'));
+  for (const bad of [loaded({}),loaded({},false),loaded({reading_image:null},true),
+    loaded({visual:{phase:'other_screen'}},true),loaded({document_phase:{phase:'unclear'}},true)]) {
+    assert(!find(bad,n=>n.textContent==='Summary answers verified'));
+  }
   assert(find(checkedSummary,node => node.textContent==='2 of 2 prepared answers verified in the saved summary.'));
   const mixedSummary = (verifiedParent, imageVerified) => {
     const panel = harness(async () => {}).preview({

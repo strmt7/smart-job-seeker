@@ -49,6 +49,41 @@
     const sections = Array.isArray(key.sections) ? key.sections.filter(s => typeof s === 'string') : [];
     return [...sections, key.label].join(' · ').slice(0, 500);
   }
+  /** Name unexpected fields only when both saved readings agree on their full paths.
+   * This is display text only. Never infer verification or expose answer values here.
+   */
+  function extraFieldNotice(summary) {
+    const extra = count(summary.extra_native_count);
+    if (!extra) return 'Some fields in the screenshot don’t match the prepared answers. Check the saved page.';
+    const fallback = extra === 1 ? 'Check the extra field in the saved summary.'
+      : `Check the ${extra} extra fields in the saved summary.`;
+    const visual = summary.visual?.observations;
+    if (summary.native_revalidated !== true || summary.native_incomplete !== false
+        || summary.visual?.phase !== 'final_review' || extra !== summary.extra_visual_count
+        || !Array.isArray(summary.native_rows) || !Array.isArray(visual)
+        || !Array.isArray(summary.comparisons) || !summary.comparisons.length
+        || summary.comparisons.length !== summary.expected_count
+        || summary.comparisons.some(item => item?.status !== 'matched')) return fallback;
+    // Require exact spelling here. Leave any normalization to the authoritative comparison.
+    const path = key => typeof key?.label === 'string' && key.label.trim()
+      && Array.isArray(key.sections) && key.sections.every(s => typeof s === 'string')
+      ? JSON.stringify([...key.sections, key.label]) : null;
+    const expected = new Set(summary.comparisons.map(item => path(item.key)));
+    if (expected.has(null) || expected.size !== summary.comparisons.length) return fallback;
+    const rows = summary.native_rows.map(row => row?.answer?.key);
+    const coversExpected = keys => {
+      const observed = new Set(keys.map(path));
+      return keys.length === expected.size + extra && !observed.has(null)
+        && [...expected].every(key => observed.has(key));
+    };
+    if (!coversExpected(rows) || !coversExpected(visual)) return fallback;
+    const other = rows.filter(key => !expected.has(path(key)));
+    const printed = visual.filter(key => !expected.has(path(key)));
+    if (other.length !== extra || printed.length !== extra || extra > 4
+        || other.some((key, index) => path(key) !== path(printed[index]))) return fallback;
+    return extra === 1 ? `Check the extra field in the saved summary (${scopedLabel(other[0])}).`
+      : `Check these extra fields in the saved summary (${other.map(scopedLabel).join(', ')}).`;
+  }
   /** Resolve the entry flagged by the saved-image reader, without displaying the answer. */
   function missingEntryImage(preview) {
     if (preview?.final_review_image_verified !== false) return null;
@@ -306,6 +341,13 @@
     const index = preview.views.length - 1;
     const view = preview.views[index];
     const summary = view?.final_summary;
+    if (summary?.reading_image !== undefined || summary?.document_phase !== undefined) {
+      if (preview.final_review_image_verified !== true || view.kind !== 'page'
+          || summary.document_image?.scope !== 'scrolling_root' || summary.overview_image !== undefined
+          || summary.document_phase?.phase !== 'final_review' || summary.visual?.phase !== 'final_review'
+          || summary.reading_image?.layout !== 'white_gap_v1'
+          || summary.reading_image.source_sha256 !== view.sha256) return -1;
+    }
     const host = preview.views[0];
     if (view?.kind === 'frame' && host?.field_count > 0) {
       const fields = preview.rehearsal?.fields;
@@ -771,6 +813,7 @@
      */
     function describeSelection() {
       ++revision;
+      currentScreenshot?.setAttribute('aria-current', 'false');
       currentScreenshot = null;
       const selectedView = Number(select.value);
       const view = captures[selectedView];
@@ -859,16 +902,20 @@
           details.append(el('p', `${checkedFiles} ${checkedFiles === 1 ? 'attachment matches its' : 'attachments match their'} prepared PDF${checkedFiles === 1 ? '' : 's'}.`, 'footnote'));
         }
         if (typeof summary.reason === 'string') {
-          const reason = summary.reason === 'The image did not establish a final application review screen'
-            ? 'We couldn’t confirm this was the final step. Check the page for more instructions.'
-            : summary.reason.slice(0, 500);
+          let reason = summary.reason.slice(0, 500);
+          if (reason === 'The image did not establish a final application review screen') {
+            reason = 'We couldn’t confirm this was the final step. Check the page for more instructions.';
+          } else if (reason === 'The summary and the prepared answers cover different fields') {
+            reason = imagesIntact && (count(summary.extra_native_count) || count(summary.extra_visual_count))
+              ? extraFieldNotice(summary) : 'Check which fields differ from the prepared answers.';
+          }
           details.append(el('p', reason, 'footnote'));
         }
         if (!verifiedSummary && Array.isArray(summary.comparisons)) {
           const reasons = {
             prepared_label_ambiguous: 'Repeated prepared label',
             missing_from_summary: 'Missing from the summary',
-            native_label_ambiguous: 'Repeated summary label',
+            native_label_ambiguous: 'This field appears more than once in the saved summary. Check each answer.',
             native_value_differs: 'Summary value differs',
             outside_review_image: 'Outside the saved image',
             missing_from_image_read: 'Unreadable in the saved image',
@@ -927,7 +974,7 @@
             button.type = 'button';
             const image = {image:copy.image, sha256:copy.sha256, label:compact ? 'compact copy' : 'enlarged overview'};
             button.addEventListener('click', () => showImage(image, button));
-            imageActions.className = 'source-copy-actions';
+            imageActions.className = 'source-copy-actions source-copy-switch';
             imageActions.append(button);
           } else {
             details.append(el('p', compact ? 'The compact copy could not be verified.'
@@ -1205,9 +1252,9 @@
           output.replaceChildren(el('p', 'The image could not be displayed.', 'review-label'));
         });
         img.src = `data:image/png;base64,${image.image_base64}`;
+        currentScreenshot = button;
+        button.setAttribute('aria-current', 'true');
         if (caption) {
-          currentScreenshot = button;
-          button.setAttribute('aria-current', 'true');
           output.replaceChildren(el('p', `${caption} · ${view.label}`, 'footnote'), img);
         } else output.replaceChildren(img);
       } catch (error) {

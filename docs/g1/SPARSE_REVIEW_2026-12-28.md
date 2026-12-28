@@ -139,3 +139,30 @@ cannot establish an independent success rate.
 | Final | `bfadc40d2ad49c537f20a942424015d63305500aec9117e38b934f0b95b41f36` |
 | Step | `2739f51fae7fd965760a4a12641eae6b09a8a1c0174ee95368cf2e18694a7c96` |
 | Independent regrade | `d47722faeb3733469f10fc82a40d9f7c4c307a61ad507eebe16ca6c2e7fa65c3` |
+
+## Reviewing the saved results
+
+The compiled run at `251bbac3` exposed two presentation problems. The
+buttons did not show which screenshot was open, and the warning for an
+unexpected field gave no indication of where to look. The follow-up
+highlights the current image, explains repeated fields and names extra
+fields when their complete section paths agree. A missing or conflicting
+verification record prevents the compact view from showing a verified
+result. The original, readings and application decisions stay unchanged.
+
+A separate display test used the five saved previews, the matching
+current profile flags and a local screenshot reader. One initial
+harness omitted the flags and correctly displayed a stale profile
+warning. Five subsequent blank-page tests timed out during setup.
+The instrumented browser replied to the content command, but the
+next evaluation failed to start before expiry. The exact cause is
+unresolved. Navigating to the isolated local entry page before loading
+the component worked. No temporary profile directories remained.
+
+Run `read-obn9moqo` checked both final statuses and all three manual
+statuses, loaded nine original or compact views and checked the selected
+control and its style. No panel overflowed at widths of 218, 253 or 412
+CSS pixels. The isolated browser closed cleanly. The result SHA-256 was
+`8fe4ddad6d9f36ddd7284141d06ede1655574a322e22b1ebb2edd398a2383482`.
+This was a component replay of saved evidence. Only the earlier compiled
+run measured entry, inference, persistence and restart together.
