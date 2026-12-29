@@ -1,0 +1,213 @@
+# One application run from selection to receipt
+
+Design review, 29 December 2026. The first diagram traces the checkout at
+`ca79f470`. The second describes proposed work. The
+[implementation order](../IMPLEMENTATION_PLAN_2026-12-29.md) keeps the
+existing R01–R14 completion dependencies.
+
+## What executes today
+
+```mermaid
+flowchart TD
+  UI["Local workspace and tray"] --> Search["Search plan, provider batches and discovery"]
+  Search --> Store[("Encrypted job, identity and review data")]
+  UI --> Profile["Profile, facts, instructions and templates"]
+  Profile --> Store
+  Store --> Jobs["Job list, fit and duplicate comparison"]
+  Jobs --> Selected["Checked jobs in this tab"]
+  Selected --> Short["Shortlist selection"]
+  Short --> Store
+  Selected --> Check["Read-only link check"]
+  Check --> Link["Last result by saved revision and route"]
+  Link --> Store
+  Jobs --> Queue["Review queue in sessionStorage"]
+  Queue --> Read["Read current status for these IDs"]
+  Store --> Read
+  Read --> Next["User chooses Inspect next"]
+  Next --> Inspect["Live inspection or saved-copy review"]
+  Inspect --> Review["Form context and native and visual checks"]
+  Review --> Attempts["Attempt evidence and manual review"]
+  Jobs --> Drafts["Draft and document operations"]
+  Drafts --> Packet["Prepare packet and verify PDFs"]
+  Packet --> Mail["Email draft, local approval and rehearsal"]
+  Mail --> Attempts
+  Attempts --> Store
+  Store -.-> Lower["Workspace packet approval and submission primitives"]
+  Lower -.-> Tests["Driver and outcome tests"]
+```
+
+The diagram omits helper calls. Shortlisting persists a choice.
+`/api/jobs/review-queue` reads current eligibility for supplied IDs.
+The [client](../../apps/web_app/web/app.js) serializes up to 20 review IDs
+in the tab and advances the queue after a review opens. A status query
+cannot reconstruct a cross-stage work order. A successful inspection
+does not establish that the job has a reviewed packet.
+
+The [saved browser controller](../../apps/web_app/src/recorded_preview.rs)
+already captures successive views, handles dialogs, records transitions and
+checks retained values. Its [optional ordering experiment](../../apps/web_app/src/recorded_entry_order.rs)
+asks for a permutation of preanswered fields or an empty order. A new
+dependency can invalidate the remainder. [Workspace submission](../../crates/waypoint_workspace/src/submit.rs)
+requires approval. The [email action dispatcher](../../apps/web_app/src/email_action.rs)
+offers approval and rehearsal. The [Gmail status](../../apps/web_app/src/gmail_routes.rs)
+reports sending unavailable. Neither a status label nor a lower-level test
+is evidence of a complete delivery channel.
+
+## Proposed ownership
+
+```mermaid
+flowchart TD
+  User["Select jobs and choose Prepare"] --> Intent["Validate saved revision, facts, constraints and duplicates"]
+  Intent --> Journal[("One durable run per application intent")]
+  Journal --> Worker["Claim one eligible run with a revision check"]
+  Worker --> Inputs["Read current ad, route, candidate facts and documents"]
+  Inputs --> Classify{"What does this opening require?"}
+  Classify -->|missing or conflicting| Inbox["Needs your input with exact reason"]
+  Classify -->|browser| View["Read whole page, frames, controls and previous results"]
+  Classify -->|email| Draft["Verified recipient and unsent message"]
+  View --> Muse["Muse proposes next goal, action, target and expected change"]
+  Muse --> Validate{"Current identity, evidence and permission?"}
+  Validate -->|unclear| Inbox
+  Validate -->|read| Inspect["Look closer, resolve owner or inspect another section"]
+  Validate -->|supported entry| Act["One typed operation on an isolated copy"]
+  Inspect --> Observe["Reobserve and check expected result and earlier answers"]
+  Act --> Observe
+  Observe -->|verified progress or new evidence| View
+  Observe -->|conflict or repeated failure| Inbox
+  Observe -->|complete| Packet["Cross-check facts, final PDFs, answers and captures"]
+  Draft --> Packet
+  Packet --> Ready["Ready for review"]
+  Ready --> Grant["Separate explicit approval of exact packet and destination"]
+  Grant --> Test["Owned test receiver only during development"]
+  Test --> Result["Receipt, rejection or uncertain outcome"]
+  Result --> Journal
+  Inbox --> Journal
+  Ready --> Journal
+```
+
+The worker owns continuity. The browser tab can close and reopen. Only
+verified transitions persist. The private model receives the material for
+the current decision. Anonymous public research stays in a separate
+context. No general computer control, scripts, remote model call or system
+desktop access is needed.
+
+### Where to persist the run
+
+The [work records](../../crates/waypoint_store/src/work.rs) preserve
+claims, packets and grants. They do not represent a pending selection.
+The [source runs](../../crates/waypoint_store/src/source_runs.rs) own
+individual copy, preview or rehearsal operations. Their
+[migration](../../crates/waypoint_store/src/lib.rs) limits active ownership
+and binds cleanup to the native task. Do not repurpose that slot as a
+list of selected jobs. A durable parent should reference those existing
+child task IDs and receipts. Check for an existing operation key before
+starting a child. A crash between admission and response must recover it.
+
+Use [queue eligibility](../../apps/web_app/src/workspace_read.rs) inside
+the same snapshot as the stored job and listing activity. Reuse
+[listing revision and destination checks](../../apps/web_app/src/saved_listing_binding.rs)
+at admission and before each dependent action. The existing
+[inspection route](../../apps/web_app/src/form_inspection_routes.rs)
+records a pending review before starting a task. Preserve its handling
+of a failed launch and its active session protection. Opening the form
+should mark the child inspected, never the parent complete.
+
+There is a specific gap between the two reads. The current queue returns
+ID, title, employer and status. Inspection later reads the listing again
+by ID. A listing can change in between. Bind the first durable command to
+the exact reviewed revision and route, refuse a replacement and show
+the changed evidence. Use the existing workspace `has_duplicate_hold` and
+`packet_with_readiness` checks at their respective boundaries. Read-only
+inspection of a duplicate can still help a person decide what to keep.
+
+### First integration tests
+
+| Trigger | Required observable outcome |
+|---|---|
+| Select A, its confirmed alias, B and one unavailable job | Persist one active run for A, a reference from its alias, an independent run for B and a reason for the unavailable job. |
+| Replay the same command after losing its response | Return the original IDs in the original order. Reject the same key with changed inputs. |
+| Edit the destination between the list read and preparation | Show what changed. No browser action or approved artifact may use the replacement. |
+| Close the tab while A needs an answer | A stays paused. B can finish locally. Reopening shows both states without starting either again. |
+| Stop while a saved source child owns the browser | Recover its operation key and cleanup state. Release the slot only after verified exit. |
+| Correct a fact after PDF review | Retire the affected pending answers, files and approval together. Preserve unrelated work and historical evidence. |
+| Restart after an ambiguous test handoff | Reconcile with the owned receiver. Keep the uncertain state until there is evidence. Never repeat the write. |
+
+### Persisted contract
+
+* **Identity.** Store run ID, request ID, workspace, canonical opening,
+  candidate revision, source digest, channel, destination, policy version
+  and current state. Keep an immutable attempt ID per attempt. Make
+  repeated enqueue idempotent and reject a second active intent for
+  another alias of the same job. Reuse existing job and attempt records.
+* **Recovery.** Persist owner generation, current revision, last verified
+  step, stop reason, timestamps and artifact digests in the encrypted
+  store. Claim via compare-and-swap. Append a transition and update the
+  projection together. Never hold a database transaction while waiting
+  for browser, network or model work. Reclaim a lost worker only with a
+  fresh observation. Discard actions from older generations.
+* **Evidence.** Bind each operation to one document generation, frame,
+  form, section and field occurrence. Include question, visible values,
+  current options, available evidence IDs and permitted operations. Keep
+  screenshots and PDFs in the existing attempt archive. Persist references
+  and hashes instead of copying model files, full DOMs or duplicate images.
+* **Invalidation.** A changed fact, job, template, question, owner or
+  destination invalidates affected pending steps and approval. Recompute
+  dependencies before continuing. Preserve submitted records. Any
+  unconfirmed external effect remains uncertain until reconciled.
+
+### What the model controls
+
+Provide a whole-page overview when complete, identify partial captures,
+and allow additional detail for small text, clipped areas or nested scroll
+regions. Give Muse the current accessibility and native view, unresolved
+questions, relevant verified facts and the previous action's result. It can
+ask to inspect, reveal, choose, type, attach, navigate within the rehearsal,
+validate, request a fact or stop. It chooses the next operation and predicts
+an observable change. A plan for several steps is provisional.
+
+Before each operation re-resolve the target and its parent. After it,
+compare actual values, visible labels, selected options, attachments and
+earlier dependent values with expected evidence. A redraw retires old
+references. If a valid choice clears another answer, refresh both controls,
+re-evaluate dependencies and re-enter only when the fact and observed
+meaning still match. If the same state, intended change and result recur
+without progress, stop with the reason. Keep the existing shared deadline
+and resource checks. User-only facts, verification challenges and
+consequential actions stay outside the planner's authority.
+
+### Why combine the two views?
+
+[Playwright snapshots](https://playwright.dev/mcp/snapshots) describe
+current references and bounds. [Vision mode](https://playwright.dev/mcp/vision-mode)
+can help with controls missing from a structured view. [Stagehand](https://docs.stagehand.dev/v4/basics/observe)
+separates discovering actions from executing them. [WebSight](https://arxiv.org/abs/2508.16987)
+is a useful vision-first alternative. The [GUI agents survey](https://arxiv.org/abs/2609.02309)
+motivates comparing overview plus detail against full-page only. Neither
+paper benchmarks this installation. Compare identical input, model, order
+and permitted actions before promoting a change.
+
+Reports of [changing element indices](https://github.com/browser-use/browser-use/issues/301)
+and [multiple locator matches](https://github.com/microsoft/playwright/issues/30069)
+motivate replacement and ambiguity controls. [WebCanvas](https://arxiv.org/abs/2406.12373)
+and [ERPBench](https://arxiv.org/abs/2609.17885) motivate grading the
+resulting state at intermediate milestones. [BrowserGym's evaluation
+discussion](https://github.com/ServiceNow/BrowserGym/issues/304) illustrates
+why the exact grader version matters. Keep independent truth outside prompts.
+
+### Counterexamples to keep in the next-action evaluation
+
+* A driver can finish a call without changing a field. In the
+  [browser-use report](https://github.com/browser-use/browser-use/issues/5438),
+  some missing targets appeared as successful actions. Force the target to
+  disappear between observation and execution. Expect a fresh observation
+  and no credit for the previous action.
+* A page can show the right label in the wrong frame. The
+  [Stagehand discussion](https://github.com/browserbase/stagehand/issues/870)
+  concerns nested frames in version 2.4.1. Repeat a label in parent and
+  child, remount the child and check both fields. The parent must remain
+  untouched. These reports motivate tests, not claims about current versions.
+* [Odysseys](https://arxiv.org/abs/2604.24964) grades separate parts of
+  long tasks. Keep the end-to-end pass binary for a reviewed packet, but
+  also record the first wrong action, failed recovery and earliest lost
+  value. This distinguishes a reasoning problem from an execution problem
+  even when both result in the same manual stop.

@@ -1,5 +1,8 @@
 # Deployment decision and implementation order · 28 December 2026
 
+The [29 December plan](IMPLEMENTATION_PLAN_2026-12-29.md) updates the
+work order and retains the batch targets below.
+
 **Keep developing.** Smart Jobseeker can rehearse saved applications on a
 configured Windows machine. A clean installation that can reliably find
 a new position and prepare a reviewed packet still needs qualification.

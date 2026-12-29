@@ -1,5 +1,8 @@
 # Smart Jobseeker development review · 28 December 2026
 
+The [29 December review](IMPLEMENTATION_PLAN_2026-12-29.md) updates the
+repository inventory, evidence and implementation sequence.
+
 **Continue development.** The next useful milestone is a supervised
 search-to-packet journey with the correct vacancy, exact attachments and
 an honest review screen after reopening. Automatic delivery still has

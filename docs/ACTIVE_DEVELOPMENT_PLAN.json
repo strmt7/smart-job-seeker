@@ -6,14 +6,14 @@
     "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
     "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md"
   },
-  "reviewed_on": "2026-12-28",
-  "reviewed_source": "ce63996db6110375e5fd2b2c7fe539a2c3532868",
+  "reviewed_on": "2026-12-29",
+  "reviewed_source": "ca79f4706e2f6f055ae21c53f65ecc4d976c5386",
   "goal": "Continue the existing active Smart Jobseeker product-development goal",
-  "plan": "docs/DEPLOYMENT_PLAN_2026-12-28.md",
-  "assessment": "docs/DEPLOYMENT_PLAN_2026-12-28.md",
+  "plan": "docs/IMPLEMENTATION_PLAN_2026-12-29.md",
+  "assessment": "docs/IMPLEMENTATION_PLAN_2026-12-29.md",
   "development_review": "docs/DEVELOPMENT_REVIEW_2026-12-28.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R07",
+  "next_task": "R01",
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
@@ -1435,6 +1435,10 @@
   },
   "immediate_slices": [
     {
+      "task": "R01",
+      "deliverable": "Reuse workspace ownership for one durable, idempotent preparation intent per job. Test tab closure, conflicting aliases and interruption. Never authorize submission from the queue."
+    },
+    {
       "task": "R07",
       "deliverable": "Independently label broader employer routes as exact, alternate, closed, inaccessible or unresolved. Include older Jobicy listings with point-in-time status evidence. Count distinct current roles and false inclusions, and trace an accepted result through import, restart and its saved contact."
     },
@@ -1460,6 +1464,7 @@
     }
   ],
   "immediate_sequence": [
+    "Prioritize a restartable selected-job run and a read-only next-action comparison in the existing isolated browser. Keep changed actions behind the original qualification gates (R01, R03, R04, R05, R13).",
     "Follow a real public vacancy through search, import, route verification and reopen. Grow the labeled batch campaign and triage repeated failures across source families (R07, R08).",
     "Keep development and independent evidence disjoint. Check the original transfer or a new independently frozen cohort before native independent evaluation (R02).",
     "Reconcile live observations and stop unsafe effects. Test cancellation, recovery and shared resources throughout (R01, R03, R04, R05, R13).",
@@ -1590,6 +1595,10 @@
         "apps/web_app/src/http_server.rs",
         "apps/web_app/src/workspace_start.rs",
         "apps/web_app/src/workspace_read.rs",
+        "apps/web_app/src/form_inspection_routes.rs",
+        "apps/web_app/src/saved_listing_binding.rs",
+        "crates/waypoint_store/src/lib.rs",
+        "crates/waypoint_store/src/work.rs",
         "apps/web_app/src/workspace_upload.rs",
         "apps/web_app/src/archive_read.rs",
         "apps/web_app/src/request_error.rs",
@@ -1746,9 +1755,12 @@
         "docs/g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Qualify cancellation and durable task recovery under shared Muse contention. Close the tab during an active run, restart, and verify one saved result for the correct role. Measure status latency, teardown and actual host memory throughout.",
+      "next_action": "Start with docs/architecture/APPLICATION_RUNS_2026-12-29.md. Trace reviewQueue in app.js, workspace_read.rs and the existing job, task and attempt tables. Reuse durable ownership for one selected-job intent with revision checks. Check duplicate tabs, stale aliases, interruption and resume. Qualify cancellation and durable task recovery under shared Muse contention. Close the tab during an active run, restart, and verify one saved result for the correct role. Measure status latency, teardown and actual host memory throughout.",
       "execution_batch": "A",
       "steps": [
+        "Freeze the selected job, its confirmed alias, a different same-title opening and an unavailable job. Record the current no-send outcome on isolated copies.",
+        "Capture listing and destination revisions from the same read as eligibility. Persist preparation intent, ordered admission outcomes and request identity transactionally. Reject changed inputs on replay.",
+        "Bind existing child tasks and receipts to that intent. Exercise closure, duplicate tabs, lost replies, stale aliases, cancellation, recovery and independent progress while one job waits for an answer.",
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
         "Qualify the two-minute uncollected inspection handoff with supported ordinary browsers on a dedicated runner. Continue verifying owned exit and persisted manual-review outcomes after Stop, expiry and client loss.",
         "Retain exact-source fit/inventory/form transport evidence and keep broader all-handler claims open."
@@ -2229,7 +2241,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "The same-build comparison is complete. Repeat dependency changes, frame remounts, nested owners, reversed layouts and abstentions on new development controls. Preserve the 12/13 default and 13/13 combined results separately. Recheck earlier sections on final review and stop unresolved cycles. No promotion without independent confirmation.",
+      "next_action": "Compare a single evidence-bound next action against the precomputed field order in read-only isolated replay. Reobserve after changes and measure retained earlier answers, recovery and final packet accuracy independently. The same-build comparison is complete. Repeat dependency changes, frame remounts, nested owners, reversed layouts and abstentions on new development controls. Preserve the 12/13 default and 13/13 combined results separately. Recheck earlier sections on final review and stop unresolved cycles. No promotion without independent confirmation.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -2414,6 +2426,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/MULTI_EMPLOYER_RANKING_2026-12-29.md",
         "docs/g6/EMPLOYER_LINK_OWNERS_2026-12-29.md",
         "docs/g6/JOB_VIEWS_AND_LINKS_2026-12-29.md",
         "docs/g6/REGIONAL_PAGE_EVIDENCE_2026-12-29.md",
@@ -2468,7 +2481,7 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Freeze independent shortened and translated titles, same-title ties, distinct openings, reused forms and changed destinations. Keep the five offline --native-link-owners pages as controls. Grade Muse on unseen multi-employer pages with unfamiliar labels. Measure visual status, suggestion ranking and native destination ownership separately. Verify changed pages discard stale suggestions across inference and preserve ambiguous review stops. Keep the three frozen --native-page-advice checks as controls. Grade last link checks against labeled rendered pages for closed, unavailable, sign-in, verification, email-only and usable application paths. Exercise interrupted upgrades. Grade the additional suggestions and compare review time and errors with the optional title sort. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and upgrade costs with real URL distributions. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Keep the two --native-link-ranking development pages as controls. Both ranked the intended link exclusively and matched the selected city on shared Muse after earlier failures. Verify unseen transfer before any generalization. Freeze independent shortened and translated titles, same-title ties, distinct openings, reused forms and changed destinations. Keep the five offline --native-link-owners pages as controls. Grade Muse on unseen multi-employer pages with unfamiliar labels. Measure visual status, suggestion ranking and native destination ownership separately. Verify changed pages discard stale suggestions across inference and preserve ambiguous review stops. Keep the three frozen --native-page-advice checks as controls. Grade last link checks against labeled rendered pages for closed, unavailable, sign-in, verification, email-only and usable application paths. Exercise interrupted upgrades. Grade the additional suggestions and compare review time and errors with the optional title sort. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and upgrade costs with real URL distributions. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
         "29 December: Two fictional same-title pages. Full document readings identified both selected locations and outcomes. Both viewport readings deferred. Zero writes.",
         "29 December: Appearance, Job list, Reading and Comparisons have independent undo. Five widths passed source checks. Verify built assets at browser zoom.",

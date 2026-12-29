@@ -8,7 +8,7 @@ A [second lookup](docs/g6/CROWDED_EMPLOYER_REVIEW_2026-12-28.md) recovered
 across employers, large database upgrades and rendered application
 reachability need separate measurement.
 
-The [current review](docs/DEPLOYMENT_PLAN_2026-12-28.md) distinguishes
+The [current review](docs/IMPLEMENTATION_PLAN_2026-12-29.md) distinguishes
 missing features from missing evidence. The [complete Muse development run](docs/g1/MUSE_COMPLETE_REVIEW_2026-12-27.md)
 lost an earlier address value after a dependent selection. The
 [combined experiment](docs/g1/MUSE_COMBINED_PANEL_2026-12-27.md#matched-default-comparison)

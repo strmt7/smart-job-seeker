@@ -1,5 +1,8 @@
 # Implementation plan for a stable Smart Jobseeker release
 
+Use the [29 December plan](IMPLEMENTATION_PLAN_2026-12-29.md) for current
+priorities. This document retains the original effort estimates and gates.
+
 27 December 2026 · [Readiness review](RELEASE_READINESS_REVIEW_2026-12-27.md) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [November criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 This plan supersedes the earlier **execution order** and outdated runtime instructions.

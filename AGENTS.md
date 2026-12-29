@@ -21,7 +21,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   authorization. Use verified progress and cycle detection under the shared deadline in place of
   arbitrary step counts. Remove waits and ceilings after qualifying their replacements on the
   same workload.
-- Start with the [deployment decision and batch plan](docs/DEPLOYMENT_PLAN_2026-12-28.md). Keep the [execution
+- Start with the [current implementation plan](docs/IMPLEMENTATION_PLAN_2026-12-29.md) and
+  [application run architecture](docs/architecture/APPLICATION_RUNS_2026-12-29.md).
+  Retain the [batch targets](docs/DEPLOYMENT_PLAN_2026-12-28.md#batch-testing), [execution
   plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-12-27.md), [development
   review](docs/DEVELOPMENT_REVIEW_2026-12-28.md), [active
   queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) and [architecture implementation
