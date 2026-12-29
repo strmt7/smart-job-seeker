@@ -1,19 +1,10 @@
 //! Offline grade for all saved text, including list sections and closing terms.
-use super::frozen_board;
+use super::{frozen_board, read};
 use crate::workspace_read::Read;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use waypoint_domain::sha256_hex;
 use waypoint_workspace::{default_registry, DiscoveryTarget, StaticFetcher, Workspace};
-
-fn read(ws: &Workspace, operation: Read) -> Value {
-    let mut response = Vec::new();
-    operation.reply(ws, &mut response).unwrap();
-    let raw = std::str::from_utf8(&response).unwrap();
-    let (headers, body) = raw.split_once("\r\n\r\n").unwrap();
-    assert!(headers.starts_with("HTTP/1.1 200 OK"));
-    serde_json::from_str(body).unwrap()
-}
 
 fn check_description(row: &Value, id: &str, digest: &str) {
     assert_eq!(row["job_id"], id);

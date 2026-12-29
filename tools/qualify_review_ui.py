@@ -151,6 +151,7 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
+    scenario.add_argument('--comparison-order', action='store_true', help='Exercise comparison ordering offline')
     scenario.add_argument('--form-panel', type=Path, help='Preflight the frozen fictional form panel offline')
     scenario.add_argument('--saved-handoff', action='store_true', help='Render saved frame stops and final review offline')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
@@ -171,7 +172,8 @@ def main():
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')
     engine = args.browser_bundle.absolute()
-    executable = args.executable.resolve(strict=not (args.contact_scope or args.career_redraw or args.saved_handoff or args.form_panel))
+    standalone = args.contact_scope or args.career_redraw or args.saved_handoff or args.form_panel or args.comparison_order
+    executable = args.executable.resolve(strict=not standalone)
     playwright = args.playwright.resolve(strict=True)
     script = REPO / 'apps/web_app/scripts/qualify-review.cjs'
     worker = REPO / 'crates/waypoint_browser/src/rehearsal_worker.py'
@@ -182,6 +184,9 @@ def main():
             parser.error('Select a frozen development panel directly under target')
         corpus = panel / 'corpus.private.json'
         inputs.extend([REPO / 'tools/qualify_form_development_panel.cjs', corpus])
+    elif args.comparison_order:
+        inputs.append(script.with_name('qualify-comparison-order.cjs'))
+        inputs.extend(REPO / 'apps/web_app/web' / name for name in ('app.js', 'style.css', 'workspace-theme.css'))
     elif args.career_redraw or args.saved_handoff:
         inputs.append(script.with_name('qualify-saved-handoff.cjs' if args.saved_handoff else 'qualify-career-redraw.cjs'))
         inputs.extend(REPO / 'apps/web_app/web' / name for name in
@@ -224,6 +229,8 @@ def main():
             command.append('--restart')
         elif args.contact_scope:
             command.append('--contact-scope')
+        elif args.comparison_order:
+            command.append('--comparison-order')
         elif args.career_redraw:
             command.append('--career-redraw')
         elif args.saved_handoff:
@@ -252,6 +259,11 @@ def main():
                     raise RuntimeError('Changed panel screenshot')
                 receipt['screenshots'][image.name] = case['terminal_sha256']
             receipt['preflight_sha256'] = digest(panel_result)
+        elif args.comparison_order:
+            widths = [1440, 1120, 920, 851, 768, 390, 320, 246]
+            if (result['exits'] != [0] or result['routes'] or result['cases'] != widths):
+                raise RuntimeError('Incomplete offline comparison evidence')
+            receipt['screenshots'] = {name: digest(folder / name) for name in ('1440-order.png', '320-order.png')}
         elif args.restart:
             if (result['exits'] != [0, 0, 0] or len(result['cases']) != 1
                     or result['cases'][0].get('reopened') is not True

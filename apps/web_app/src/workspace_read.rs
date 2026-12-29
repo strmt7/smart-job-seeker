@@ -403,9 +403,9 @@ impl Read {
                 related,
             } => {
                 let page = ws.read_snapshot(|workspace| {
-                    if workspace.job(&job)?.is_none() {
+                    let Some(current) = workspace.job(&job)? else {
                         return Err(RequestError::from("This listing is no longer saved"));
-                    }
+                    };
                     if related {
                         let page = workspace.greenhouse_related_postings(&job, &after)?;
                         let jobs: Vec<_> = page.jobs.into_iter().map(crate::duplicate_review::Counterpart::from).collect();
@@ -413,7 +413,7 @@ impl Read {
                     }
                     let page = workspace.duplicate_review_page(&job, &after)?;
                     let pairs = page.pairs.into_iter().map(|pair| {
-                        crate::duplicate_review::PresentedPair::from_saved(workspace, &job, pair)
+                        crate::duplicate_review::PresentedPair::from_saved(workspace, &current, pair)
                     }).collect::<Result<Vec<_>, _>>()?;
                     Ok(json!({"pairs": pairs, "total": page.total, "next_cursor": page.next_cursor}))
                 })?;

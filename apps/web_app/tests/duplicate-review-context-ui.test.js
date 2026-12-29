@@ -53,6 +53,7 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
  const summary=row.item(first,candidate,{},2);
  assert.equal(summary.tag,'details');
  assert.equal(summary.children[0].children[1].textContent,'Separate records');
+ assert.equal(row.item(first,{...candidate,publisher_relationship:null},{},2).children[0].children.length,1);
  assert.equal(summary.children[1].tag,'article');
  assert.equal(row.item(first,candidate,{},1).tag,'article');
  for(const patch of [{previous_decision:{status:'different'}},{other:first},{status:'same'}]){
@@ -136,11 +137,22 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
    assert.equal(path,'/api/duplicates/review-page');
    pages.push(body.after);
    const item=(id,title,patch)=>({...candidate,job_b:id,other:{id,title},...patch});
-   const pairs=body.after?[item('last','Other')]:[
-    item('near','Primary listing II'),item('changed',first.title,{previous_decision:{status:'different'}}),
+   if (body.after === 'last') return {
+    pairs:[item('last','Other'),item('tie','Other')],total:14,next_cursor:null,
+   };
+   const pairs=body.after?[
+    item('no-signal','Other',{score:100}),
+    item('invalid','Other',{title_overlap:101}),
+    item('low','Team listing',{score:100,title_overlap:50}),
+    item('high','Primary Listing II',{score:0,title_overlap:80}),
+    item('malformed','Other',{title_overlap:'100'}),
+    item('tied','Listing Primary II',{title_overlap:80}),
+    item('normalized','Listing Primary',{title_overlap:100}),
+   ]:[
+    item('near','Primary listing II',{title_overlap:100}),item('changed',first.title,{previous_decision:{status:'different'}}),
     item('saved',first.title,{status:'same'}),item('exact',first.title),item('also',first.title+' '),
    ];
-   return {pairs,total:6,next_cursor:body.after?null:'cursor'};
+   return {pairs,total:14,next_cursor:body.after?'last':'cursor'};
   },
  });
  const review=render(first,false);
@@ -157,7 +169,16 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
  order.listeners.click();
  assert.deepEqual(list.children,original);
  await next.listeners.click();
+ assert.equal(order.hidden,false);
+ assert.equal(order.textContent,'Similar titles first on this page');
+ const changes=list.children.slice();
+ order.listeners.click();
+ assert.deepEqual(Array.from(list.children,x=>x.id),['normalized','high','tied','low','no-signal','invalid','malformed']);
+ assert.equal(list.children[0],changes[6]);
+ order.listeners.click();
+ assert.deepEqual(list.children,changes);
+ await next.listeners.click();
  assert.equal(order.hidden,true);
- assert.deepEqual(pages,[null,'cursor']);
+ assert.deepEqual(pages,[null,'cursor','last']);
  console.log('Duplicate review context checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

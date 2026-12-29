@@ -75,7 +75,9 @@ impl Route {
                         "One of the selected jobs is no longer saved"
                     },
                 )?;
-                Ok(json!({ "pair": PresentedPair { pair, other: Some(other.into()) } }))
+                Ok(
+                    json!({ "pair": PresentedPair { pair, other: Some(other.into()), title_overlap: None } }),
+                )
             }
             Self::Decide => decide(ws, body),
             Self::Coverage => {
@@ -132,27 +134,38 @@ pub(crate) struct PresentedPair {
     #[serde(flatten)]
     pair: PossibleDuplicate,
     other: Option<Counterpart>,
+    // Stored pair scores can reflect an identifier or a model decision.
+    // Review ordering uses only the two current titles in the read snapshot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title_overlap: Option<u32>,
 }
 
 impl PresentedPair {
-    /// Builds a duplicate-pair view from the supplied saved pair and current job ID, with the
+    /// Builds a duplicate-pair view from the supplied saved pair and current job, with the
     /// counterpart record when present.
     ///
     /// # Errors
     /// Reports invalid counterpart identity or workspace read failure.
     pub(crate) fn from_saved(
         ws: &Workspace,
-        current: &JobIdentityId,
+        current: &StoredJob,
         pair: PossibleDuplicate,
     ) -> Result<Self, crate::request_error::RequestError> {
-        let counterpart = if pair.job_a == current.as_str() {
+        let counterpart = if pair.job_a == current.id.as_str() {
             &pair.job_b
         } else {
             &pair.job_a
         };
         let other_id = JobIdentityId::new(counterpart).map_err(|error| error.to_string())?;
-        let other = ws.job(&other_id)?.map(Counterpart::from);
-        Ok(Self { pair, other })
+        let other = ws.job(&other_id)?;
+        let title_overlap = other
+            .as_ref()
+            .map(|job| waypoint_store::duplicates::job_title_score(current, job));
+        Ok(Self {
+            pair,
+            other: other.map(Counterpart::from),
+            title_overlap,
+        })
     }
 }
 

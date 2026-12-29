@@ -46,8 +46,13 @@ selectable without a second job. A local French capture kept all 33 lines.
 The [cross-source study](g6/COMPARING_LISTINGS_2026-12-29.md) found all 27
 linked copies in both import orders. All titles were identical within
 pairs. The 265 other appearances per order need independent labels.
-Test changed titles, different openings and same-title ties before changing
-default ranking. Compare time and accuracy with and without the new sort.
+The [title order study](g6/TITLE_ORDER_2026-12-29.md) found 33 original
+catalog links and 20 independently linked pages, including six naturally
+different titles. A controlled city prefix exposed ten misses with boards
+first and six with links first. The additional index recovered those
+cases. Sorting moved one naturally shortened title lower. Keep the
+original order by default. Label near ties, distinct openings, locations
+and changed destinations. Compare review time and errors on unseen pairs.
 The [description comparison](g6/DESCRIPTION_COMPARISON_2026-12-29.md)
 now exposes both saved texts. The compiled check used fictional jobs.
 The [complete text replay](g6/POSTING_TEXT_FIDELITY_2026-12-29.md) verified

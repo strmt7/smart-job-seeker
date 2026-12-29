@@ -3403,8 +3403,9 @@ function duplicateReviewItem(job, pair, actions, count) {
  const location = other.location || 'Location not stated';
  const subtitle = [other.employer, location, listingSourceName(other.source)].filter(Boolean).join(' · ');
  info.append(heading, element('span', subtitle));
- const note = duplicateBoardEvidence(pair.publisher_relationship)?.label || 'Compare jobs';
- summary.append(info, element('span', note, 'duplicate-item-note'));
+ summary.append(info);
+ const note = duplicateBoardEvidence(pair.publisher_relationship)?.label;
+ if (note) summary.append(element('span', note, 'duplicate-item-note'));
  item.append(summary, review);
  return item;
 }
@@ -3428,7 +3429,7 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  const previous = element('button', 'Previous', 'button-secondary');
  const next = element('button', 'Next', 'button-secondary');
  const reload = element('button', 'Refresh', 'button-secondary');
- const order = element('button', 'Matching titles first', 'button-secondary comparison-order');
+ const order = element('button', 'Similar titles first', 'button-secondary comparison-order');
  order.hidden = true;
  order.setAttribute('aria-pressed','false');
  for (const button of [previous, next, reload, order]) button.type = 'button';
@@ -3451,10 +3452,11 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  // Reorder only expandable suggestions on this page. Keep changed decisions,
  // missing records and saved outcomes in place. Never use a title to decide a pair.
  function showEntries() {
-  const preferred = entries.filter(entry => entry.match);
-  const rest = entries.filter(entry => entry.movable && !entry.match);
-  order.hidden = !preferred.length || !rest.length;
-  const sorted = order.getAttribute('aria-pressed') === 'true' ? [...preferred,...rest] : null;
+  const suggestions = entries.filter(entry => entry.movable);
+  order.hidden = !suggestions.some(entry => entry.rank !== suggestions[0].rank);
+  // Sort a copy. Equal titles and equal word overlaps keep their original order.
+  const sorted = order.getAttribute('aria-pressed') === 'true'
+   ? suggestions.sort((a,b) => b.rank - a.rank) : null;
   let i = 0;
   list.replaceChildren(...entries.map(entry => (sorted && entry.movable ? sorted[i++] : entry).node));
  }
@@ -3511,9 +3513,14 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
    entries = data.pairs.map(pair => {
     const node = duplicateReviewItem(job, pair, actions, data.pairs.length);
     const movable = node.matches('details.duplicate-item');
-    return {node, movable, match: movable && Boolean(title) && pair.other.title?.trim() === title};
+    // Exact titles precede normalized variants. The pair score can come
+    // from a shared URL or model assessment and must not rank titles.
+    const overlap = pair.title_overlap;
+    const valid = Number.isInteger(overlap) && overlap >= 0 && overlap <= 100;
+    const exact = movable && title && pair.other.title?.trim() === title;
+    return {node, movable, rank: exact ? 101 : valid ? overlap : 0};
    });
-   order.textContent = page || data.next_cursor ? 'Matching titles first on this page' : 'Matching titles first';
+   order.textContent = page || data.next_cursor ? 'Similar titles first on this page' : 'Similar titles first';
    showEntries();
    index = page;
    anchors[index] = after;

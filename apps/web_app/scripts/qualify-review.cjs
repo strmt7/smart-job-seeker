@@ -13,7 +13,8 @@ const contactScope = mode === '--contact-scope';
 const careerRedraw = mode === '--career-redraw';
 const savedHandoff = mode === '--saved-handoff';
 const formPanel = mode === '--form-panel';
-const standalone = contactScope || careerRedraw || savedHandoff || formPanel;
+const comparisonOrder = mode === '--comparison-order';
+const standalone = contactScope || careerRedraw || savedHandoff || formPanel || comparisonOrder;
 const live = mode === '--live-contacts' ? require('./qualify-live-contacts.cjs').contactsBridge() : null;
 if (live) {
   assert.equal(process.env.WAYPOINT_HISTORY_DRAFT_CONTAINED, '1');
@@ -346,6 +347,7 @@ async function check(browser, server, width, height) {
     const server = standalone ? null : live ? await live.server : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
+    else if (comparisonOrder) await require('./qualify-comparison-order.cjs').checkOrder(browser, file, result);
     else if (formPanel) result.cases = await require('../../../tools/qualify_form_development_panel.cjs')
       .checkPanel(browser, panel, folder);
     else if (savedHandoff) await require('./qualify-saved-handoff.cjs').checkHandoff(browser, file, result);

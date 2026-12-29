@@ -19,6 +19,15 @@ use waypoint_domain::{
 };
 use waypoint_workspace::{default_registry, DiscoveryTarget, StaticFetcher, Workspace};
 
+fn read(ws: &Workspace, operation: crate::workspace_read::Read) -> Value {
+    let mut response = Vec::new();
+    operation.reply(ws, &mut response).unwrap();
+    let raw = std::str::from_utf8(&response).unwrap();
+    let (headers, body) = raw.split_once("\r\n\r\n").unwrap();
+    assert!(headers.starts_with("HTTP/1.1 200 OK"));
+    serde_json::from_str(body).unwrap()
+}
+
 // Only static evidence. A script, CSS or later question can still prevent entry.
 fn eligible(node: ElementRef<'_>) -> bool {
     std::iter::once(node)

@@ -312,7 +312,10 @@ fn title_without_location<'a>(title: &'a str, location: &str) -> &'a str {
     title
 }
 
-fn job_title_score(a: &StoredJob, b: &StoredJob) -> u32 {
+/// Symmetric title word overlap (0–100) for suggesting a review order.
+/// Includes the alternative that strips a separately stated location suffix.
+/// This is neither a vacancy identity nor a probability of a match.
+pub fn job_title_score(a: &StoredJob, b: &StoredJob) -> u32 {
     title_score(&a.title, &b.title).max(title_score(
         title_without_location(&a.title, &a.location),
         title_without_location(&b.title, &b.location),
@@ -489,6 +492,66 @@ fn role_key(employer: &BTreeSet<String>, title: &BTreeSet<String>) -> Option<Str
     Some(waypoint_domain::sha256_hex(
         format!("{}\n{}", join(employer), join(title)).as_bytes(),
     ))
+}
+
+/// Some publishers put the city before the role. Only use it to find
+/// candidates when the listing itself separately supplies the same place.
+/// Preserve the primary key and score the original titles as usual.
+fn prefixed_role(title: &str, location: &str) -> Option<BTreeSet<String>> {
+    let title = title.trim_start();
+    let (index, separator) = title.match_indices(['–', '—', '-', '|']).find(|(i, sep)| {
+        title[..*i].ends_with(char::is_whitespace)
+            && title[*i + sep.len()..].starts_with(char::is_whitespace)
+    })?;
+    let (place, role) = (
+        title[..index].trim(),
+        title[index + separator.len()..].trim(),
+    );
+    let location = location.trim();
+    if place.is_empty() || location.is_empty() || role.is_empty() {
+        return None;
+    }
+    let place = normalize_job_search(place);
+    let first = location.split([',', ';']).next()?.trim();
+    if place != normalize_job_search(first) && place != normalize_job_search(location) {
+        return None;
+    }
+    let words = title_words(title_without_location(role, location));
+    (words.len() >= 2).then_some(words)
+}
+
+/// Revisit only rows that can acquire the new key. The regular indexer
+/// then compares them to existing peers and respects saved decisions.
+/// Read bounded pages before changing the table being scanned.
+pub(super) fn requeue_location_prefixes(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {
+    let mut page = tx.prepare(
+        "SELECT i.job_id,j.title,j.location FROM job_employer_indexed i
+         JOIN jobs j ON j.id=i.job_id WHERE i.job_id>?1 AND j.location<>''
+         AND j.title GLOB '*[-–—|]*' ORDER BY i.job_id LIMIT 64",
+    )?;
+    let mut invalidate = tx.prepare("DELETE FROM job_employer_indexed WHERE job_id=?1")?;
+    let mut cursor = String::new();
+    loop {
+        let rows = page
+            .query_map([&cursor], |row| {
+                let title: String = row.get(1)?;
+                let location: String = row.get(2)?;
+                Ok((
+                    row.get::<_, String>(0)?,
+                    prefixed_role(&title, &location).is_some(),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        for (id, changed) in rows {
+            if changed {
+                invalidate.execute([&id])?;
+            }
+            cursor = id;
+        }
+    }
 }
 
 /// Populate the v77 lookup from indexed rows in bounded pages. Previously
@@ -864,6 +927,9 @@ impl Store {
         let source_title_words = title_words(&job.title);
         let source_core_words = title_words(title_without_location(&job.title, &job.location));
         let role = role_key(&employer_tokens, &source_core_words);
+        let prefixed = prefixed_role(&job.title, &job.location)
+            .and_then(|terms| role_key(&employer_tokens, &terms))
+            .filter(|key| Some(key) != role.as_ref());
         // A busy employer can exhaust the general pass before a related role
         // appears in ID order. Keep every earlier candidate and probe one
         // additional indexed page, without reading unrelated descriptions.
@@ -877,6 +943,31 @@ impl Store {
             )?;
             for other in peers.query_map(params![key, job.id.as_str()], Self::row_to_job)? {
                 let other = other?;
+                if seen.insert(other.id.as_str().to_owned()) {
+                    candidates.push(other);
+                }
+            }
+
+            // One additional page for the two directions of a prefix match.
+            // A plain title only needs the sparse index. A prefixed title
+            // also looks up plain peers. Never displace primary candidates.
+            let mut variants = self.conn.prepare(
+                "SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,
+                        j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at
+                 FROM (
+                    SELECT job_id FROM job_employer_indexed INDEXED BY duplicate_prefixed_role_lookup
+                    WHERE prefixed_role_key=?1 AND job_id<>?3
+                    UNION ALL
+                    SELECT job_id FROM job_employer_indexed INDEXED BY duplicate_role_lookup
+                    WHERE role_key=?2 AND job_id<>?3
+                    ORDER BY job_id LIMIT 200
+                 ) peer JOIN jobs j ON j.id=peer.job_id",
+            )?;
+            let lookup = prefixed.as_deref().unwrap_or(key);
+            for row in
+                variants.query_map(params![lookup, prefixed, job.id.as_str()], Self::row_to_job)?
+            {
+                let other = row?;
                 if seen.insert(other.id.as_str().to_owned()) {
                     candidates.push(other);
                 }
@@ -1029,8 +1120,8 @@ impl Store {
             ],
         )?;
         self.conn.execute(
-            "INSERT INTO job_employer_indexed(job_id,role_key) VALUES(?1,?2)",
-            params![job.id.as_str(), role],
+            "INSERT INTO job_employer_indexed(job_id,role_key,prefixed_role_key) VALUES(?1,?2,?3)",
+            params![job.id.as_str(), role, prefixed],
         )?;
         Ok(result)
     }
@@ -2769,6 +2860,108 @@ mod tests {
             .unwrap()
             .iter()
             .any(|p| p.counterpart("focus") == "z-old"));
+    }
+
+    #[test]
+    fn place_prefix_requires_a_separate_location_and_substantial_title() {
+        for title in ["Αθήνα – Software Developer", "ΑΘΉΝΑ | Software Engineer"] {
+            assert_eq!(
+                super::prefixed_role(title, "Αθήνα, Ελλάδα; Berlin"),
+                Some(super::title_words("Software Engineer"))
+            );
+            assert!(super::prefixed_role(title, "Berlin").is_none());
+        }
+        for title in [
+            "Austin – Engineer",
+            "Austin-Software Developer",
+            "Austin – ",
+            "Austinville – Software Engineer",
+        ] {
+            assert!(super::prefixed_role(title, "Austin, TX").is_none());
+        }
+    }
+
+    #[test]
+    fn crowded_place_prefix_retrieval_works_both_ways_and_invalidates_on_edit() {
+        for reverse in [false, true] {
+            let mut store = Store::in_memory().unwrap();
+            let mut first = job("z-old", "Software Engineer", "Example", None);
+            let mut focus = job("z-new", "Austin – Software Engineer", "Example", None);
+            first.location = "Austin, TX".into();
+            focus.location = first.location.clone();
+            if reverse {
+                std::mem::swap(&mut first.title, &mut focus.title);
+            }
+            store.upsert_job(&first).unwrap();
+            store.find_possible_duplicates(&first).unwrap();
+            store.upsert_job(&focus).unwrap();
+            store
+                .conn
+                .execute_batch(
+                    r#"
+                WITH RECURSIVE items(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM items WHERE n<200)
+                INSERT INTO jobs(id,title,employer,location,state)
+                    SELECT 'a-'||n,'Contracts Manager','Example','Paris','"discovered"' FROM items;
+                INSERT INTO job_employer_tokens(job_id,token)
+                    SELECT id,'example' FROM jobs WHERE id LIKE 'a-%';
+            "#,
+                )
+                .unwrap();
+            let pairs = store.find_possible_duplicates(&focus).unwrap();
+            assert_eq!(pairs.len(), 1);
+            assert_eq!(pairs[0].counterpart("z-new"), "z-old");
+            assert_eq!(pairs[0].status, "pending");
+            assert_eq!(pairs[0].score, 80);
+            if reverse {
+                first.location = "Paris".into();
+                store.upsert_job(&first).unwrap();
+                store.find_possible_duplicates(&first).unwrap();
+            } else {
+                focus.location = "Paris".into();
+                store.upsert_job(&focus).unwrap();
+            }
+            assert!(store.find_possible_duplicates(&focus).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn prefix_upgrade_requeues_only_matching_rows_and_keeps_decisions() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        #[cfg(feature = "sqlcipher")]
+        conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+            .unwrap();
+        for sql in &crate::MIGRATIONS[..79] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(r#"
+            WITH RECURSIVE items(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM items WHERE n<70)
+            INSERT INTO jobs(id,title,employer,location,state)
+                SELECT 'a-'||n,'Αθήνα – Software Engineer','Example','Αθήνα, Ελλάδα','"discovered"' FROM items;
+            INSERT INTO jobs(id,title,employer,location,state)
+                VALUES('b','Sales - Account Executive','Example','London','"discovered"');
+            INSERT INTO job_employer_indexed(job_id) SELECT id FROM jobs;
+            INSERT INTO possible_duplicates(job_a,job_b,score,reason,status)
+                VALUES('a-1','b',90,'prior decision','different');
+        "#).unwrap();
+        let store = Store::migrate(conn).unwrap();
+        let remaining: String = store
+            .conn
+            .query_row(
+                "SELECT group_concat(job_id) FROM job_employer_indexed",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining, "b");
+        let status: String = store
+            .conn
+            .query_row(
+                "SELECT status FROM possible_duplicates WHERE job_a='a-1' AND job_b='b'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "different");
     }
 
     #[test]

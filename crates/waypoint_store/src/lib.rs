@@ -613,6 +613,11 @@ const MIGRATIONS: &[&str] = &[
      UPDATE meta SET value='78' WHERE key='schema_version';",
     // v79. Recheck existing hosted posting addresses using the saved URL index.
     "UPDATE meta SET value='79' WHERE key='schema_version';",
+    // v80. Keep the original role key and index only additional location-prefixed variants.
+    "ALTER TABLE job_employer_indexed ADD COLUMN prefixed_role_key TEXT;
+     CREATE INDEX duplicate_prefixed_role_lookup ON job_employer_indexed(prefixed_role_key,job_id)
+       WHERE prefixed_role_key IS NOT NULL;
+     UPDATE meta SET value='80' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -1226,6 +1231,8 @@ impl Store {
                     duplicates::backfill_application_pairs(&tx)?;
                 } else if i + 1 == 79 {
                     duplicates::backfill_post_pairs(&tx)?;
+                } else if i + 1 == 80 {
+                    duplicates::requeue_location_prefixes(&tx)?;
                 }
                 tx.commit()?;
             }
