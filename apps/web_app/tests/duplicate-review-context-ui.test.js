@@ -1,11 +1,14 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const line=source.split('\n').find(value=>value.startsWith('function priorDuplicateDecisionText('));assert.ok(line);
+const begin=source.indexOf('function priorDuplicateDecisionText(');
+assert.ok(begin>=0);
+const line=source.slice(begin,source.indexOf('\n}',begin)+2);
 const describe=vm.runInNewContext(`(${line})`);
 assert.match(describe({status:'pending',previous_decision:{status:'different',changed_job:'a'}},'a'),/Previously marked as different.*This listing changed/);
 assert.match(describe({status:'pending',previous_decision:{status:'same',preferred_job:'b',changed_job:'b'}},'a'),/other listing was kept.*other listing changed/);
 assert.equal(describe({status:'same',previous_decision:{status:'same'}},'a'),null);
 assert.equal(describe({status:'pending'},'a'),null);
+assert.match(describe({status:'pending',previous_decision:{status:'different',changed_job:'a',change_kind:'application_route'}},'b'),/application link for the other listing changed/);
 
 const start=source.indexOf('function duplicateReviewEvidence(');
 const end=source.indexOf('\nfunction duplicateReview(',start);
@@ -32,6 +35,8 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
  assert.match(panel.children[0].textContent,/Are these the same job/);
  const related = value => row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',
    publisher_relationship:value,revision:17,other:second});
+ const link=related('application_link');
+ assert.match(link.children[1].children[1].textContent,/application link.*other saved address/);
  const shared=related('shared_job'),distinct=related('distinct_jobs');
  assert.equal(shared.children[1].children[0].textContent,'Shared job record');
  assert.match(shared.children[1].children[1].textContent,/own application/);

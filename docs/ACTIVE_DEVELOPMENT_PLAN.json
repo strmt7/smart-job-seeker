@@ -2414,6 +2414,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/APPLICATION_LINK_REVIEW_2026-12-29.md",
         "docs/g6/PUBLISHER_REVIEW_2026-12-28.md",
         "docs/g6/TEXT_LISTING_2026-12-28.md",
         "docs/g6/STRUCTURED_DISCOVERY_2026-12-28.md",
@@ -2452,8 +2453,9 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Label cross-provider copies, similar distinct openings and changed destinations. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and large upgrade costs. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Label cross-provider copies, similar distinct openings, reused forms and changed destinations. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and large upgrade costs. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
+        "29 December: 1,195 public postings paired with deliberately masked manual copies in both save orders. All 2,390 exact application links reached pending review after encrypted reopen and reimport with no extra suggestions on manual records. Independent provider copies and reused forms still need labels.",
         "28 December: Publisher relationships on 14,179 ordinary comparisons matched the raw board feeds across 5,372 postings. All 685 same-title pairs with distinct board job IDs reached review. Muse verdicts were unchanged with or without the relationship on two selected pairs. Cross-board accuracy remains unmeasured.",
         "28 December: On the matching text-only board page, Muse recovered an exact 3,286-byte excerpt and the correct identity after reopen. Only 471 of 810 distinct five-word spans in the employer copy matched. Complete requirements and transfer remain unproven.",
         "28 December: One independent employer URL passed static extraction, encrypted restart and repeat import. The board copy reached pending review in both directions. A different job at that employer did not. The board HTML still needed the text path.",
@@ -2717,6 +2719,7 @@
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
       ],
       "completed_scopes": [
+        "2026-12-29: Headless source assets passed list preferences and duplicate comparisons at seven widths. Five list settings, high contrast and a mixed-script example reviewed. See docs/g6/JOB_LIST_DESIGN_2026-12-29.md.",
         "2026-12-28: The rebuilt Windows debug app passed 55 main view checks plus 18 settings checks. Browser history retained an unsaved edit. Installed builds, zoom, scaling and screen readers remain open. See docs/g6/WORKSPACE_LANGUAGE_2026-12-28.md#starting-a-search-and-changing-settings.",
         "2026-12-28: Source assets passed 55 headless view and width checks. Shortlist, cross-page selection counts, empty search recovery and the application handoff passed with fictional jobs. Installed and zoom checks remain open. See docs/g6/WORKSPACE_LANGUAGE_2026-12-28.md#job-lists-and-selections.",
         "2026-12-02: all three document actions shared a 50-row native selector. On 20,000 saved roles a keyboard user opened an already archived role's exact document check at both 1,280 and 412 pixels, with at most 52 options rendered. Independent server-side role reads remain pending.",

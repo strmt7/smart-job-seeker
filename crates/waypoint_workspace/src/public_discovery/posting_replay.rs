@@ -414,3 +414,108 @@ fn distinguishes_omitted_and_unrelated_application_links() {
     assert_eq!(failures, BTreeMap::from([("application_link", 1)]));
     assert!(grade("lever", "example", fixture).is_err());
 }
+
+/// Mask the name, title and requisition so only the exact published link
+/// can explain a comparison. No application address is ever opened.
+#[cfg(all(windows, feature = "sqlcipher"))]
+#[test]
+#[ignore = "requires a hash-bound frozen Lever feed and encrypted Windows workspace"]
+fn replay_application_copies() {
+    use waypoint_domain::{ApplicationState, JobIdentityId};
+    use waypoint_store::StoredJob;
+    let (source, board, _, path) = sample();
+    assert!(matches!(source.as_str(), "lever" | "lever-eu"));
+    assert!(fs::symlink_metadata(&path).unwrap().is_file());
+    let mut body = Vec::new();
+    File::open(path)
+        .unwrap()
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut body)
+        .unwrap();
+    assert!(body.len() <= LIMIT);
+    assert_eq!(
+        sha256_hex(&body),
+        std::env::var("WAYPOINT_SAMPLE_SHA256").unwrap()
+    );
+    let count = check(&source, &board, &body);
+    let records: Vec<Value> = serde_json::from_slice(&body).unwrap();
+    let plan = discovery_plan(&default_registry(), &source, &board).unwrap();
+    let fixture =
+        crate::StaticFetcher::default().route(&plan.url, std::str::from_utf8(&body).unwrap());
+    let targets = [crate::DiscoveryTarget::new(&source, &board)];
+    let mut totals = [0; 2];
+    for (run, links_first) in [false, true].into_iter().enumerate() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut ws = crate::Workspace::open_encrypted(folder.path()).unwrap();
+        let feed = |ws: &mut crate::Workspace| {
+            assert_eq!(
+                ws.discover(&targets, &fixture, 1_798_000_000).inserted,
+                count
+            )
+        };
+        if !links_first {
+            feed(&mut ws);
+        }
+        for (i, row) in records.iter().enumerate() {
+            let url = row["applyUrl"].as_str().unwrap();
+            assert_ne!(url, row["hostedUrl"].as_str().unwrap());
+            let job = StoredJob {
+                id: JobIdentityId::new(format!("manual-{}", sha256_hex(url.as_bytes()))).unwrap(),
+                title: format!("Title{i}"),
+                employer: format!("Masked{i}"),
+                location: String::new(),
+                state: ApplicationState::Discovered,
+                canonical_url: Some(url.into()),
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: false,
+                source: "manual".into(),
+                requisition_id: None,
+                posted_at: None,
+            };
+            ws.import_manual_job(job, None).unwrap();
+        }
+        if links_first {
+            feed(&mut ws);
+        }
+        drop(ws);
+        let mut ws = crate::Workspace::open_encrypted(folder.path()).unwrap();
+        assert_eq!(
+            ws.discover(&targets, &fixture, 1_798_000_001).unchanged,
+            count
+        );
+        let ids: BTreeMap<_, _> = ws
+            .jobs()
+            .unwrap()
+            .into_iter()
+            .map(|j| (j.canonical_url.unwrap(), j.id))
+            .collect();
+        assert_eq!(ids.len(), 2 * count);
+        let mut unexpected = 0;
+        for row in &records {
+            let listing = &ids[row["hostedUrl"].as_str().unwrap()];
+            let link = &ids[row["applyUrl"].as_str().unwrap()];
+            let page = ws.duplicate_review_page(link, "").unwrap();
+            assert!(page.next_cursor.is_none());
+            for pair in page.pairs {
+                assert_eq!(pair.status, "pending");
+                if pair.job_a == listing.as_str() || pair.job_b == listing.as_str() {
+                    assert_eq!(
+                        pair.publisher_relationship,
+                        Some(waypoint_store::duplicates::PublisherRelationship::ApplicationLink)
+                    );
+                    totals[run] += 1;
+                } else {
+                    unexpected += 1;
+                }
+            }
+        }
+        println!(
+            "links_first={links_first} matched={} expected={count} unexpected={unexpected}",
+            totals[run]
+        );
+        assert_eq!(unexpected, 0);
+    }
+    assert_eq!(totals, [count, count]);
+}

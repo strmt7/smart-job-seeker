@@ -236,6 +236,7 @@ pub fn complete(id: &str, result: Value) -> Result<Value, String> {
 
 fn comparison_prompt(input: &Inputs) -> String {
     let link = match input.publisher_relationship {
+        Some(PublisherRelationship::ApplicationLink) => "One listing URL is the exact application link published for the other. Check whether a shared form serves more than one opening.",
         Some(PublisherRelationship::SharedJob) => "The board links these distinct postings to one job record. Check for regional differences or separate application requirements.",
         Some(PublisherRelationship::DistinctJobs) => "The board links these postings to different job records. Look for meaningful differences even if titles match. Reposting is possible.",
         None => "There is no verified board relationship. Do not infer one from missing identifiers.",
@@ -455,6 +456,47 @@ mod tests {
         let mut invalid = valid;
         invalid["first_excerpt"] = json!(crate::duplicate_search::OMITTED);
         assert!(validate(invalid, &sample, "Research role").is_err());
+    }
+
+    #[test]
+    fn published_application_link_expires_when_the_board_withdraws_it() {
+        use waypoint_workspace::{DiscoveryTarget, StaticFetcher, Workspace};
+        let mut ws = Workspace::in_memory().unwrap();
+        let link = "https://jobs.ashbyhq.com/ashby/fixture/application";
+        let manual = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":link,"title":"Researcher","employer":"Independent listing"}),
+            1,
+        )
+        .unwrap();
+        let first = waypoint_domain::JobIdentityId::new(manual["id"].as_str().unwrap()).unwrap();
+        let import = |ws: &mut Workspace, url: Option<&str>, at| {
+            let payload = json!({"jobs":[{
+                "id":"fixture", "title":"Engineer",
+                "jobUrl":"https://jobs.ashbyhq.com/ashby/fixture", "applyUrl":url
+            }]});
+            let fixture = StaticFetcher::default().route(
+                "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+                &payload.to_string(),
+            );
+            ws.discover(&[DiscoveryTarget::new("ashby", "ashby")], &fixture, at)
+        };
+        assert_eq!(import(&mut ws, Some(link), 2).inserted, 1);
+        let second = ws
+            .jobs()
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id != first)
+            .unwrap()
+            .id;
+        let original = compare_inputs(&ws, &first, &second).unwrap();
+        assert!(comparison_prompt(&original).contains("exact application link"));
+        assert_eq!(import(&mut ws, None, 3).unchanged, 1);
+        let updated = compare_inputs(&ws, &first, &second).unwrap();
+        assert!(updated.publisher_relationship.is_none());
+        assert_ne!(original.digest, updated.digest);
+        assert!(updated.pair_revision > original.pair_revision);
+        assert!(ws.pending_duplicate_pair(&first, &second).unwrap());
     }
 
     #[test]

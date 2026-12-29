@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smart Jobseeker</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace-theme.css"><script src="/candidate-history.js" defer></script><script src="/history-mapping.js" defer></script><script src="/source-copy.js" defer></script><script src="/model-preferences.js" defer></script><script src="/workspace-navigation.js" defer></script><script src="/app.js" defer></script><script src="/runtime-setup.js" defer></script><script src="/image-viewer.js" defer></script><script src="/layout.js" defer></script></head><body>
 <header><div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7 12a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM12 10V8a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" fill="none" stroke="white" stroke-width="1.7"/><path d="m12 17 2.7 2.6L20 14" fill="none" stroke="#aff4ce" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"/></svg>Smart Jobseeker</div><div class="header-actions"><button id="open-license" type="button">Licenses</button><div class="local">On this computer</div></div></header>
 <nav class="mobile-workspace-switch" aria-label="Jump between work areas"><button id="jump-to-jobs" type="button" aria-controls="jobs-pane">Jobs</button><button id="jump-to-workspace" type="button" aria-controls="workspace-pane">Workspace</button></nav>
-<main><section id="jobs-pane" class="jobs" aria-labelledby="jobs-title" tabindex="0"><div class="heading"><div><h1 id="jobs-title">Jobs</h1><p id="job-count" role="status" aria-atomic="true"></p></div><div class="jobs-actions"><button id="open-add-job" type="button" aria-controls="manual-job-form"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Add job</button><button id="open-job-search" type="button" aria-controls="web-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>Find jobs</button></div></div><div class="job-finder">
+<main><section id="jobs-pane" class="jobs" aria-labelledby="jobs-title" tabindex="0"><div class="heading"><div><h1 id="jobs-title">Jobs</h1><p id="job-count" role="status" aria-atomic="true"></p><a id="job-list-options" href="#settings-list"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>List settings</a></div><div class="jobs-actions"><button id="open-add-job" type="button" aria-controls="manual-job-form"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Add job</button><button id="open-job-search" type="button" aria-controls="web-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>Find jobs</button></div></div><div class="job-finder">
 <label class="search"><span class="visually-hidden">Filter saved jobs</span><input id="filter" type="search" placeholder="Search saved jobs"></label>
 <label class="saved-job-visibility"><span class="visually-hidden">Show jobs</span><select id="job-visibility-filter">
 <option value="active">Active jobs</option><option value="shortlist">Shortlist</option><option value="archived">Archived</option><option value="availability">Closed or unverified</option><option value="all">All jobs</option>
@@ -123,7 +123,7 @@
 <p id="settings-matches" role="status" hidden></p>
 <div class="settings-group"><h3>Workspace</h3>
 <a href="#settings-interface" data-topics="appearance color colour theme accent text size font spacing motion animation panels reset"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4A2 2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8ZM7 12h.2M9 8h.2M14 7h.2M17 10h.2"/></svg>Appearance</a>
-<a href="#settings-list" data-topics="job list scores match postings dates posted seen source stage availability status"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
+<a href="#settings-list" data-topics="job list view scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
 <a href="#settings-reading" data-topics="reading font typeface line spacing width column letters background paper text"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reading</a>
 </div>
 <div class="settings-group"><h3>Files &amp; email</h3>
@@ -166,8 +166,22 @@
 </div>
 <div class="display-reset"><button id="reset-panel-sizes" type="button" class="button-secondary">Reset panel sizes</button><button type="button" class="button-secondary" id="reset-display">Restore appearance</button></div>
 <p class="footnote">Drag a divider to resize a panel. Double-click to reset it.</p></section>
-<section id="settings-list" hidden><h2>Job list</h2>
-<p id="list-preferences-status" class="footnote" role="status">Choose what you see under each job in this tab.</p>
+<section id="settings-list" tabindex="-1" hidden><h2>Job list</h2>
+<p id="list-preferences-status" class="footnote" role="status">Choose what appears in your list. Changes stay in this tab.</p>
+<h3>Layout</h3>
+<label class="display-row display-toggle">
+  <span><strong id="list-boldcompany-title">Bold company names</strong><small id="list-boldcompany-note">Highlight the employer under each title.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-boldcompany-title" aria-describedby="list-boldcompany-note" id="display-boldcompany">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-stacked-title">Location on a separate line</strong><small id="list-stacked-note">Keep long names and locations apart.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-stacked-title" aria-describedby="list-stacked-note" id="display-stacked">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-dividers-title">Row dividers</strong><small id="list-dividers-note">Show a line between jobs.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-dividers-title" aria-describedby="list-dividers-note" id="display-dividers" checked>
+</label>
+<h3>Job details</h3>
 <label class="display-row display-toggle">
   <span><strong id="list-scores-title">Scores</strong><small id="list-scores-note">Match scores and text overlap.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-scores-title" aria-describedby="list-scores-note" id="display-scores" checked>
@@ -180,6 +194,10 @@
   <span><strong id="list-stages-title">Job stage</strong><small id="list-stages-note">See which jobs you’ve saved or shortlisted.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-stages-title" aria-describedby="list-stages-note" id="display-stages" checked>
 </label>
+<label class="display-row display-toggle">
+  <span><strong id="list-remote-title">Remote work</strong><small id="list-remote-note">Show the work arrangement when the listing specifies one.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-remote-title" aria-describedby="list-remote-note" id="display-remote" checked>
+</label>
 <h3>Source and dates</h3>
 <label class="display-row display-toggle">
   <span><strong id="list-source-title">Source</strong><small id="list-source-note">The job board or link you saved.</small></span>
@@ -190,8 +208,12 @@
   <input type="checkbox" role="switch" aria-labelledby="list-posted-title" aria-describedby="list-posted-note" id="display-posted">
 </label>
 <label class="display-row display-toggle">
-  <span><strong id="list-seen-title">First seen</strong><small id="list-seen-note">When the job first appeared in your list.</small></span>
+  <span><strong id="list-seen-title">First seen</strong><small id="list-seen-note">When you first saved the job.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-seen-title" aria-describedby="list-seen-note" id="display-seen">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-lastseen-title">Last seen</strong><small id="list-lastseen-note">When Smart Jobseeker last found the job.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-lastseen-title" aria-describedby="list-lastseen-note" id="display-lastseen">
 </label>
 <div class="display-reset"><button type="button" class="button-secondary" id="reset-list">Restore job list defaults</button></div>
 <p class="footnote">Dates are shown in UTC when available.</p>

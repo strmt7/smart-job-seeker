@@ -608,6 +608,9 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX duplicate_role_lookup ON job_employer_indexed(role_key,job_id)
        WHERE role_key IS NOT NULL;
      UPDATE meta SET value='77' WHERE key='schema_version';",
+    // v78. Find saved application links without scanning every board route.
+    "CREATE INDEX application_route_lookup ON job_application_routes(application_url,job_id);
+     UPDATE meta SET value='78' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -1217,6 +1220,8 @@ impl Store {
                 tx.execute_batch(m)?;
                 if i + 1 == 77 {
                     duplicates::backfill_role_keys(&tx)?;
+                } else if i + 1 == 78 {
+                    duplicates::backfill_application_pairs(&tx)?;
                 }
                 tx.commit()?;
             }
@@ -1336,6 +1341,12 @@ impl Store {
         listing_url: &str,
         route: Option<&str>,
     ) -> Result<(), rusqlite::Error> {
+        let transaction = self
+            .conn
+            .is_autocommit()
+            .then(|| self.conn.unchecked_transaction())
+            .transpose()?;
+        let before = self.job_application_route(id)?;
         match route {
             Some(route) => {
                 self.conn.execute(
@@ -1351,6 +1362,11 @@ impl Store {
                     params![id.as_str(), source, listing_url],
                 )?;
             }
+        }
+        let after = self.job_application_route(id)?;
+        self.application_route_changed(id, before.as_deref(), after.as_deref())?;
+        if let Some(tx) = transaction {
+            tx.commit()?;
         }
         Ok(())
     }

@@ -225,14 +225,14 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 #web-search-batch textarea { display: block; width: 100%; min-width: 0; resize: vertical; padding: 9px; margin-top: 5px; }
 #web-search-batch { padding-top: 14px; border-top: 1px solid var(--line); }
 #web-search-batch button[type=submit] { background: var(--surface); color: var(--accent); border: 1px solid var(--line); }
-:is(.filters-panel,.bulk-actions,.job-tools,.job-tools details,.match-explanation,.duplicate-review,.job-more,.workspace-disclosure,.document-checks,.attempt-records,.match-details,.document-help,#document-intake,.local-tools) > summary {
+:is(.filters-panel,.bulk-actions,.job-tools,.job-tools details,.match-explanation,.duplicate-review,.duplicate-scopes,.job-more,.workspace-disclosure,.document-checks,.attempt-records,.match-details,.document-help,#document-intake,.local-tools) > summary {
   display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer;
 }
-:is(.filters-panel,.bulk-actions,.job-tools,.job-tools details,.match-explanation,.duplicate-review,.job-more,.workspace-disclosure,.document-checks,.attempt-records,.match-details,.document-help,#document-intake,.local-tools) > summary::before {
+:is(.filters-panel,.bulk-actions,.job-tools,.job-tools details,.match-explanation,.duplicate-review,.duplicate-scopes,.workspace-disclosure,.document-checks,.attempt-records,.match-details,.document-help,#document-intake,.local-tools) > summary::before {
   content: ""; flex: none; width: 6px; height: 6px; margin-inline: 2px 3px;
   border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--motion-normal) var(--ease-out);
 }
-:is(.filters-panel,.bulk-actions,.job-tools,.job-tools details,.match-explanation,.duplicate-review,.job-more,.workspace-disclosure,.document-checks,.attempt-records,.match-details,.document-help,#document-intake,.local-tools)[open] > summary::before {
+:is(.filters-panel,.bulk-actions,.job-tools,.job-tools details,.match-explanation,.duplicate-review,.duplicate-scopes,.workspace-disclosure,.document-checks,.attempt-records,.match-details,.document-help,#document-intake,.local-tools)[open] > summary::before {
   transform: translateY(-2px) rotate(45deg);
 }
 #active-filter-count,#selection-total { color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -248,26 +248,61 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .job:hover:not(.selected) { background: var(--surface); }
 .job>div:first-child,.job>div:last-child { padding-left: 28px; }
 .job-select,.job-review-select,.job.selected .job-select,.job.selected .job-review-select { top: 15px; left: 15px; }
+.job h3 { padding-inline-end: 32px; }
 .job-title { font-size: 16px!important; line-height: 1.4!important; color: var(--ink)!important; }
 .job .job-byline { margin-block: 3px; font-size: 14px; color: var(--ink); }
-.job .job-more > summary { color: var(--accent); font-size: 13px; cursor: pointer; }
+/* Each row keeps its own native disclosure and keyboard focus. */
+.job .job-more > summary {
+  position: absolute; inset: 9px 9px auto auto; width: 32px; height: 32px;
+  justify-content: center; padding: 0; border-radius: 8px; color: var(--muted);
+}
+@media (forced-colors: active) {
+  .job .job-more > summary::after { forced-color-adjust: none; color: ButtonText; }
+  .job .job-more[open] > summary { outline: 1px solid Highlight; }
+  #jobs .job.selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  button:not(.job-title) { outline: 1px solid ButtonText; outline-offset: -1px; }
+  button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+.job .job-more > summary::after {
+  content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor;
+  box-shadow: -6px 0 currentColor, 6px 0 currentColor;
+}
+.job .job-more > summary:is(:hover,:focus-visible), .job .job-more[open] > summary {
+  background: var(--accent-soft); color: var(--accent);
+}
+.job.selected .job-more > summary:is(:hover,:focus-visible), .job.selected .job-more[open] > summary {
+  background: var(--surface);
+}
+.job .job-more[open] > summary { box-shadow: inset 0 0 0 1px var(--accent); }
+.job .job-more[open] { border-top: 1px solid var(--line); padding-block-start: 10px; margin-top: 10px; }
+.job .job-more:not([open]) { margin: 0; }
+.job .job-company, .job .job-location, .job .job-title { overflow-wrap: anywhere; }
+:root[data-boldcompany="true"] .job-company { font-weight: 650; }
+:root[data-stacked="true"] .job-location { display: block; color: var(--muted); }
+:root[data-stacked="true"] .byline-separator,
+:root[data-remote="false"] .job:not(:has(.job-more[open])) .job-remote { display: none; }
+:root[data-dividers="false"] #jobs .job:not(.selected) { border-bottom-color: transparent; }
+.duplicate-search-actions { margin-block: 6px 12px; }
+.duplicate-search-actions > button, .duplicate-scopes button { min-height: 34px; padding: 6px 10px; font-size: 13px; }
+.job-more .duplicate-search-actions > button:first-child { background: var(--accent); color: white; }
+.duplicate-scopes { margin-block-start: 10px; }
+.duplicate-scopes > summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; }
+.duplicate-scopes[open] > summary { margin-bottom: 6px; }
+.duplicate-scopes .footnote + .footnote { margin-block-start: 10px; }
 .job .job-more:has(>summary:only-child) { display: none; }
 .job p { line-height: 1.36; }
 .job .footnote,.job-more .footnote { padding: 0; margin: 3px 0; }
 .job .job-facts { display: none; flex-wrap: wrap; gap: 2px 12px; }
 :root[data-source="true"] .job-facts:has(.list-source),
 :root[data-posted="true"] .job-facts:has(.list-posted),
+:root[data-lastseen="true"] .job-facts:has(.list-lastseen),
 :root[data-seen="true"] .job-facts:has(.list-seen) { display: flex; }
 .job-facts > * { min-width: 0; overflow-wrap: anywhere; display: none; }
 :root[data-source="true"] .job-facts .list-source,
 :root[data-posted="true"] .job-facts .list-posted,
+:root[data-lastseen="true"] .job-facts .list-lastseen,
 :root[data-seen="true"] .job-facts .list-seen { display: inline; }
-.job-more { margin-top: 5px; }
-.job .job-availability:has(+ .job-more:not([open])) { display: inline; margin-inline-end: 14px; }
-.job .job-availability + .job-more:not([open]) { display: inline-block; vertical-align: baseline; }
-.job .job-more[open] { margin-top: 10px; }
-.job .job-more[open] > summary { margin-bottom: 8px; }
-.job .job-more > summary:hover,.match-explanation > summary:hover { text-decoration: underline; }
+.match-explanation > summary:hover { text-decoration: underline; }
 #outside-selection { color: var(--ink); font-size: 13px; font-weight: 600; }
 #jobs .empty p { margin: 0 0 12px; }
 #jobs .empty button { font-size: 13px; }
@@ -647,7 +682,15 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 @container workspace (min-width: 381px) and (max-width: 660px) {
   .workspace-nav a { padding-inline: 7px; gap: 4px; flex-direction: column; flex: 1 1 auto; }
 }
-.heading > div:first-child { min-width: min-content; }
+#job-list-options {
+  display: inline-flex; align-items: center; align-self: center; gap: 6px;
+  margin-inline-start: auto; padding: 6px 8px; min-height: 32px; border-radius: 8px;
+  color: var(--accent); text-decoration: none; font-size: calc(13px + var(--reading-step, 0px)); font-weight: 600;
+}
+#job-list-options:is(:hover,:focus-visible) { background: var(--accent-soft); }
+#job-list-options svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.heading > div:first-child { min-width: 0; flex: 1 1 100%; }
+#job-count { overflow-wrap: anywhere; }
 #jobs-title { white-space: nowrap; }
 #job-count { display: block; min-height: 18px; margin: 3px 0 0; padding: 0; border: 0; border-radius: 0; color: var(--muted); background: transparent; font-size: 13px; font-weight: 500; }
 #open-job-search { flex: 0 0 auto; min-height: 38px; font-size: 13px; padding: 9px 7px; }
@@ -660,6 +703,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 :root[data-text]:not([data-text="default"]) :is(p,label:not(.job-select,.job-review-select),summary,button,input,textarea,select,.workspace-nav a,.settings-nav a,.job .job-byline,.document-row,.source-copy-result) { font-size: calc(14px + var(--reading-step)); }
 :root[data-text]:not([data-text="default"]) .job-title { font-size: calc(16px + var(--reading-step))!important; }
 :root[data-density="relaxed"] .job { padding-block: 20px; gap: 12px; }
+:root[data-density="relaxed"] .job .job-more > summary { top: 16px; }
 :root[data-density="relaxed"] .job :is(.job-select,.job-review-select) { top: 22px; }
 :root[data-density="relaxed"] .document-row { padding-block: 19px; }
 :root[data-density="relaxed"] form { gap: 16px; }
@@ -782,8 +826,12 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 :root[data-motion="smooth"] { --motion-fast: 160ms; --motion-normal: 215ms; }
 @keyframes reveal-section { from { opacity: .5; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion:no-preference) {
-  html :is(.settings-content>section:not([hidden]),dialog[open],.workspace-view-title,.job-controls>details[open] > :not(summary),.duplicate-review-pair details[open] > :not(summary),.description-review[open] > .description-versions,.description-section[open] > .reinspection-text) { animation: reveal-section var(--motion-normal) var(--ease-out); }
+  html :is(.settings-content>section:not([hidden]),dialog[open],.job-more[open] > .duplicate-search-actions,.duplicate-scopes[open] > :not(summary),.workspace-view-title,.job-controls>details[open] > :not(summary),.duplicate-review-pair details[open] > :not(summary),.description-review[open] > .description-versions,.description-section[open] > .reinspection-text) { animation: reveal-section var(--motion-normal) var(--ease-out); }
+  .job .job-more > summary:active, #job-list-options:active { transform: scale(.96); }
+  .job .job-more > summary::after { transition: transform var(--motion-normal) var(--ease-out); }
+  .job .job-more[open] > summary::after { transform: rotate(90deg); }
 }
+html[data-motion="reduced"] :is(.job .job-more > summary, #job-list-options):active,
 html[data-motion="reduced"] button:active:not(:disabled) { transform: none; }
 @media(prefers-reduced-motion:reduce) { button:active:not(:disabled) { transform: none; } }
 

@@ -2662,7 +2662,7 @@ async function loadAttemptAnswers(panel, jobId, attemptId, after = 0, trigger = 
  * @param {boolean|null} status Remote flag; null or absent is unknown.
  * @returns {string} Remote, hybrid/on-site or unconfirmed wording.
  */
-function remoteStatusText(status){return status===true?'Fully remote work stated':status===false?'Hybrid or on-site work stated':'Remote status unconfirmed';}
+function remoteStatusText(status){return status===true?'Fully remote':status===false?'Hybrid or on-site':'Work arrangement unknown';}
 /**
  * Returns elapsed whole seconds since the current workspace observation snapshot.
  * @returns {number|null} Nonnegative elapsed seconds or null for invalid timing.
@@ -2702,7 +2702,18 @@ function listingObservationText(value,elapsed=0){value=currentListingObservation
  * @param {string} jobId Displayed job ID.
  * @returns {string|null} Historical decision and changed-listing notice, or null.
  */
-function priorDuplicateDecisionText(pair,jobId){const prior=pair?.previous_decision;if(pair?.status!=='pending'||!prior)return null;const previous=prior.status==='different'?'Previously marked as different positions.':prior.status==='same'?(prior.preferred_job===jobId?'Previously marked as the same position; this listing was kept.':'Previously marked as the same position; the other listing was kept.'):null;if(!previous)return null;const changed=prior.changed_job===jobId?'This listing changed.':'The other listing changed.';return `${previous} ${changed} Review the pair again.`;}
+function priorDuplicateDecisionText(pair,jobId) {
+ const prior=pair?.previous_decision;
+ if(pair?.status!=='pending'||!prior)return null;
+ const previous=prior.status==='different'?'Previously marked as different positions.':prior.status==='same'?
+  (prior.preferred_job===jobId?'Previously marked as the same position. This listing was kept.':'Previously marked as the same position. The other listing was kept.'):null;
+ if(!previous)return null;
+ const here=prior.changed_job===jobId;
+ const changed=prior.change_kind==='application_route'?
+  (here?'The application link for this listing changed.':'The application link for the other listing changed.'):
+  (here?'This listing changed.':'The other listing changed.');
+ return `${previous} ${changed} Review the pair again.`;
+}
 /**
  * Reads or selects the exact saved duplicate-review pair.
  * @param {string} id First saved job ID.
@@ -3102,6 +3113,29 @@ function jobListDate(day, label, className) {
 }
 
 /**
+ * Describes a verified relationship without guessing from a title or a URL.
+ * @param {string} relationship Current relationship in the saved comparison.
+ * @returns {object|null} Short row label, heading and guidance, or no known relationship.
+ */
+function duplicateBoardEvidence(relationship) {
+ switch (relationship) {
+  case 'application_link': return {
+   label: 'Matching application link', heading: 'One listing links to the other',
+   detail: 'The application link for one job matches the other saved address. Check whether the form covers more than one opening.'
+  };
+  case 'shared_job': return {
+   label: 'Grouped by the board', heading: 'Shared job record',
+   detail: 'The board groups these postings together. Check whether each location needs its own application.'
+  };
+  case 'distinct_jobs': return {
+   label: 'Separate records', heading: 'Separate job records',
+   detail: 'The board lists these as different jobs. Compare the location and duties before you decide.'
+  };
+  default: return null;
+ }
+}
+
+/**
  * Renders the selected saved pair, comparison evidence and explicit duplicate decisions.
  * @param {object} job Displayed saved job.
  * @param {object} pair Saved pair and counterpart evidence.
@@ -3135,12 +3169,10 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
  entry.append(element('h4','Are these the same job?'));
  const previous = priorDuplicateDecisionText(pair, job.id);
  if (previous) entry.append(element('p', previous, 'review-label'));
- if (pair.publisher_relationship === 'shared_job' || pair.publisher_relationship === 'distinct_jobs') {
-  const shared = pair.publisher_relationship === 'shared_job';
+ const evidence = duplicateBoardEvidence(pair.publisher_relationship);
+ if (evidence) {
   const notice = element('p', '', 'duplicate-board-note');
-  notice.append(element('strong', shared ? 'Shared job record' : 'Separate job records'),
-   element('span', shared ? 'The board groups these postings together. Check whether each location needs its own application.' :
-    'The board lists these as different jobs. Compare the location and duties before you decide.'));
+  notice.append(element('strong', evidence.heading), element('span', evidence.detail));
   entry.append(notice);
  }
  entry.append(...duplicateReviewEvidence(job,other));
@@ -3197,8 +3229,7 @@ function duplicateReviewItem(job, pair, actions, count) {
  const location = other.location || 'Location not stated';
  const subtitle = [other.employer, location, listingSourceName(other.source)].filter(Boolean).join(' · ');
  info.append(heading, element('span', subtitle));
- const note = pair.publisher_relationship === 'shared_job' ? 'Grouped by the board' :
-  pair.publisher_relationship === 'distinct_jobs' ? 'Separate records' : 'Compare jobs';
+ const note = duplicateBoardEvidence(pair.publisher_relationship)?.label || 'Compare jobs';
  summary.append(info, element('span', note, 'duplicate-item-note'));
  item.append(summary, review);
  return item;
@@ -5408,19 +5439,26 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  selectJob.addEventListener('click', () => openJobDetails(job.id));
  title.append(selectJob);
  const location = job.location ? job.location.split('\n').join(' · ') : 'Location not stated';
- details.append(title, element('p', [job.employer, location].filter(Boolean).join(' · '), 'job-byline'));
+ const byline = element('p', '', 'job-byline');
+ if (job.employer) {
+   byline.append(element('bdi', job.employer, 'job-company'), element('span', ' · ', 'byline-separator'));
+ }
+ byline.append(element('bdi', location, 'job-location'));
+ details.append(title, byline);
  const sourceName = listingSourceName(job.source);
  const posted = listingDate(job.posted_at, true);
  const seen = listingDate(job.first_seen);
- if (sourceName || posted || seen) {
+ const lastSeen = listingDate(job.last_seen);
+ if (sourceName || posted || seen || lastSeen) {
    const facts = element('p', '', 'footnote job-facts');
    if (sourceName) facts.append(element('span', sourceName, 'list-source'));
    if (posted) facts.append(jobListDate(posted, 'Posted', 'list-posted'));
    if (seen) facts.append(jobListDate(seen, 'First seen', 'list-seen'));
+   if (lastSeen) facts.append(jobListDate(lastSeen, 'Last seen', 'list-lastseen'));
    details.append(facts);
  }
  if (typeof row.remote_status === 'boolean') {
-   details.append(element('p', remoteStatusText(row.remote_status), 'footnote'));
+   details.append(element('p', remoteStatusText(row.remote_status), 'footnote job-remote'));
  }
  const availability = jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed);
  const stale = currentListingObservation(row.observation, observationElapsed).status === 'old';
@@ -5448,7 +5486,18 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
    side.append(element('span', literalOverlapLabel(row.score), 'score'));
  }
  const fitBadge=element('span','','score ai-score');fitBadge.hidden=true;side.append(fitBadge);fitEntries.push({id:job.id,badge:fitBadge,card});fitBadges.set(job.id,fitBadge);if(job.id!==activeJobId)details.append(matchDetails(row,fitBadge));
- const findDuplicates=element('button','Check for similar jobs'),scanMore=element('button','Check next group'),scanAll=element('button','Check up to 3 groups'),stopScan=element('button','Stop after this group');findDuplicates.type=scanMore.type=scanAll.type=stopScan.type='button';stopScan.hidden=!(duplicateBatch && duplicateBatch.job===job.id);if(duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;stopScan.addEventListener('click',()=>{if(duplicateBatch && duplicateBatch.job===job.id){stopScan.disabled=true;void stopDuplicateBatch(job.id);}});
+ const findDuplicates = element('button', 'Find duplicates');
+ const scanMore = element('button', 'Check related jobs');
+ const scanAll = element('button', 'Search more broadly');
+ const stopScan = element('button', 'Stop search');
+ for (const action of [findDuplicates, scanMore, scanAll, stopScan]) action.type = 'button';
+ stopScan.hidden = duplicateBatch?.job !== job.id;
+ if (duplicateBatch) findDuplicates.disabled = scanMore.disabled = scanAll.disabled = true;
+ stopScan.addEventListener('click', () => {
+   if (duplicateBatch?.job !== job.id) return;
+   stopScan.disabled = true;
+   void stopDuplicateBatch(job.id);
+ });
  /**
   * Collects one bounded saved-job duplicate search request.
   * @param {boolean} paged - Whether to recover a cursor.
@@ -5498,12 +5547,29 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
   const batch={job:job.id,stop:false};duplicateBatch=batch;stopScan.hidden=false;findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;
   try{for(let group=0;group<3 && !batch.stop;group++){const result=await runDuplicateSearch(true,true,true);if(!result)return;if(result.all_jobs!==true){notify('Recovered a different duplicate search; start the all-jobs scan again.');return;}if(!Number.isSafeInteger(result.examined)||result.examined!==result.total_candidates||result.unexamined!==0){notify(batch.stop?'Duplicate scan stopped; retry the incomplete group to continue.':'The scan stopped at an incomplete group; retry it before continuing.');return;}if(typeof result.next_cursor!=='string'){notify('Reached the end of the current all-jobs scan. New or changed listings may need another review.');return;}}if(batch.stop)notify('Duplicate scan stopped after the current model batch.');else notify('Three groups checked. Start the scan again to continue.');}finally{if(duplicateBatch===batch)duplicateBatch=null;await refresh().catch(()=>{});}
  }
- findDuplicates.addEventListener('click',()=>runDuplicateSearch(false));scanMore.addEventListener('click',()=>runDuplicateSearch(true));scanAll.addEventListener('click',()=>runDuplicateBatch());details.append(findDuplicates,scanMore,scanAll,stopScan,element('p','Start with the company or job ID to compare up to 12 listings. A wider search checks up to 36 saved jobs and can repeat earlier results. Keep this tab on the same job to hold your place. Some duplicates may be missed.','footnote'));details.append(attemptHistory(job));
+ findDuplicates.addEventListener('click', () => runDuplicateSearch(false));
+ scanMore.addEventListener('click', () => runDuplicateSearch(true));
+ scanAll.addEventListener('click', () => runDuplicateBatch());
+ const search = element('div', '', 'duplicate-search-actions');
+ const scopes = element('details', '', 'duplicate-scopes');
+ scopes.append(
+   element('summary', 'More search options'),
+   scanMore, element('p', 'Compare up to 12 jobs with a similar company name or job ID at a time.', 'footnote'),
+   scanAll, element('p', 'Compare up to 36 saved jobs, even if the company name differs.', 'footnote'),
+   element('p', 'Stay on this job in this tab to continue. You may see earlier results again.', 'footnote')
+ );
+ search.append(findDuplicates, stopScan,
+   element('p', 'Local AI checks similar listings. It can miss duplicates.', 'footnote'), scopes);
+ details.append(search, attemptHistory(job));
 const reviewEntry = reviewById.get(job.id);
  const needsReview = Boolean(reviewEntry);
 if(needsReview)details.append(element('p',`Needs review · ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`,'review-label'));
 details.append(duplicateReview(job,expandedDuplicateReviews.has(job.id)));
-more.append(element('summary','More options'));
+const options = element('summary');
+options.append(element('span', 'More options', 'visually-hidden'));
+options.setAttribute('aria-label', `More options for ${job.title} at ${job.employer}`);
+options.title = 'More options';
+more.append(options);
 if (typeof row.remote_status !== 'boolean') more.append(element('p', remoteStatusText(row.remote_status), 'footnote'));
 while(details.childNodes.length>compactCount)more.append(details.childNodes[compactCount]);
 if(job.id===activeJobId)card.classList.add('selected');

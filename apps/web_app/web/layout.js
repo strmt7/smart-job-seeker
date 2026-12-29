@@ -76,7 +76,8 @@
   const choices = { ...appearance, ...reading };
   const listDefaults = Object.freeze({
     scores: true, availability: true, stages: true,
-    source: false, posted: false, seen: false,
+    source: false, posted: false, seen: false, lastseen: false,
+    boldcompany: false, stacked: false, dividers: true, remote: true,
   });
   const indicators = Object.keys(listDefaults);
   const displayDefaults = () => ({
@@ -92,7 +93,7 @@
     const result = displayDefaults();
     try {
       const raw = storage.getItem(displayKey);
-      if (!raw || raw.length > 320) return result;
+      if (!raw || raw.length > 512) return result;
       const saved = JSON.parse(raw);
       for (const [key, values] of Object.entries(choices)) {
         if (values.includes(saved?.[key])) result[key] = saved[key];
@@ -521,8 +522,27 @@
     }
     settingsPane.scrollTop = 0;
   }
+  // The target may still be hidden when the browser follows the fragment.
+  // Wait for both navigation and settings to reveal it before moving focus.
+  const listShortcut = document.getElementById('job-list-options');
+  const listPage = document.getElementById('settings-list');
+  const focusListPage = () => {
+    if (!listPage || listPage.hidden || settingsPane.dataset.view !== 'settings') return;
+    listPage.focus({ preventScroll: true });
+    listPage.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  };
+  listShortcut?.addEventListener('click', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (root.location.hash === listShortcut.hash) {
+      event.preventDefault();
+      focusListPage();
+    }
+  });
   showSettingsPage();
-  root.addEventListener('hashchange', showSettingsPage);
+  root.addEventListener('hashchange', () => {
+    showSettingsPage();
+    if (listShortcut && root.location.hash === listShortcut.hash) focusListPage();
+  });
   new root.MutationObserver(showSettingsPage).observe(settingsPane, {
     attributes: true,
     attributeFilter: ['data-view'],

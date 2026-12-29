@@ -51,6 +51,11 @@ The board relationship is now visible before the decision and reaches
 Muse. Verdicts stayed the same in a two-pair comparison. Retain the
 separate cross-provider labeling and end-to-end gates.
 
+The [application link replay](g6/APPLICATION_LINK_REVIEW_2026-12-29.md)
+matched all 1,195 exact links in both import orders. Next, separate
+reused application forms from one-opening links and measure the review
+burden on independent cross-provider samples.
+
 ## What remains
 
 | Area | Verified progress | Missing before deployment |

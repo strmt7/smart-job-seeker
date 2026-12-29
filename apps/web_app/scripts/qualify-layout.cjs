@@ -302,7 +302,9 @@ async function checkSavedEmailDownload(address) {
         source: 'Fictional layout fixture',
         posted_at: ['2026-03-22T23:59:59-05:00', 'unix:1774224000000', 'invalid'][i],
         first_seen: i === 0 ? '1774224000' : null,
+        last_seen: i === 1 ? '1774224000' : 'invalid',
       },
+      remote_status: i === 0 ? false : null,
       score: 0,
       excluded_reasons: [],
       unknown_constraints: [],
@@ -856,17 +858,30 @@ async function checkSavedEmailDownload(address) {
     await settle();
     await page.locator('#display-accent input[value="plum"]').check();
     await page.locator('#display-density input[value="relaxed"]').check();
-    await page.locator('.settings-nav a[href="#settings-list"]').click();
-    for (const id of ['source', 'posted', 'seen'])
+    await page.locator('#job-list-options').click();
+    await page.locator('#settings-list').waitFor({ state: 'visible' });
+    for (const id of ['source', 'posted', 'seen', 'lastseen', 'boldcompany', 'stacked'])
       await page.locator('#display-' + id).check();
-    for (const id of ['scores', 'stages', 'availability'])
+    for (const id of ['scores', 'stages', 'availability', 'dividers', 'remote'])
       await page.locator('#display-' + id).uncheck();
     const appearanceOK = await page.evaluate(() => {
       const { accent, text, density } = document.documentElement.dataset;
       const labels = [...document.querySelectorAll('#jobs :is(.job-select, .job-review-select)')];
       const details = [...document.querySelectorAll('#jobs :is(.score, .job-list-stage, .job-availability)')];
       const saved = JSON.parse(sessionStorage.getItem('smart-jobseeker-display-v1'));
-      return saved.source && saved.posted && saved.seen &&
+      const rows = [...document.querySelectorAll('#jobs .job')];
+      const menus = rows.every(row => {
+        const menu = row.querySelector('.job-more > summary');
+        const title = row.querySelector('.job-title');
+        return menu && menu.getAttribute('aria-label')?.includes(title.textContent) &&
+          getComputedStyle(menu, '::before').content === 'none' &&
+          menu.getBoundingClientRect().left >= title.getBoundingClientRect().right &&
+          getComputedStyle(row.querySelector('.job-location')).display === 'block' &&
+          Number(getComputedStyle(row.querySelector('.job-company')).fontWeight) >= 600;
+      });
+      return menus && saved.stacked && saved.boldcompany && saved.lastseen &&
+        saved.dividers === false && saved.remote === false &&
+        saved.source && saved.posted && saved.seen &&
         saved.accent === 'plum' && saved.availability === false && accent === saved.accent &&
         text === 'larger' && density === 'relaxed' && labels.length && details.length &&
         labels.every(label => label.getBoundingClientRect().right <=
@@ -878,11 +893,14 @@ async function checkSavedEmailDownload(address) {
       .evaluateAll(days => days.map(day => day.dateTime));
     if ((await page.locator('#jobs .list-source:visible').count()) !== jobs.length ||
         (await page.locator('#jobs .list-seen:visible').count()) !== 1 ||
-        displayedDays.length !== 3 || displayedDays.some(day => day !== '2026-03-23'))
+        (await page.locator('#jobs .list-lastseen:visible').count()) !== 1 ||
+        (await page.locator('#jobs .job-remote:visible').count()) ||
+        displayedDays.length !== 4 || displayedDays.some(day => day !== '2026-03-23'))
       throw Error('Job list sources or UTC dates did not match the saved listings');
     await page.locator('#reset-list').click();
     if (!(await page.locator('#jobs .job-list-stage').first().isVisible()) ||
         (await page.locator('#jobs .job-facts:visible').count()) ||
+        (await page.locator('#jobs .job-remote:visible').count()) !== 1 ||
         (await page.locator('html').getAttribute('data-accent')) !== 'plum')
       throw Error('Restoring job list defaults changed appearance or left extra details');
     await page.locator('#display-source').check();

@@ -33,6 +33,7 @@ const GREENHOUSE_RELATED_POSTINGS: &str = "FROM greenhouse_posting_ids focus
 pub enum PublisherRelationship {
     SharedJob,
     DistinctJobs,
+    ApplicationLink,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -643,8 +644,9 @@ impl Store {
     }
 
     /// Compares the supplied job against bounded employer, title and requisition candidates and
-    /// records the resulting possible-pair/index evidence. Returns possible duplicates, not
-    /// identity decisions.
+    /// records review suggestions. Exact application links are recorded independently of
+    /// the text candidate budget. The return value covers scored pairs. Use
+    /// [Self::duplicate_review_page] for all saved suggestions.
     /// # Errors
     /// Reports lookup, comparison-state or persistence failure.
     pub fn find_possible_duplicates(
@@ -724,6 +726,11 @@ impl Store {
         // The exact saved URL is a candidate signal, not proof of identity:
         // some sites reuse a generic application URL for multiple positions.
         if let Some(url) = canonical_url {
+            record_link_pairs(
+                &self.conn,
+                "WHERE r.application_url=?1 AND copy.id=?2",
+                params![url, job.id.as_str()],
+            )?;
             let mut stmt = self.conn.prepare("SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at FROM jobs j INDEXED BY jobs_canonical_url_lookup WHERE j.canonical_url=?1 AND j.id<>?2 ORDER BY COALESCE(j.last_seen,'') DESC,j.id ASC LIMIT 200")?;
             for row in stmt.query_map(params![url, job.id.as_str()], Self::row_to_job)? {
                 let other = row?;
@@ -1614,8 +1621,10 @@ impl Store {
             "SELECT d.job_a,d.job_b,d.score,d.reason,d.status,d.preferred_job,d.revision,
                     a.requisition_id,a.source,a.canonical_url,b.requisition_id,b.source,b.canonical_url,
                     CASE WHEN ga.board=gb.board AND ga.posting_id<>gb.posting_id
-                         THEN ga.internal_job_id=gb.internal_job_id END
+                         THEN ga.internal_job_id=gb.internal_job_id END, ra.application_url,rb.application_url
              FROM {table} LEFT JOIN jobs a ON a.id=d.job_a LEFT JOIN jobs b ON b.id=d.job_b
+             LEFT JOIN job_application_routes ra ON ra.job_id=d.job_a AND ra.source=a.source AND ra.listing_url=a.canonical_url AND ra.application_url=b.canonical_url
+             LEFT JOIN job_application_routes rb ON rb.job_id=d.job_b AND rb.source=b.source AND rb.listing_url=b.canonical_url AND rb.application_url=a.canonical_url
              LEFT JOIN greenhouse_posting_ids ga ON ga.job_id=d.job_a AND a.source='greenhouse' AND ga.listing_url=a.canonical_url
              LEFT JOIN greenhouse_posting_ids gb ON gb.job_id=d.job_b AND b.source='greenhouse' AND gb.listing_url=b.canonical_url
              {suffix}"
@@ -1648,6 +1657,14 @@ impl Store {
                     },
                 ),
                 row.get::<_, Option<bool>>(13)?,
+                a_url
+                    .as_deref()
+                    .zip(row.get::<_, Option<String>>(14)?.as_deref())
+                    .is_some_and(|(l, r)| application_copy(l, r))
+                    || b_url
+                        .as_deref()
+                        .zip(row.get::<_, Option<String>>(15)?.as_deref())
+                        .is_some_and(|(l, r)| application_copy(l, r)),
             ))
         })?;
         let mut result = Vec::new();
@@ -1662,6 +1679,7 @@ impl Store {
                 revision,
                 requisitions,
                 shared_job,
+                linked,
             ) = row?;
             let previous_decision = if status == "pending"
                 && reason.starts_with("Listing changed after duplicate review;")
@@ -1678,13 +1696,15 @@ impl Store {
                 reason,
                 status,
                 preferred_job,
-                publisher_relationship: shared_job.map(|shared| {
-                    if shared {
-                        PublisherRelationship::SharedJob
-                    } else {
-                        PublisherRelationship::DistinctJobs
-                    }
-                }),
+                publisher_relationship: shared_job
+                    .map(|shared| {
+                        if shared {
+                            PublisherRelationship::SharedJob
+                        } else {
+                            PublisherRelationship::DistinctJobs
+                        }
+                    })
+                    .or(linked.then_some(PublisherRelationship::ApplicationLink)),
                 previous_decision,
             };
             expose_recoverable_decision(&mut pair);
@@ -1765,6 +1785,89 @@ impl Store {
                 if same { Some(preferred) } else { None }
             ],
         )? == 1)
+    }
+}
+
+// Match only the exact, still-current link supplied by the publisher. Never
+// synthesize an application path, remove parameters or follow a destination.
+fn application_copy(listing: &str, application: &str) -> bool {
+    listing != application
+        && waypoint_domain::posting_identity::bound_application_url(listing, application)
+            .is_some_and(|url| url.as_str() == application)
+}
+
+const LINK_REASON: &str =
+    "One listing was saved at an application address published for the other. Check the current links.";
+
+// This query reads jobs and routes only. Writing pair rows while streaming
+// does not mutate either input table. The migration and new saves share it.
+fn record_link_pairs(
+    conn: &rusqlite::Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<()> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT r.job_id, copy.id, r.listing_url, r.application_url
+         FROM job_application_routes r
+         JOIN jobs original ON original.id=r.job_id AND original.source=r.source
+              AND original.canonical_url=r.listing_url
+         JOIN jobs copy ON copy.canonical_url=r.application_url AND copy.id<>r.job_id
+         {filter}"
+    ))?;
+    let mut rows = query.query(params)?;
+    while let Some(row) = rows.next()? {
+        if application_copy(&row.get::<_, String>(2)?, &row.get::<_, String>(3)?) {
+            insert_duplicate_candidate(
+                conn,
+                &row.get::<_, String>(0)?,
+                &row.get::<_, String>(1)?,
+                LINK_REASON,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn backfill_application_pairs(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {
+    record_link_pairs(tx, "", [])
+}
+
+impl Store {
+    // When the link changes without a new listing revision, invalidate only
+    // pairs involving the old or new target. Keep the prior choice for audit.
+    pub(super) fn application_route_changed(
+        &self,
+        id: &JobIdentityId,
+        before: Option<&str>,
+        after: Option<&str>,
+    ) -> rusqlite::Result<()> {
+        if before == after {
+            return Ok(());
+        }
+        let mut query = self
+            .conn
+            .prepare_cached("SELECT id FROM jobs WHERE canonical_url=?1 AND id<>?2")?;
+        for address in [before, after].into_iter().flatten() {
+            let mut rows = query.query(params![address, id.as_str()])?;
+            while let Some(row) = rows.next()? {
+                let other: String = row.get(0)?;
+                let (a, b) = ordered_pair(id.as_str(), &other);
+                self.conn.execute(
+                    "INSERT INTO duplicate_reopen_log(job_a,job_b,changed_job,change_kind,previous_status,previous_preferred,recorded_at)
+                     SELECT job_a,job_b,?3,'application_route',status,preferred_job,CURRENT_TIMESTAMP FROM possible_duplicates
+                     WHERE job_a=?1 AND job_b=?2 AND status IN ('different','same')",
+                    params![a,b,id.as_str()])?;
+                self.conn.execute(
+                    "UPDATE possible_duplicates SET revision=revision+1,
+                     reason=CASE WHEN status IN ('different','same') THEN 'Listing changed after duplicate review; review again. ' || reason ELSE reason END,
+                     status='pending',preferred_job=NULL WHERE job_a=?1 AND job_b=?2",
+                    params![a,b])?;
+                if after == Some(address) {
+                    insert_duplicate_candidate(&self.conn, a, b, LINK_REASON)?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1854,6 +1957,92 @@ mod tests {
             requisition_id: requisition.map(str::to_owned),
             posted_at: None,
         }
+    }
+
+    #[test]
+    fn application_link_changes_reopen_only_the_affected_pairs() {
+        let mut store = Store::in_memory().unwrap();
+        let base = "https://jobs.ashbyhq.com/board/one";
+        let old = format!("{base}/apply");
+        let new = format!("{base}/application");
+        let wrong = "https://jobs.ashbyhq.com/board/two/application";
+        let mut listing = job("listing", "Architect", "Example", None);
+        listing.source = "ashby".into();
+        listing.canonical_url = Some(base.into());
+        store.upsert_job(&listing).unwrap();
+        for (id, url) in [("a", &*old), ("b", &*new), ("c", wrong)] {
+            let mut other = job(id, id, id, None);
+            other.canonical_url = Some(url.into());
+            store.insert_manual_job(&other, None).unwrap();
+        }
+        let update = |url| {
+            store
+                .set_job_application_route(&listing.id, "ashby", base, url)
+                .unwrap()
+        };
+        let pair = |id| store.saved_duplicate_pair("listing", id).unwrap();
+        update(Some(wrong));
+        assert!(pair("c").is_none());
+        update(Some(&old));
+        let initial = pair("a").unwrap();
+        assert_eq!(
+            initial.publisher_relationship,
+            Some(PublisherRelationship::ApplicationLink)
+        );
+        assert!(store.has_duplicate_hold("a").unwrap());
+        assert!(store
+            .decide_duplicate_at_revision("listing", "a", false, initial.revision)
+            .unwrap());
+        update(Some(&old));
+        assert_eq!(pair("a").unwrap().status, "different");
+        update(Some(&new));
+        let reopened = pair("a").unwrap();
+        assert_eq!(reopened.status, "pending");
+        assert!(reopened.publisher_relationship.is_none());
+        assert_eq!(
+            reopened.previous_decision.unwrap().change_kind,
+            "application_route"
+        );
+        assert!(!store
+            .decide_duplicate_at_revision("a", "listing", true, initial.revision)
+            .unwrap());
+        let next = pair("b").unwrap();
+        assert_eq!(
+            next.publisher_relationship,
+            Some(PublisherRelationship::ApplicationLink)
+        );
+        update(None);
+        assert!(pair("b").unwrap().publisher_relationship.is_none());
+        assert_eq!(pair("a").unwrap().revision, reopened.revision);
+        assert!(!store
+            .decide_duplicate_at_revision("listing", "b", true, next.revision)
+            .unwrap());
+        assert!(pair("c").is_none());
+    }
+
+    #[test]
+    fn application_link_migration_only_proposes_current_valid_links() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        #[cfg(feature = "sqlcipher")]
+        conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+            .unwrap();
+        for sql in &crate::MIGRATIONS[..77] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(r#"
+        INSERT INTO jobs(id,title,employer,location,state,canonical_url,source) VALUES
+          ('original','Engineer','First','','"discovered"','https://jobs.lever.co/board/a','lever'),
+          ('copy','Another','Second','','"discovered"','https://jobs.lever.co/board/a/apply','manual'),
+          ('other','Analyst','Third','','"discovered"','https://jobs.lever.co/board/b','lever'),
+          ('moved','Designer','Fourth','','"discovered"','https://jobs.lever.co/board/c','lever');
+        INSERT INTO job_application_routes VALUES
+          ('original','lever','https://jobs.lever.co/board/a','https://jobs.lever.co/board/a/apply'),
+          ('other','lever','https://jobs.lever.co/board/b','https://jobs.lever.co/board/a/apply'),
+          ('moved','lever','https://jobs.lever.co/board/a','https://jobs.lever.co/board/a/apply');
+        "#).unwrap();
+        let store = Store::migrate(conn).unwrap();
+        assert!(store.pending_duplicate_pair("original", "copy").unwrap());
+        assert_eq!(store.possible_duplicates().unwrap().len(), 1);
     }
 
     #[test]
