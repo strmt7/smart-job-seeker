@@ -79,6 +79,11 @@ copies, wrong suggestions and review time before expanding these rules.
 checks through eight widths. Repeat on the built app and check whether
 people can distinguish changing a view from changing an application stage.
 
+The [settings review](g6/SETTINGS_NAVIGATION_2026-12-29.md) covers the compact
+menu, new reading controls and a comparison preview. Include narrow panels
+and search by option name in the timed review. Check discoverability
+separately from decision accuracy.
+
 ## What remains
 
 | Area | Verified progress | Missing before deployment |

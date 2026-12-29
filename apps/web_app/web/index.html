@@ -114,7 +114,12 @@
   <summary>PDF reading options</summary>
   <label class="document-text-mode">PDF text review mode<select id="pdf-text-mode"><option value="normal">Normal reading order</option><option value="layout">Layout-preserving alternative</option></select><span class="footnote">Applies to Review text for PDFs. Compare either result with the page preview.</span></label>
 </details></div></div></section><div id="settings-section" class="settings-workspace"><div class="settings-heading">
-<h2 class="workspace-view-title">Settings</h2>
+<h2 class="workspace-view-title"><span>Settings</span>
+<button id="settings-picker" type="button" aria-controls="settings-links" aria-expanded="false">
+  <span>All settings</span>
+  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 5 5 5-5"/></svg>
+</button>
+</h2>
 <label class="settings-search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
 <input type="search" id="settings-filter" aria-label="Find a setting" placeholder="Find a setting" maxlength="80" autocomplete="off" spellcheck="false" aria-controls="settings-links"></label>
 </div>
@@ -124,13 +129,13 @@
 <div class="settings-group"><h3>Workspace</h3>
 <a href="#settings-interface" data-topics="appearance color colour theme accent text size font spacing motion animation panels reset"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4A2 2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8ZM7 12h.2M9 8h.2M14 7h.2M17 10h.2"/></svg>Appearance</a>
 <a href="#settings-list" data-topics="job list view overview compare check dates scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work menu options shortcuts listing links application page duplicates copy snapshot prepare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
-<a href="#settings-comparison" data-topics="comparison compare duplicate jobs differences matching websites links empty rows"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6 9h3m6 0h3m-12 5h3m6 0h3"/></svg>Comparisons</a>
+<a href="#settings-comparison" data-topics="comparison compare duplicate jobs differences highlight matching websites links empty rows"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6 9h3m6 0h3m-12 5h3m6 0h3"/></svg>Comparisons</a>
 <a href="#settings-reading" data-topics="reading font typeface line spacing width column letters background paper text"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reading</a>
 </div>
 <div class="settings-group"><h3>Files &amp; email</h3>
 <a href="#settings-storage" data-topics="storage workspace folder location export jobs json"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg>Storage</a><a href="#settings-email" data-topics="gmail email google inbox account password sign in connect disconnect oauth"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg>Gmail</a>
 </div>
-<div class="settings-group"><h3>On this computer</h3>
+<div class="settings-group"><h3>Tools</h3>
 <a href="#local-tools" data-topics="software local tools setup install repair browser chromium libreoffice converter python"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6a5 5 0 0 1 6-3l-3 3 1 2 3 1a5 5 0 0 1-7 3l-8 8a2 2 0 0 1-3-3l8-8a5 5 0 0 1 3-3Z"/></svg>Software</a>
 <a href="#settings-pdf" data-topics="pdf tools setup install preview editing python"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h9l5 5v13H5Z M14 3v6h5 M9 13h6 M9 17h4"/></svg>PDF tools</a>
 <a href="#settings-model" data-topics="local ai model strata muse vision graphics gpu memory test"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5Z M9 9h6v6H9Z M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>AI model</a><button id="settings-license" data-topics="licenses licences credits software notices" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM8 14l-1 7 5-3 5 3-1-7"/></svg>Licenses</button>
@@ -158,7 +163,7 @@
 <label><input type="radio" name="display-density" value="standard" checked><span>Standard</span></label>
 <label><input type="radio" name="display-density" value="relaxed"><span>Relaxed</span></label>
 </div></div>
-<div class="display-row"><div><strong id="display-motion-label">Motion</strong><small>Reduced motion on your device takes priority.</small></div>
+<div class="display-row"><div><strong id="display-motion-label">Motion</strong><small>Your device’s reduced motion setting comes first.</small></div>
 <div class="display-choice" role="radiogroup" id="display-motion" aria-labelledby="display-motion-label">
 <label><input type="radio" name="display-motion" value="system" checked><span>System</span></label>
 <label><input type="radio" name="display-motion" value="reduced"><span>Reduced</span></label>
@@ -271,28 +276,55 @@
 </section>
 <section id="settings-comparison" hidden>
 <h2>Comparisons</h2>
-<p id="comparison-preferences-status" class="footnote" role="status">Choose what to see when you check for duplicate jobs in this tab.</p>
+<p id="comparison-preferences-status" class="footnote" role="status">Choose how to compare two saved jobs in this tab.</p>
 <label class="display-row display-toggle">
-  <span><strong id="display-highlight-title">Highlight differences</strong><small id="display-highlight-note">See where the listings disagree, such as a different location or job ID.</small></span>
+  <span><strong id="display-highlight-title">Highlight job details</strong><small id="display-highlight-note">Flag differences in the table, like the location or job ID.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-highlight-title" aria-describedby="display-highlight-note" id="display-highlight">
 </label>
 <label class="display-row display-toggle">
-  <span><strong id="display-sites-title">Show website names</strong><small id="display-sites-note">Show the domain from each saved link.</small></span>
+  <span><strong id="display-sites-title">Show website names</strong><small id="display-sites-note">Include the site each job came from.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-sites-title" aria-describedby="display-sites-note" id="display-sites">
 </label>
 <label class="display-row display-toggle">
-  <span><strong id="display-foldsame-title">Hide matching details</strong><small id="display-foldsame-note">Skip identical locations and dates. Keep both titles, companies and job IDs.</small></span>
+  <span><strong id="display-foldsame-title">Hide matching details</strong><small id="display-foldsame-note">Always show titles, companies and job IDs.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-foldsame-title" aria-describedby="display-foldsame-note" id="display-foldsame">
 </label>
 <label class="display-row display-toggle">
   <span><strong id="display-foldempty-title">Hide empty rows</strong><small id="display-foldempty-note">Keep a row if either listing has a value.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-foldempty-title" aria-describedby="display-foldempty-note" id="display-foldempty">
 </label>
+<h3>Job descriptions</h3>
+<div class="comparison-preview" role="group" aria-label="Example descriptions">
+  <strong>Preview</strong>
+  <div class="description-versions">
+    <p>Join our design team. <mark>Work from home.</mark></p>
+    <p>Join our design team. <mark>Work in London twice a week.</mark></p>
+  </div>
+</div>
+<div class="display-options">
+<div class="display-row"><div><strong id="display-columns-label">Layout</strong><small>Auto puts the descriptions side by side when there’s room.</small></div>
+<div class="display-choice" role="radiogroup" id="display-columns" aria-labelledby="display-columns-label">
+<label><input type="radio" name="display-columns" value="auto" checked><span>Auto</span></label>
+<label><input type="radio" name="display-columns" value="stack"><span>Stacked</span></label>
+</div></div>
+<div class="display-row"><div><strong id="display-height-label">Panel height</strong><small>Show more or less of each description at once.</small></div>
+<div class="display-choice" role="radiogroup" id="display-height" aria-labelledby="display-height-label">
+<label><input type="radio" name="display-height" value="regular" checked><span>Default</span></label>
+<label><input type="radio" name="display-height" value="short"><span>Short</span></label>
+<label><input type="radio" name="display-height" value="tall"><span>Tall</span></label>
+</div></div>
+<div class="display-row"><div><strong id="display-marks-label">Changed text</strong><small>Mark sentences that differ between the descriptions.</small></div>
+<div class="display-choice" role="radiogroup" id="display-marks" aria-labelledby="display-marks-label">
+<label><input type="radio" name="display-marks" value="tint" checked><span>Tint</span></label>
+<label><input type="radio" name="display-marks" value="line"><span>Underline</span></label>
+<label><input type="radio" name="display-marks" value="bold"><span>Bold</span></label>
+</div></div>
+</div>
 <div class="display-reset"><button type="button" class="button-secondary" id="reset-comparison">Restore comparison defaults</button></div>
 </section>
 <section id="settings-reading" hidden>
 <h2>Reading</h2>
-<p id="reading-preferences-status" class="footnote" role="status">For job descriptions and extracted text in this tab. Your files and PDF layout stay the same.</p>
+<p id="reading-preferences-status" class="footnote" role="status">Adjust how you read job descriptions and document text in this tab. Your files stay the same.</p>
 <div class="reading-preview"><strong>Preview</strong>
 <p>Work with designers and engineers to make our maps easier to read. You’ll talk to people who use them and try out ideas with the team.</p></div>
 <div class="display-options">
@@ -301,6 +333,18 @@
 <label><input type="radio" name="display-typeface" value="system" checked><span>Default</span></label>
 <label><input type="radio" name="display-typeface" value="serif"><span>Serif</span></label>
 <label><input type="radio" name="display-typeface" value="mono"><span>Mono</span></label>
+</div></div>
+<div class="display-row"><div><strong id="display-printsize-label">Reading size</strong><small>Enlarge the text without changing menus and buttons.</small></div>
+<div class="display-choice" role="radiogroup" id="display-printsize" aria-labelledby="display-printsize-label">
+<label><input type="radio" name="display-printsize" value="inherit" checked><span>Default</span></label>
+<label><input type="radio" name="display-printsize" value="large"><span>Large</span></label>
+<label><input type="radio" name="display-printsize" value="larger"><span>Larger</span></label>
+</div></div>
+<div class="display-row"><div><strong id="display-weight-label">Text weight</strong><small>Adjust how bold the text looks.</small></div>
+<div class="display-choice" role="radiogroup" id="display-weight" aria-labelledby="display-weight-label">
+<label><input type="radio" name="display-weight" value="regular" checked><span>Regular</span></label>
+<label><input type="radio" name="display-weight" value="medium"><span>Medium</span></label>
+<label><input type="radio" name="display-weight" value="bold"><span>Bold</span></label>
 </div></div>
 <div class="display-row"><div><strong id="display-leading-label">Line spacing</strong><small>Set the space between lines.</small></div>
 <div class="display-choice" role="radiogroup" id="display-leading" aria-labelledby="display-leading-label">
@@ -319,6 +363,12 @@
 <label><input type="radio" name="display-tracking" value="regular" checked><span>Normal</span></label>
 <label><input type="radio" name="display-tracking" value="open"><span>Roomy</span></label>
 <label><input type="radio" name="display-tracking" value="wide"><span>Wide</span></label>
+</div></div>
+<div class="display-row"><div><strong id="display-words-label">Word spacing</strong><small>Adjust the gap between words.</small></div>
+<div class="display-choice" role="radiogroup" id="display-words" aria-labelledby="display-words-label">
+<label><input type="radio" name="display-words" value="regular" checked><span>Normal</span></label>
+<label><input type="radio" name="display-words" value="open"><span>Roomy</span></label>
+<label><input type="radio" name="display-words" value="wide"><span>Wide</span></label>
 </div></div>
 <div class="display-row"><div><strong id="display-paper-label">Background</strong><small>Change the color behind the text.</small></div>
 <div class="display-choice" role="radiogroup" id="display-paper" aria-labelledby="display-paper-label">

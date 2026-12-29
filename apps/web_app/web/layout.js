@@ -71,9 +71,17 @@
     leading: ['regular', 'open', 'wide'],
     measure: ['full', 'medium', 'narrow'],
     tracking: ['regular', 'open', 'wide'],
+    printsize: ['inherit', 'large', 'larger'],
+    weight: ['regular', 'medium', 'bold'],
+    words: ['regular', 'open', 'wide'],
     paper: ['plain', 'warm', 'cool'],
   };
-  const choices = { ...appearance, ...reading };
+  const panels = {
+    columns: ['auto', 'stack'],
+    height: ['regular', 'short', 'tall'],
+    marks: ['tint', 'line', 'bold'],
+  };
+  const choices = { ...appearance, ...reading, ...panels };
   const menuDefaults = Object.freeze({ icons: true, contrast: false });
   // Views affect only the visible facts. Layout, filters and tool choices are independent.
   const listViews = {
@@ -224,6 +232,11 @@
     const groups = [...document.querySelectorAll('.settings-group')];
     if (!search || !message) return () => {};
     const menu = document.getElementById('settings-links');
+    const picker = document.getElementById('settings-picker');
+    const expanded = () => picker.getAttribute('aria-expanded') === 'true';
+    const expand = open => picker.setAttribute('aria-expanded', String(open));
+    // If a resize moves the focused link into the compact menu, keep it reachable.
+    menu.addEventListener('focusin', () => expand(true));
     const entries = new Map();
     for (const link of menu.querySelectorAll('a[data-topics]')) {
       const section = document.getElementById(link.hash.slice(1));
@@ -233,19 +246,26 @@
       const caption = document.createElement('small');
       caption.hidden = true;
       link.append(caption);
-      entries.set(link, { headings, caption });
+      // Only index static display labels. Do not read drafts, input values or account text.
+      const options = headings.map(heading => {
+        const row = heading.closest('.display-row');
+        const labels = [...row.querySelectorAll('.display-choice span')].map(span => span.textContent);
+        return { row, title: heading.textContent, terms: [heading.textContent, ...labels].join(' ') };
+      });
+      entries.set(link, { options, caption });
     }
     const update = () => {
       const query = search.value.trim();
+      expand(Boolean(query));
       let total = 0;
       for (const group of groups) {
         let visible = 0;
         for (const item of group.querySelectorAll('[data-topics]')) {
           const entry = entries.get(item);
-          const matches = entry && query ? entry.headings.filter(heading => matchesSetting(heading.textContent, query)) : [];
+          const matches = entry && query ? entry.options.filter(option => matchesSetting(option.terms, query)) : [];
           if (entry) {
-            entry.target = matches.length === 1 ? matches[0].closest('.display-row') : null;
-            entry.caption.textContent = entry.target ? matches[0].textContent : '';
+            entry.target = matches.length === 1 ? matches[0].row : null;
+            entry.caption.textContent = entry.target ? matches[0].title : '';
             entry.caption.hidden = !entry.target;
           }
           item.hidden = !matches.length && !matchesSetting(item.dataset.topics, query);
@@ -262,20 +282,46 @@
       search.value = '';
       update();
     };
+    picker.addEventListener('click', () => {
+      if (expanded()) clear();
+      else expand(true);
+    });
+    const close = event => {
+      if (event.key !== 'Escape' || !expanded() || !picker.getClientRects().length) return;
+      event.preventDefault();
+      clear();
+      picker.focus();
+    };
+    search.addEventListener('keydown', close);
+    menu.addEventListener('keydown', close);
+    picker.addEventListener('keydown', close);
     search.addEventListener('input', update);
     menu.addEventListener('click', event => {
       const link = event.target.closest('[data-topics]');
       if (!link || event.defaultPrevented || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
       const row = entries.get(link)?.target;
+      const compact = picker.getClientRects().length > 0;
+      // Keep the license trigger visible while the dialog owns focus.
+      if (!link.hash) return;
       clear();
-      if (!row) return;
+      if (!row && !compact) return;
+      const focus = () => {
+        if (row) return focusSetting(row);
+        const heading = document.getElementById(link.hash.slice(1))?.querySelector('h2');
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+        }
+      };
       // Hash navigation first reveals the destination. Already there? No hashchange will fire.
       if (root.location.hash === link.hash) {
         event.preventDefault();
-        focusSetting(row);
+        focus();
       } else {
         root.addEventListener('hashchange', () => {
-          if (root.location.hash === link.hash) root.requestAnimationFrame(() => focusSetting(row));
+          root.requestAnimationFrame(() => {
+            if (root.location.hash === link.hash) focus();
+          });
         }, { once: true });
       }
     });
@@ -590,7 +636,7 @@
       applyDisplay(true);
     });
   }
-  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults, comparison: comparisonDefaults };
+  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults, comparison: { ...panels, ...comparisonDefaults } };
   for (const [id, group] of Object.entries(groups)) {
     document.getElementById('reset-' + id)?.addEventListener('click', () => {
       if (id === 'list') {

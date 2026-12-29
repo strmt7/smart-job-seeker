@@ -832,7 +832,23 @@ async function checkSavedEmailDownload(address) {
         String(values[key]) === document.documentElement.dataset[key] ? Number(values[key]) : '?').join('');
     });
     if (await comparison() !== '0011') throw Error('Comparison settings failed to apply');
+    await findSetting.fill('underline');
+    await page.locator('.settings-nav a[href="#settings-comparison"] > small').click();
+    await page.locator('#display-marks input[value="tint"]:focus').waitFor();
+    for (const [key, value] of Object.entries({ columns: 'stack', height: 'tall', marks: 'line' }))
+      await page.locator('#display-' + key + ' input[value="' + value + '"]').check();
+    const preview = await page.locator('.comparison-preview').evaluate(el => {
+      const [first, second] = el.querySelectorAll('p');
+      return second.getBoundingClientRect().top >= first.getBoundingClientRect().bottom &&
+        getComputedStyle(first.querySelector('mark')).textDecorationLine === 'underline';
+    });
+    if (!preview) throw Error('Comparison preview did not follow display settings');
     await page.locator('#reset-comparison').click();
+    const restored = await page.evaluate(() => {
+      const { columns, height, marks } = JSON.parse(sessionStorage.getItem('smart-jobseeker-display-v1'));
+      return columns === 'auto' && height === 'regular' && marks === 'tint';
+    });
+    if (!restored) throw Error('Comparison defaults did not restore the panel layout');
     if (await comparison() !== '1100') throw Error('Comparison reset failed');
     await findSetting.fill('duplicate search');
     await page.locator('.settings-nav a[href="#settings-list"] > small').click();
@@ -847,6 +863,7 @@ async function checkSavedEmailDownload(address) {
     const originalText = await extracted.inputValue();
     for (const [key, value] of Object.entries({
       typeface:'serif', leading:'wide', measure:'narrow', tracking:'open', paper:'warm',
+      words:'wide', weight:'medium', printsize:'large',
     })) await page.locator('#display-' + key + ' input[value="' + value + '"]').check();
     await settle();
     const readerOK = await extracted.evaluate(el => {
@@ -855,6 +872,9 @@ async function checkSavedEmailDownload(address) {
       const saved = JSON.parse(sessionStorage.getItem('smart-jobseeker-display-v1'));
       return saved.paper === 'warm' && saved.measure === 'narrow' && saved.tracking === 'open' &&
         saved.leading === 'wide' && saved.typeface === 'serif' && el.readOnly &&
+        saved.words === 'wide' && saved.weight === 'medium' && saved.printsize === 'large' &&
+        text.fontWeight === '600' && text.fontSize === sample.fontSize &&
+        text.wordSpacing === sample.wordSpacing && parseFloat(text.wordSpacing) > 0 &&
         text.fontFamily === sample.fontFamily && text.fontFamily.includes('Georgia') &&
         text.lineHeight === sample.lineHeight && text.letterSpacing === sample.letterSpacing;
     });
@@ -872,6 +892,12 @@ async function checkSavedEmailDownload(address) {
     await page.locator('#display-text input[value="larger"]').check();
     await page.setViewportSize({width:320,height:844});
     await settle();
+    const picker = page.locator('#settings-picker');
+    const settingsMenu = page.locator('#settings-links');
+    if (!(await picker.isVisible()) || await settingsMenu.isVisible())
+      throw Error('Small panels should start with the settings list folded');
+    await picker.click();
+    await settingsMenu.waitFor({state:'visible'});
     const splitWords = await page.locator('.workspace-nav a,.settings-nav a:visible').evaluateAll(links =>
       links.some(link => [...link.childNodes].some(node => {
         if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) return false;
@@ -880,6 +906,17 @@ async function checkSavedEmailDownload(address) {
         return range.getClientRects().length > 1;
       })));
     if (splitWords) throw Error('A navigation label split across lines at 320px');
+    await readingLink.press('Escape');
+    if (await settingsMenu.isVisible() || !(await picker.evaluate(el => el === document.activeElement)))
+      throw Error('Closing settings should return focus to the picker');
+    await findSetting.fill('serif');
+    await readingLink.click();
+    await page.locator('#display-typeface input[value="system"]:focus').waitFor();
+    if (await settingsMenu.isVisible() || await findSetting.inputValue())
+      throw Error('Selecting a search result left the narrow menu open');
+    await picker.click();
+    await page.locator('.settings-nav a[href="#settings-interface"]').click();
+    await page.locator('#settings-interface>h2:focus').waitFor();
     await page.setViewportSize({width:1440,height:900});
     await settle();
     await page.locator('#display-accent input[value="plum"]').check();

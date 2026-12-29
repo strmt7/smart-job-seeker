@@ -7,6 +7,7 @@ The [29 December job menu review](../../g6/POSTING_REDIRECTS_2026-12-29.md#job-m
 The [job list views review](../../g6/LIST_VIEWS_2026-12-29.md) covers view changes, Undo, settings shortcuts and narrow screens.
 The [comparison review](../../g6/COMPARING_LISTINGS_2026-12-29.md) covers duplicate review, matching titles, comparison settings and narrow menus.
 The [description comparison](../../g6/DESCRIPTION_COMPARISON_2026-12-29.md) covers the two saved texts, highlighting and the compiled Windows checks.
+The [settings review](../../g6/SETTINGS_NAVIGATION_2026-12-29.md) covers compact navigation, search by option and description previews.
 Earlier screenshots below show the design history.
 
 The December workspace redesign adds a dedicated Job details destination,
