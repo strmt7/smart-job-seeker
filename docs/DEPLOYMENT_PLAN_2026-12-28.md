@@ -50,8 +50,9 @@ Test changed titles, different openings and same-title ties before changing
 default ranking. Compare time and accuracy with and without the new sort.
 The [description comparison](g6/DESCRIPTION_COMPARISON_2026-12-29.md)
 now exposes both saved texts. The compiled check used fictional jobs.
-On real postings, grade differences across the full saved requirements
-and closing sections as well as the introduction.
+The [complete text replay](g6/POSTING_TEXT_FIDELITY_2026-12-29.md) verified
+1,195 saved texts and 1,024 distinct pair reads after reopening. Grade
+meaningful differences and reviewer decisions independently.
 
 Repeat the paired model check with separate title, employer and range
 diagnostics. Grade unrelated text separately. Next, label similar but distinct

@@ -394,30 +394,6 @@ fn plain_description_text(input: &str) -> String {
         .collect()
 }
 
-/// Preserve list-item boundaries for downstream requirement extraction.
-fn lever_list_text(input: &str) -> String {
-    let bounded: String = input.chars().take(200_000).collect();
-    let lower = bounded.to_ascii_lowercase();
-    let mut result = Vec::new();
-    let mut start = 0;
-    for _ in 0..2000 {
-        let Some(relative) = lower[start..].find("</li>") else {
-            break;
-        };
-        let end = start + relative + 5;
-        let item = description_text(&bounded[start..end]);
-        if !item.is_empty() {
-            result.push(item);
-        }
-        start = end;
-    }
-    let remainder = description_text(&bounded[start..]);
-    if !remainder.is_empty() {
-        result.push(remainder);
-    }
-    result.join("\n").chars().take(100_000).collect()
-}
-
 /// Combine the board's introduction, titled requirement lists and additional
 /// text. Prefer plaintext representations where provided; cap stored text.
 fn lever_description(job: &LeverPosting) -> Option<String> {
@@ -432,7 +408,7 @@ fn lever_description(job: &LeverPosting) -> Option<String> {
             return;
         };
         let clean = if list {
-            lever_list_text(part)
+            description::list_text(part)
         } else if plain {
             plain_description_text(part)
         } else {

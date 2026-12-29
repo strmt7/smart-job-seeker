@@ -1,5 +1,6 @@
 //! Read-only qualification of a frozen publisher sample. No browser, script
 //! execution, credentials, form entry or employer writes.
+mod saved_text;
 mod syndication;
 
 use crate::saved_listing_binding::SavedListingBinding;
