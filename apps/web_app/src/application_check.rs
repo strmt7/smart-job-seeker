@@ -626,6 +626,7 @@ fn raster_matches(encoded: &str, width: u32, height: u32) -> bool {
 
 /// A title repeated as separate headings can describe independent regional
 /// openings. Never attach a quotation across two such headings.
+#[cfg(any(windows, test))]
 fn repeated_heading(text: &str, title: &str) -> bool {
     !title.trim().is_empty()
         && text
@@ -1035,6 +1036,24 @@ pub(crate) fn vetted_application_destination(
         .filter(|destination| vetted.contains(destination))
 }
 
+/// Choose only a destination supported both by the opening and all page labels.
+pub(crate) fn checked_job_link(
+    current: &str,
+    snapshot: &waypoint_browser::JobLinkSnapshot,
+    allow_external: bool,
+) -> Option<String> {
+    let base = Url::parse(current).ok()?;
+    let links = snapshot.application_hrefs(&base)?;
+    if links.is_empty() {
+        return None;
+    }
+    let vetted = crate::form_links::vetted_page_links(&base, snapshot.inventory())
+        .into_iter()
+        .filter_map(|(link, likely)| likely.then_some(link.url))
+        .collect::<Vec<_>>();
+    vetted_application_destination(current, &links, &vetted, allow_external)
+}
+
 /// A redirect has already occurred in Chromium. Decide only whether its final
 /// destination is eligible for inspection; this cannot police prior hops.
 /// Requires explicit external inspection and an approved public source.
@@ -1368,46 +1387,22 @@ pub(crate) fn start_bound(
                         || wall == waypoint_browser::SHADOW_FORM_REVIEW
                 })
             {
-                let links = if crate::form_task::has_upload_control(&page.schema.fields) {
-                    Vec::new()
+                let target = role.as_ref().map(|r| (r.title.as_str(), r.location.as_str()));
+                let snapshot = if crate::form_task::has_upload_control(&page.schema.fields) {
+                    None
                 } else {
-                    match browser.application_links() {
-                        Ok(links) => links,
+                    match browser.job_link_snapshot(target) {
+                        Ok(links) => Some(links),
                         Err(_) => {
-                            link_warning = Some(
-                                "Application links could not be inspected; review them manually.",
-                            );
-                            Vec::new()
-                        }
-                    }
-                };
-                let vetted = if links.is_empty() {
-                    Vec::new()
-                } else {
-                    match crate::form_links::candidates(&mut browser) {
-                        Ok(candidates) => candidates,
-                        Err(_) => {
-                            link_warning = Some("Application link labels could not be checked completely; navigate manually.");
-                            Vec::new()
+                            link_warning = Some("We couldn’t read the application links. Check them on the job page.");
+                            None
                         }
                     }
                 };
                 ensure_inspected_page(&mut browser, &current)?;
-                let destination = vetted_application_destination(
-                    &current,
-                    &links,
-                    &vetted,
-                    allow_external && !redirected_external,
-                );
-                // A single Apply link can still belong to a different
-                // opening in the same list. Its label has no owner binding.
-                let destination = destination.filter(|_| {
-                    role.as_ref().is_none_or(|target| {
-                        browser.listing_text_bounded(32_000).is_ok_and(|(text, _)|
-                            !repeated_heading(&text, &target.title))
-                    })
+                let destination = snapshot.as_ref().and_then(|seen| {
+                    checked_job_link(&current, seen, allow_external && !redirected_external)
                 });
-                ensure_inspected_page(&mut browser, &current)?;
                 if let Some(destination) = destination {
                     let destination_url = waypoint_net::parse_url(&destination)
                         .map_err(|_| "The application link is invalid.")?;
@@ -1416,6 +1411,11 @@ pub(crate) fn start_bound(
                     let destination_origin = Url::parse(&destination)
                         .map_err(|_| "Invalid application destination")?
                         .origin();
+                    let latest = browser.job_link_snapshot(target).map_err(|_| "Couldn’t recheck the application link.")?;
+                    ensure_inspected_page(&mut browser, &current)?;
+                    if snapshot.as_ref() != Some(&latest) {
+                        return Err("The job page changed. Check the link again.".into());
+                    }
                     page = browser
                         .open(&destination)
                         .map_err(|error| failed_navigation(&mut finding, "application page", true, &error))?;
@@ -1446,7 +1446,7 @@ pub(crate) fn start_bound(
                     if destination_origin != original.origin() {
                         link_warning = Some("An external application destination was opened for inspection; review its identity and the original listing.");
                     }
-                } else if !links.is_empty() && link_warning.is_none() {
+                } else if snapshot.as_ref().is_some_and(|s|s.has_application_links()) && link_warning.is_none() {
                     link_warning = Some("Application links need manual review before opening.");
                 }
             }

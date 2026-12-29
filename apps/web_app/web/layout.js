@@ -61,6 +61,7 @@
 
   const displayKey = 'smart-jobseeker-display-v1';
   const appearance = {
+    tabs: ['raised', 'underlined'],
     density: ['standard', 'compact', 'relaxed'],
     motion: ['system', 'reduced', 'smooth'],
     accent: ['forest', 'blue', 'plum', 'slate'],
@@ -82,9 +83,10 @@
     marks: ['tint', 'line', 'bold'],
   };
   const choices = { ...appearance, ...reading, ...panels };
-  const menuDefaults = Object.freeze({ icons: true, contrast: false, hints: true, reveals: true, press: true });
+  const menuDefaults = Object.freeze({ rail: false, fade: false, icons: true, contrast: false, hints: true, reveals: true, press: true });
   // Views affect only the visible facts. Layout, filters and tool choices are independent.
   const listViews = {
+    standard: ['scores', 'availability', 'stages', 'remote'],
     overview: ['stages', 'remote'],
     compare: ['scores', 'availability', 'stages', 'remote', 'source'],
     dates: ['availability', 'posted', 'seen', 'lastseen'],
@@ -94,7 +96,7 @@
     source: false, posted: false, seen: false, lastseen: false, remote: true,
   });
   const listDefaults = Object.freeze({
-    ...facts, titles: false, stripes: false, outline: false,
+    ...facts, cards: true, toolicons: true, pinlist: false, titles: false, stripes: false, outline: false,
     boldcompany: false, stacked: false, dividers: true,
     stackchecks: false, checkutc: false,
     listingtools: false, formtools: false, copytools: false, duplicatetools: false,
@@ -579,6 +581,27 @@
   const switches = indicators.map(key => [key, document.getElementById('display-' + key)]);
   const views = [...document.querySelectorAll('[data-list-view]')];
   const undo = document.getElementById('undo-view');
+  const quick = document.getElementById('quick-view');
+  const quickUndo = document.getElementById('quick-undo');
+  const pinned = document.getElementById('pinned-list-options');
+  const shortcut = document.getElementById('job-list-options');
+  function closeQuick(focus = false) {
+    if (!quick.open) return;
+    quick.open = false;
+    if (focus) quick.querySelector('summary').focus({ preventScroll: true });
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!quick.contains(event.target)) closeQuick();
+  });
+  document.addEventListener('focusin', event => {
+    if (!quick.contains(event.target)) closeQuick();
+  });
+  quick.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && quick.open) {
+      event.preventDefault();
+      closeQuick(true);
+    }
+  });
   const feedback = document.getElementById('view-feedback');
   let previousFacts;
   function showView() {
@@ -587,7 +610,9 @@
       const selected = values && Object.entries(values).every(([key, value]) => display[key] === value);
       button.setAttribute('aria-pressed', String(Boolean(selected)));
     }
-    if (undo) undo.hidden = !previousFacts;
+    undo.hidden = quickUndo.hidden = !previousFacts;
+    pinned.hidden = !display.pinlist;
+    shortcut.hidden = display.pinlist;
   }
   const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults, comparison: { ...panels, ...comparisonDefaults } };
   const initial = displayDefaults();
@@ -626,22 +651,25 @@
   };
   for (const button of views) {
     button.addEventListener('click', () => {
+      if (quick.contains(button)) closeQuick(true);
       const values = listView(button.dataset.listView);
       if (!values || button.getAttribute('aria-pressed') === 'true') return;
       previousFacts = Object.fromEntries(Object.keys(facts).map(key => [key, display[key]]));
       Object.assign(display, values);
       applyDisplay(true);
-      feedback.textContent = 'List view changed.';
+      const label = button.querySelector('strong')?.textContent ?? button.textContent;
+      feedback.textContent = 'View changed to ' + label.trim() + '.';
     });
   }
-  undo?.addEventListener('click', () => {
+  for (const trigger of [undo, quickUndo]) trigger.addEventListener('click', () => {
     if (!previousFacts) return;
-    const active = views.find(button => button.getAttribute('aria-pressed') === 'true');
+    const active = views.find(button => !quick.contains(button) && button.getAttribute('aria-pressed') === 'true');
     Object.assign(display, previousFacts);
     previousFacts = null;
     applyDisplay(true);
     feedback.textContent = 'Previous view restored.';
-    active?.focus({ preventScroll: true });
+    if (trigger === quickUndo) closeQuick(true);
+    else active?.focus({ preventScroll: true });
   });
   for (const shortcut of document.querySelectorAll('.list-jumps [data-jump]')) {
     shortcut.addEventListener('click', () => {
@@ -715,16 +743,16 @@
   }
   // The target may still be hidden when the browser follows the fragment.
   // Wait for both navigation and settings to reveal it before moving focus.
-  const listShortcut = document.getElementById('job-list-options');
   const listPage = document.getElementById('settings-list');
   const focusListPage = () => {
     if (!listPage || listPage.hidden || settingsPane.dataset.view !== 'settings') return;
     listPage.focus({ preventScroll: true });
     listPage.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   };
-  listShortcut?.addEventListener('click', event => {
+  for (const link of [pinned, shortcut]) link.addEventListener('click', event => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    if (root.location.hash === listShortcut.hash) {
+    closeQuick();
+    if (root.location.hash === link.hash) {
       event.preventDefault();
       focusListPage();
     }
@@ -732,7 +760,7 @@
   showSettingsPage();
   root.addEventListener('hashchange', () => {
     showSettingsPage();
-    if (listShortcut && root.location.hash === listShortcut.hash) focusListPage();
+    if (root.location.hash === shortcut.hash) focusListPage();
   });
   new root.MutationObserver(showSettingsPage).observe(settingsPane, {
     attributes: true,

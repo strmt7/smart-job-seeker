@@ -114,6 +114,7 @@ def native_review(engine, scenario):
         'career': 'career_group_replacement_retires_review_before_entry',
         'embedded': 'embedded_owner_replacement_retires_review',
         'origin': 'separate_origin_review_classifies_widgets',
+        'owners': 'rendered_job_links_belong_to_the_selected_opening',
         'links': 'rendered_link_checks_use_native_form_owners',
         'regional': 'regional_page_advice_matches_the_selected_city',
         'advice': 'native_page_advice_checks_form_listing_and_closure',
@@ -167,6 +168,15 @@ def native_review(engine, scenario):
             receipt.update(complete=True, cases=results)
             return
         rows = json.loads((folder / 'results.private.json').read_bytes())
+        if scenario == 'owners':
+            expected = [dict(phase=phase, destination=f'https://example.org/{path}' if path else None, writes=0)
+                        for phase, path in (('above', 'west'), ('below', 'east'), ('adjacent', 'studio'),
+                                            ('greek', 'two'), ('absent', None), ('alias', None),
+                                            ('conflict', None), ('same', None))]
+            if rows != expected:
+                raise RuntimeError('Incomplete job link checks')
+            receipt.update(complete=True, cases=rows)
+            return
         if links:
             expected = [dict(phase=phase, fields=2, relation=relation, writes=0) for phase, relation in (
                 ('together', 'same_form'), ('apart', 'separate_forms'), ('unowned', 'unknown'), ('file_only', None))]
@@ -255,6 +265,7 @@ def main():
                           help='Compare Muse viewport and full document readings for same-title jobs')
     scenario.add_argument('--native-page-advice', dest='native', action='store_const', const='advice',
                           help='Check Muse on fictional pages in an isolated offline browser')
+    scenario.add_argument('--native-link-owners', dest='native', action='store_const', const='owners', help='Check repeated application links offline')
     scenario.add_argument('--native-link-checks', dest='native', action='store_const', const='links', help='Compare native form owners on identical pages')
     scenario.add_argument('--native-origin-review', dest='native', action='store_const', const='origin', help='Check separate-origin frame classification offline')
     scenario.add_argument('--native-embedded-review', dest='native', action='store_const', const='embedded', help='Verify inline frame replacement and shadow-root guidance offline')

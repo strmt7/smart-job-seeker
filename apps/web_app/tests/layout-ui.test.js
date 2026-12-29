@@ -33,7 +33,7 @@ console.log('Pane sizes preserve both minimums, maximum proportions and safe tab
 
 const reading = {typeface:'system',leading:'regular',measure:'full',tracking:'regular',paper:'plain'};
 const panels = {columns:'auto',height:'regular',marks:'tint',printsize:'inherit',weight:'regular',words:'regular'};
-const defaults = { ...reading, ...panels, highlight:true, foldsame:false, foldempty:false, sites:true, icons:true,contrast:false,hints:true,reveals:true,press:true,titles:false,stripes:false,outline:false, stackchecks:false, checkutc:false, listingtools:false, formtools:false, copytools:false, duplicatetools:false, boldcompany:false, stacked:false, dividers:true, remote:true, lastseen:false, density: 'standard', motion: 'system', accent:'forest', text:'default', scores:true, availability:true, stages:true, source:false, posted:false, seen:false };
+const defaults = {tabs:"raised",rail:false,fade:false,cards:true,toolicons:true,pinlist:false, ...reading, ...panels, highlight:true, foldsame:false, foldempty:false, sites:true, icons:true,contrast:false,hints:true,reveals:true,press:true,titles:false,stripes:false,outline:false, stackchecks:false, checkutc:false, listingtools:false, formtools:false, copytools:false, duplicatetools:false, boldcompany:false, stacked:false, dividers:true, remote:true, lastseen:false, density: 'standard', motion: 'system', accent:'forest', text:'default', scores:true, availability:true, stages:true, source:false, posted:false, seen:false };
 assert.deepEqual(readDisplay(saved('{"density":"compact","motion":"reduced"}')), {
   ...defaults, density: 'compact',
   motion: 'reduced',
@@ -41,7 +41,7 @@ assert.deepEqual(readDisplay(saved('{"density":"compact","motion":"reduced"}')),
 for (const raw of ['null', '{', '{"density":"invalid","motion":true}', 'x'.repeat(129)])
   assert.deepEqual(readDisplay(saved(raw)), defaults);
 
-const custom = {columns:'stack',height:'tall',marks:'line',printsize:'larger',weight:'bold',words:'wide',highlight:false, foldsame:true, foldempty:true, sites:false, icons:false,contrast:true,hints:false,reveals:false,press:false,titles:true,stripes:true,outline:true,stackchecks:true, checkutc:true, listingtools:true, formtools:true, copytools:true, duplicatetools:true, boldcompany:true, stacked:true, dividers:false, remote:false, lastseen:true, typeface:'mono',leading:'wide',measure:'medium',tracking:'open',paper:'warm',density:'relaxed',motion:'smooth',accent:'plum',text:'larger',scores:false,availability:false,stages:false,source:true,posted:true,seen:true};
+const custom = {tabs:"underlined",rail:true,fade:true,cards:false,toolicons:false,pinlist:true,columns:'stack',height:'tall',marks:'line',printsize:'larger',weight:'bold',words:'wide',highlight:false, foldsame:true, foldempty:true, sites:false, icons:false,contrast:true,hints:false,reveals:false,press:false,titles:true,stripes:true,outline:true,stackchecks:true, checkutc:true, listingtools:true, formtools:true, copytools:true, duplicatetools:true, boldcompany:true, stacked:true, dividers:false, remote:false, lastseen:true, typeface:'mono',leading:'wide',measure:'medium',tracking:'open',paper:'warm',density:'relaxed',motion:'smooth',accent:'plum',text:'larger',scores:false,availability:false,stages:false,source:true,posted:true,seen:true};
 assert.deepEqual(readDisplay(saved('{"source":1,"posted":"true","seen":true}')), {...defaults,seen:true});
 assert.deepEqual(readDisplay(saved(JSON.stringify(custom))),custom);
 assert.deepEqual(readDisplay(saved('{"scores":"false","text":"small","accent":"red","ignored":1}')),defaults);
@@ -56,6 +56,7 @@ assert(!matchesSetting('font spacing','[.*]'));
 assert.deepEqual(readDisplay(saved('{"columns":"forced","weight":600,"height":-1,"words":true,"marks":"hidden"}')), defaults);
 assert.equal(listView('__proto__'), null);
 for (const [view, shown] of Object.entries({
+  standard: ['availability', 'remote', 'scores', 'stages'],
   overview: ['remote', 'stages'],
   compare: ['availability', 'remote', 'scores', 'source', 'stages'],
   dates: ['availability', 'lastseen', 'posted', 'seen'],

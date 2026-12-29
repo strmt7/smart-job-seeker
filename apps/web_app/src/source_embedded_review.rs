@@ -653,3 +653,58 @@ fn rendered_link_checks_use_native_form_owners() {
         .unwrap();
     }
 }
+
+#[test]
+#[ignore = "use tools/qualify_review_ui.py --native-link-owners with the isolated browser"]
+fn rendered_job_links_belong_to_the_selected_opening() {
+    let (root, mut driver) = native_fixture(
+        "vacancies",
+        r#"<!doctype html><meta charset="utf-8">
+    <article><h2>Engineer</h2><p>Dublin</p><a href="/west">Apply</a></article>
+    <article><h2>Designer</h2><p>Dublin</p><a href="/studio">Apply</a></article>
+    <div style="height:1500px"></div>
+    <article><h2>Engineer</h2><p>Berlin</p><a href="/east">Apply</a></article>
+    <ul><li><h3>Τεχνικός</h3><p>Αθήνα</p><a href="/one">Apply</a></li>
+    <li><h3>Τεχνικός</h3><p>Πάτρα</p><a href="/two">Apply</a></li></ul>
+    <article><h2>Analyst</h2><p>Dublin</p><a href="/shared">Apply</a></article>
+    <article><h2>Analyst</h2><p>Berlin</p><a href="/more/../shared">Apply</a></article>
+    <article><h2>Planner</h2><p>Rome</p><a href="/plan">Apply</a><a href="/plan">Submit</a></article>
+    <article><h2>Writer</h2><p>Paris</p><a href="/copy">Apply</a></article>
+    <article><h2>Writer</h2><p>Paris</p><a href="/edit">Apply</a></article>"#,
+    );
+    driver.open(ENTRY).unwrap();
+    let mut rows = Vec::new();
+    for (phase, title, city, path) in [
+        ("above", "Engineer", "Dublin", Some("/west")),
+        ("below", "Engineer", "Berlin", Some("/east")),
+        ("adjacent", "Designer", "Dublin", Some("/studio")),
+        ("greek", "Τεχνικός", "Πάτρα", Some("/two")),
+        ("absent", "Engineer", "Vienna", None),
+        ("alias", "Analyst", "Berlin", None),
+        ("conflict", "Planner", "Rome", None),
+        ("same", "Writer", "Paris", None),
+    ] {
+        let role = Some((title, city));
+        let snapshot = driver.job_link_snapshot(role).unwrap();
+        assert_eq!(snapshot, driver.job_link_snapshot(role).unwrap());
+        let target = crate::application_check::checked_job_link(
+            "https://example.org/careers",
+            &snapshot,
+            false,
+        );
+        assert_eq!(
+            target,
+            path.map(|p| format!("https://example.org{p}")),
+            "{phase}"
+        );
+        let writes = driver.observed_non_read_requests().unwrap();
+        assert_eq!(writes, 0);
+        rows.push(json!({"phase":phase,"destination":target,"writes":writes}));
+    }
+    driver.execute(&BrowserCommand::Close).unwrap();
+    fs::write(
+        root.join("results.private.json"),
+        serde_json::to_vec(&rows).unwrap(),
+    )
+    .unwrap();
+}

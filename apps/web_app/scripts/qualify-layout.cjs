@@ -133,6 +133,15 @@ async function checkJobLists(page) {
   assert.equal(await jobs.count(), 1);
   await page.locator('#jobs .job-review-select input').check();
   assert.equal(await total.textContent(), '2');
+  const menu = page.locator('#quick-view summary');
+  await menu.click();
+  await page.locator('#quick-view [data-list-view][aria-pressed="false"]').first().click();
+  assert.equal(await list.inputValue(), 'shortlist');
+  assert.equal(await total.textContent(), '2');
+  assert.equal(await jobs.count(), 1);
+  await menu.click();
+  await page.locator('#quick-undo').click();
+  assert.equal(await page.locator('#jobs .job-review-select input').isChecked(), true);
   await selection.click();
   assert.match(await page.locator('#outside-selection').innerText(), /1 selected job is outside/);
   assert.equal(await page.locator('#select-visible').isDisabled(), true);
@@ -921,12 +930,36 @@ async function checkSavedEmailDownload(address) {
     await settle();
     await page.locator('#display-accent input[value="plum"]').check();
     await page.locator('#display-density input[value="relaxed"]').check();
+    await page.locator('#workspace-pane').evaluate(el => { el.scrollTop = 0; });
+    const tabsFit = await page.locator('.workspace-nav').evaluate(nav => {
+      const strip = nav.getBoundingClientRect();
+      return [...nav.querySelectorAll('a')].every(a => a.getBoundingClientRect().bottom <= strip.bottom + 1)
+        && strip.bottom <= document.querySelector('.settings-heading').getBoundingClientRect().top + 1;
+    });
+    if (!tabsFit) throw Error('A workspace tab extends into the page below');
+    const viewButton = page.locator('#quick-view summary');
+    await viewButton.click();
+    await page.locator('#quick-view [data-list-view="dates"]').click();
+    if (await page.locator('#quick-view[open]').count() || !(await viewButton.evaluate(el => el === document.activeElement)))
+      throw Error('A quick view change should return to Jobs');
+    await viewButton.click();
+    await page.locator('#quick-undo').click();
+    await viewButton.click();
     await page.locator('#job-list-options').click();
     await page.locator('#settings-list').waitFor({ state: 'visible' });
-    const listView = name => page.locator('[data-list-view="' + name + '"]');
+    const listView = name => page.locator('#settings-list [data-list-view="' + name + '"]');
     await page.setViewportSize({width:246,height:844});
     await settle();
-    const shortLabels = await page.locator('.mobile-workspace-switch button, .list-jumps button')
+    const intactTabs = await page.locator('.workspace-nav a').evaluateAll(tabs => tabs.every(tab =>
+      [...tab.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).every(node =>
+        [...node.textContent.matchAll(/\S+/g)].every(word => {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          return range.getClientRects().length === 1;
+        }))));
+    if (!intactTabs) throw Error('A workspace tab split a word at the narrowest width');
+    const shortLabels = await page.locator('.mobile-workspace-switch button, #settings-list .list-jumps button')
       .evaluateAll(buttons => buttons.length === 7 && buttons.every(button => {
         const range = document.createRange();
         range.selectNodeContents(button);

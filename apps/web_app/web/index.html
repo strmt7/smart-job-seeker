@@ -1,17 +1,26 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smart Jobseeker</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace-theme.css"><script src="/candidate-history.js" defer></script><script src="/history-mapping.js" defer></script><script src="/source-copy.js" defer></script><script src="/model-preferences.js" defer></script><script src="/workspace-navigation.js" defer></script><script src="/app.js" defer></script><script src="/runtime-setup.js" defer></script><script src="/image-viewer.js" defer></script><script src="/layout.js" defer></script></head><body>
 <header><div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7 12a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM12 10V8a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" fill="none" stroke="white" stroke-width="1.7"/><path d="m12 17 2.7 2.6L20 14" fill="none" stroke="#aff4ce" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"/></svg>Smart Jobseeker</div><div class="header-actions"><button id="open-license" type="button">Licenses</button><div class="local">On this computer</div></div></header>
 <nav class="mobile-workspace-switch" aria-label="Jump between work areas"><button id="jump-to-jobs" type="button" aria-controls="jobs-pane">Jobs</button><button id="jump-to-workspace" type="button" aria-controls="workspace-pane">Workspace</button></nav>
-<main><section id="jobs-pane" class="jobs" aria-labelledby="jobs-title" tabindex="0"><div class="heading"><div><h1 id="jobs-title">Jobs</h1><p id="job-count" role="status" aria-atomic="true"></p><a id="job-list-options" href="#settings-list"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>List settings</a></div><div class="jobs-actions"><button id="open-add-job" type="button" aria-controls="manual-job-form"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Add job</button><button id="open-job-search" type="button" aria-controls="web-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>Find jobs</button></div></div><div class="job-finder">
+<main><section id="jobs-pane" class="jobs" aria-labelledby="jobs-title" tabindex="0"><div class="heading"><div><h1 id="jobs-title">Jobs</h1><p id="job-count" role="status" aria-atomic="true"></p><details id="quick-view">
+<summary>View</summary>
+<div class="quick-options" role="group" aria-label="Job list views">
+<button type="button" data-list-view="standard"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v6H3ZM3 14h18v6H3Z"/></svg>Standard</button>
+<button type="button" data-list-view="overview"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10"/></svg>Overview</button>
+<button type="button" data-list-view="compare"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7v14H3ZM14 5h7v14h-7Z"/></svg>Compare jobs</button>
+<button type="button" data-list-view="dates"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v14H4ZM4 10h16M8 3v5m8-5v5"/></svg>Check dates</button>
+<button type="button" id="quick-undo" hidden>Undo view change</button>
+<a id="job-list-options" href="#settings-list"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>List settings</a>
+</div></details><a id="pinned-list-options" hidden href="#settings-list"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>List settings</a></div><div class="jobs-actions"><button id="open-add-job" type="button" aria-controls="manual-job-form"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Add job</button><button id="open-job-search" type="button" aria-controls="web-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>Find jobs</button></div></div><div class="job-finder">
 <label class="search"><span class="visually-hidden">Filter saved jobs</span><input id="filter" type="search" placeholder="Search saved jobs"></label>
 <label class="saved-job-visibility"><span class="visually-hidden">Show jobs</span><select id="job-visibility-filter">
 <option value="active">Active jobs</option><option value="shortlist">Shortlist</option><option value="archived">Archived</option><option value="availability">Closed or unverified</option><option value="all">All jobs</option>
 </select></label>
 </div>
 <div class="job-controls">
-<details class="filters-panel"><summary>Filters<span id="active-filter-count"></span></summary><label class="review-filter"><input id="review-only" type="checkbox"> Needs review</label><label class="review-filter"><input id="observation-filter" type="checkbox"> Old or undated listings</label><div class="reviewed-sort"><button id="sort-reviewed" type="button">Best reviewed match</button><button id="sort-attention" type="button">Needs review first</button><button id="sort-default" type="button" hidden>Reset sort</button><span id="sort-reviewed-status" role="status" aria-live="polite"></span></div></details>
-<details class="bulk-actions"><summary>Selection<span id="selection-total"></span></summary><p id="outside-selection" role="status" hidden></p>
-<h3>Saved jobs</h3><div class="job-selection-toolbar" aria-label="Job selection"><button id="select-visible" type="button">Select jobs on this page</button><button id="clear-selection" type="button">Deselect jobs</button><button id="shortlist-selected" type="button" disabled>Shortlist selected</button><button id="assess-selected" type="button" disabled>Check job matches</button><button id="stop-fit-batch" type="button" hidden>Stop after current job</button><span id="selected-count" role="status">0 selected</span></div><p>Keep this tab open while the local model checks up to 100 jobs, one at a time. Nothing is sent.</p><p id="fit-batch-status" role="status" aria-live="polite"></p><p id="duplicate-index-status" class="review-label" hidden></p><h3>Shortlisted jobs</h3><div class="job-selection-toolbar"><span id="review-selected-count" role="status">0 selected for review</span><button id="select-visible-review" type="button">Select shortlisted jobs on this page</button><button id="clear-review-selection" type="button" disabled>Deselect shortlisted jobs</button><button id="queue-reviews" type="button" disabled>Add to review list</button><span>Up to 20 shortlisted jobs</span></div><div class="job-selection-toolbar"><label>Draft type <select id="batch-draft-kind"><option value="cv">CV</option><option value="cover_letter">Cover letter</option><option value="both">CV and cover letter</option></select></label><button id="batch-draft" type="button" disabled>Create drafts</button><button id="batch-draft-stop" type="button" hidden>Stop after current draft</button><button id="batch-draft-skip" type="button" hidden>Skip unconfirmed draft</button></div><p>Draft documents for up to 10 shortlisted jobs, one document at a time. Review them before export. Nothing is sent.</p><p id="batch-draft-status" role="status" aria-live="polite"></p><div id="batch-draft-log"></div></details>
-<details class="job-tools"><summary>Sources</summary>
+<details class="filters-panel"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v5l-4 2v-7Z"/></svg>Filters<span id="active-filter-count"></span></summary><label class="review-filter"><input id="review-only" type="checkbox"> Needs review</label><label class="review-filter"><input id="observation-filter" type="checkbox"> Old or undated listings</label><div class="reviewed-sort"><button id="sort-reviewed" type="button">Best reviewed match</button><button id="sort-attention" type="button">Needs review first</button><button id="sort-default" type="button" hidden>Reset sort</button><span id="sort-reviewed-status" role="status" aria-live="polite"></span></div></details>
+<details class="bulk-actions"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4Zm4 8 3 3 6-7"/></svg>Selection<span id="selection-total"></span></summary><p id="outside-selection" role="status" hidden></p>
+<h3>Saved jobs</h3><div class="job-selection-toolbar" aria-label="Job selection"><button id="select-visible" type="button">Select jobs on this page</button><button id="clear-selection" type="button">Deselect jobs</button><button id="shortlist-selected" type="button" disabled>Shortlist selected</button><button id="assess-selected" type="button" disabled>Check job matches</button><button id="stop-fit-batch" type="button" hidden>Stop after current job</button><span id="selected-count" role="status">0 selected</span></div><p>Keep this tab open. Smart Jobseeker checks up to 100 jobs, one at a time, on this computer. Nothing is sent.</p><p id="fit-batch-status" role="status" aria-live="polite"></p><p id="duplicate-index-status" class="review-label" hidden></p><h3>Shortlisted jobs</h3><div class="job-selection-toolbar"><span id="review-selected-count" role="status">0 selected for review</span><button id="select-visible-review" type="button">Select shortlisted jobs on this page</button><button id="clear-review-selection" type="button" disabled>Deselect shortlisted jobs</button><button id="queue-reviews" type="button" disabled>Add to review list</button><span>Up to 20 shortlisted jobs</span></div><div class="job-selection-toolbar"><label>Draft type <select id="batch-draft-kind"><option value="cv">CV</option><option value="cover_letter">Cover letter</option><option value="both">CV and cover letter</option></select></label><button id="batch-draft" type="button" disabled>Create drafts</button><button id="batch-draft-stop" type="button" hidden>Stop after current draft</button><button id="batch-draft-skip" type="button" hidden>Skip unconfirmed draft</button></div><p>Create drafts for up to 10 shortlisted jobs, one document at a time. Review each document before you export it. Nothing is sent.</p><p id="batch-draft-status" role="status" aria-live="polite"></p><div id="batch-draft-log"></div></details>
+<details class="job-tools"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>Sources</summary>
 <div class="discovery-panel">
 <details class="manual-job web-lookup"><summary>Search the web</summary>
 <button type="button" class="jobs-return" data-return-to="open-job-search">← Back to jobs</button>
@@ -143,7 +152,12 @@
 </nav>
 <div class="settings-content"><section id="settings-interface"><h2>Appearance<span class="change-count" id="changes-display"></span></h2>
 <p id="layout-preferences-status" class="footnote" role="status">Saved for this tab.</p>
-<div class="display-options">
+<nav class="list-jumps appearance-jumps" aria-label="Appearance settings">
+<button type="button" data-jump="appearance-style">Style</button>
+<button type="button" data-jump="appearance-menu">Navigation</button>
+<button type="button" data-jump="appearance-motion">Motion</button>
+</nav>
+<div class="display-options" id="appearance-style" tabindex="-1">
 <div class="display-row"><div><strong id="display-accent-label">Accent color</strong><small>Buttons and highlights.</small></div>
 <div class="display-choice" role="radiogroup" id="display-accent" aria-labelledby="display-accent-label">
 <label><input type="radio" name="display-accent" value="forest" checked><span>Forest</span></label>
@@ -164,7 +178,17 @@
 <label><input type="radio" name="display-density" value="relaxed"><span>Relaxed</span></label>
 </div></div>
 </div>
-<h3>Menus and controls</h3>
+<h3 id="appearance-menu" tabindex="-1">Navigation</h3>
+<div class="display-row"><div><strong id="display-tabs-label">Workspace tabs</strong><small>How the current tab stands out.</small></div>
+<div class="display-choice" role="radiogroup" id="display-tabs" aria-labelledby="display-tabs-label">
+<label><input type="radio" name="display-tabs" value="raised" checked><span>Raised</span></label>
+<label><input type="radio" name="display-tabs" value="underlined"><span>Underlined</span></label>
+</div></div>
+<label class="display-row display-toggle">
+  <span><strong id="display-rail-title">Shaded sidebar</strong><small id="display-rail-note">Shade the menu on wide screens.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-rail-title" aria-describedby="display-rail-note" id="display-rail">
+</label>
+
 <label class="display-row display-toggle">
   <span><strong id="display-icons-title">Menu icons</strong><small id="display-icons-note">Show icons next to workspace and settings labels.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-icons-title" aria-describedby="display-icons-note" id="display-icons" checked>
@@ -177,7 +201,7 @@
   <span><strong id="display-hints-title">Setting descriptions</strong><small id="display-hints-note">Show a short explanation under each display setting.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-hints-title" aria-describedby="display-hints-note" id="display-hints" checked>
 </label>
-<h3>Motion</h3>
+<h3 id="appearance-motion" tabindex="-1">Motion</h3>
 <div class="display-row"><div><strong id="display-motion-label">Motion preference</strong><small>Reduced motion on your device takes priority.</small></div>
 <div class="display-choice" role="radiogroup" id="display-motion" aria-labelledby="display-motion-label">
 <label><input type="radio" name="display-motion" value="system" checked><span>System</span></label>
@@ -185,8 +209,12 @@
 <label><input type="radio" name="display-motion" value="smooth"><span>Smooth</span></label>
 </div></div>
 <label class="display-row display-toggle">
-  <span><strong id="display-reveals-title">Panel animations</strong><small id="display-reveals-note">Ease menus and panels into view.</small></span>
+  <span><strong id="display-reveals-title">Panel animations</strong><small id="display-reveals-note">Animate menus and panels as they open.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-reveals-title" aria-describedby="display-reveals-note" id="display-reveals" checked>
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-fade-title">Fade only</strong><small id="display-fade-note">Keep panels in place as they appear.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-fade-title" aria-describedby="display-fade-note" id="display-fade">
 </label>
 <label class="display-row display-toggle">
   <span><strong id="display-press-title">Press effects</strong><small id="display-press-note">Let buttons and switches move slightly when pressed.</small></span>
@@ -197,6 +225,7 @@
 <section id="settings-list" tabindex="-1" hidden><h2>Job list<span class="change-count" id="changes-list"></span></h2>
 <p id="list-preferences-status" class="footnote" role="status">Changes stay in this tab. Your filters and saved jobs won’t change.</p>
 <div class="list-views" role="group" aria-label="Job list views">
+<button type="button" class="button-secondary" data-list-view="standard"><strong>Standard</strong><small>Scores, stage and availability</small></button>
 <button type="button" class="button-secondary" data-list-view="overview"><strong>Overview</strong><small>Stage and remote work</small></button>
 <button type="button" class="button-secondary" data-list-view="compare"><strong>Compare jobs</strong><small>Scores, source and stage</small></button>
 <button type="button" class="button-secondary" data-list-view="dates"><strong>Check dates</strong><small>Posted, first and last seen</small></button>
@@ -210,6 +239,19 @@
 <button type="button" data-jump="list-menu">Job menu</button>
 </nav>
 <h3 id="list-layout" tabindex="-1">Layout</h3>
+<label class="display-row display-toggle">
+  <span><strong id="display-cards-title">Job cards</strong><small id="display-cards-note">Give each job its own background and border.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-cards-title" aria-describedby="display-cards-note" id="display-cards" checked>
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-toolicons-title">Toolbar icons</strong><small id="display-toolicons-note">Show icons for Filters, Selection and Sources.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-toolicons-title" aria-describedby="display-toolicons-note" id="display-toolicons" checked>
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-pinlist-title">List settings shortcut</strong><small id="display-pinlist-note">Keep List settings beside View.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-pinlist-title" aria-describedby="display-pinlist-note" id="display-pinlist">
+</label>
+
 <label class="display-row display-toggle">
   <span><strong id="display-titles-title">Larger job titles</strong><small id="display-titles-note">Increase the title size without enlarging the rest of the list.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-titles-title" aria-describedby="display-titles-note" id="display-titles">

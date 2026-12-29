@@ -30,6 +30,8 @@ mod form_radio_projection;
 mod form_section_context;
 mod form_tree_scan;
 mod form_validation_context;
+mod job_links;
+pub use job_links::JobLinkSnapshot;
 mod recorded_combobox;
 mod rendered_form_inventory;
 mod rendered_observations;
@@ -7058,43 +7060,7 @@ fn application_label(label: &str, attrs: &HashMap<String, String>) -> bool {
 /// Keep the full label and its classification together. A hidden or unrelated
 /// anchor with the same href must never promote another anchor to likely.
 fn reviewed_anchors(root: &Value) -> Vec<(waypoint_applications::driver::PageLink, bool)> {
-    use waypoint_applications::driver::{PageLink, PAGE_LINK_LIMIT};
-    let referenced = anchor_references(root);
-    let mut links = Vec::new();
-    walk_with_visibility(root, false, false, &mut |node, _, hidden| {
-        if hidden || links.len() >= PAGE_LINK_LIMIT {
-            return false;
-        }
-        let tag = node["nodeName"].as_str().unwrap_or_default();
-        if matches!(
-            tag.to_ascii_lowercase().as_str(),
-            "script" | "style" | "template" | "noscript"
-        ) {
-            return false;
-        }
-        if tag.eq_ignore_ascii_case("a") {
-            let attrs = attributes(node);
-            if let Some(href) = attrs
-                .get("href")
-                .filter(|href| !href.trim().is_empty() && href.len() <= 2048)
-            {
-                let name = anchor_label(node, &attrs, &referenced)
-                    .filter(|text| !text.is_empty() && text.chars().count() <= 200);
-                let recognized = name
-                    .as_deref()
-                    .is_some_and(|text| application_label(text, &attrs));
-                let link = PageLink {
-                    url: href.clone(),
-                    label: name.unwrap_or_else(|| "Label unavailable".into()),
-                };
-                if !links.iter().any(|(existing, _)| existing == &link) {
-                    links.push((link, recognized));
-                }
-            }
-        }
-        true
-    });
-    links
+    job_links::unique_anchors(root)
 }
 
 #[test]
@@ -7713,17 +7679,35 @@ fn walk_with_visibility<F: FnMut(&Value, bool, bool) -> bool>(
     hidden: bool,
     visit: &mut F,
 ) {
-    let mut pending = vec![(node, in_control, hidden)];
-    while let Some((current, inside_control, parent_hidden)) = pending.pop() {
+    walk_with_context(
+        node,
+        in_control,
+        hidden,
+        (),
+        &mut |current, _, inside, invisible, ()| visit(current, inside, invisible).then_some(()),
+    );
+}
+
+// Keep per-ancestor state on the same bounded DOM traversal as native visibility.
+// A visitor returning None prunes the subtree.
+fn walk_with_context<C: Copy>(
+    node: &Value,
+    in_control: bool,
+    hidden: bool,
+    context: C,
+    visit: &mut impl FnMut(&Value, &HashMap<String, String>, bool, bool, C) -> Option<C>,
+) {
+    let mut pending = vec![(node, in_control, hidden, context)];
+    while let Some((current, inside_control, parent_hidden, inherited)) = pending.pop() {
         let attrs = attributes(current);
         let hidden = parent_hidden
             || attrs.contains_key("hidden")
             || attrs
                 .get("aria-hidden")
                 .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-        if !visit(current, inside_control, hidden) {
+        let Some(child_context) = visit(current, &attrs, inside_control, hidden, inherited) else {
             continue;
-        }
+        };
         let Some(children) = current.get("children").and_then(Value::as_array) else {
             continue;
         };
@@ -7744,7 +7728,7 @@ fn walk_with_visibility<F: FnMut(&Value, bool, bool) -> bool>(
             children
                 .iter()
                 .rev()
-                .map(|child| (child, child_in_control, hidden)),
+                .map(|child| (child, child_in_control, hidden, child_context)),
         );
     }
 }

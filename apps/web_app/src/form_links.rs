@@ -412,6 +412,34 @@ pub(crate) fn link_choices(driver: &mut dyn BrowserDriver) -> Result<LinkChoices
     if driver.current_url().map_err(|e| e.to_string())? != page {
         return Err("The page changed while reading its links. Inspect again.".into());
     }
+    let observed = vetted_page_links(&current, inventory);
+    let mut choices = LinkChoices {
+        page,
+        likely: vec![],
+        other: vec![],
+    };
+    for (link, recognized) in observed {
+        if recognized
+            && choices.likely.len() < LIKELY_LIMIT
+            && !choices.likely.iter().any(|item| item.url == link.url)
+        {
+            choices.likely.push(link.clone());
+        }
+        if choices.other.len() < OTHER_LIMIT
+            && !choices.other.iter().any(|item| item.url == link.url)
+        {
+            choices.other.push(link);
+        }
+    }
+    Ok(choices)
+}
+
+/// Check all labels before limiting the display or choosing a specific opening.
+/// The caller must reject truncated inventories before using any destination.
+pub(crate) fn vetted_page_links(
+    current: &url::Url,
+    inventory: Vec<(PageLink, bool)>,
+) -> Vec<(PageLink, bool)> {
     let mut blocked = std::collections::HashSet::new();
     let mut observed = Vec::new();
     for (link, recognized) in inventory {
@@ -450,28 +478,8 @@ pub(crate) fn link_choices(driver: &mut dyn BrowserDriver) -> Result<LinkChoices
             recognized,
         ));
     }
-    let mut choices = LinkChoices {
-        page,
-        likely: vec![],
-        other: vec![],
-    };
-    for (link, recognized) in observed {
-        if blocked.contains(&link.url) {
-            continue;
-        }
-        if recognized
-            && choices.likely.len() < LIKELY_LIMIT
-            && !choices.likely.iter().any(|item| item.url == link.url)
-        {
-            choices.likely.push(link.clone());
-        }
-        if choices.other.len() < OTHER_LIMIT
-            && !choices.other.iter().any(|item| item.url == link.url)
-        {
-            choices.other.push(link);
-        }
-    }
-    Ok(choices)
+    observed.retain(|(link, _)| !blocked.contains(&link.url));
+    observed
 }
 
 fn final_action_label(label: &str) -> bool {
