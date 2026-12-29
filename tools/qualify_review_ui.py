@@ -47,15 +47,19 @@ def recorded_rescan(directory, engine_sha256):
 PAGE_CASES = ('form.html', 'listing.html', 'closed.html')
 
 
-def stage_page_cases(folder, engine, engine_files):
-    """Stage only the three fictional pages. Bind all files before starting the offline browser."""
-    source = REPO / 'apps/web_app/tests/page-advice'
-    if source.resolve(strict=True) != source or {path.name for path in source.iterdir()} != set(PAGE_CASES):
+REGIONAL_CASES = ('locations.html', 'branches.html')
+
+
+def stage_page_cases(folder, engine, engine_files, *, regional=False):
+    """Stage only the selected fictional pages. Bind all files before starting the offline browser."""
+    cases = REGIONAL_CASES if regional else PAGE_CASES
+    source = REPO / 'apps/web_app/tests' / ('regional-pages' if regional else 'page-advice')
+    if source.resolve(strict=True) != source or {path.name for path in source.iterdir()} != set(cases):
         raise ValueError('Unexpected page advice fixtures')
     files = {}
     content = folder / 'content'
     content.mkdir()
-    for name in PAGE_CASES:
+    for name in cases:
         item = source / name
         if not item.is_file() or item.is_symlink() or item.stat().st_size > 32_000:
             raise ValueError('Invalid page advice fixture')
@@ -66,7 +70,7 @@ def stage_page_cases(folder, engine, engine_files):
     manifest = folder / 'pages.private.json'
     manifest.write_text(json.dumps(dict(schema=1, engine_root=str(engine), engine_files=engine_files,
                                         content_root=str(content), content_files=files,
-                                        entry=PAGE_CASES[0], seconds=480)), encoding='utf-8')
+                                        entry=cases[0], seconds=480)), encoding='utf-8')
     return manifest
 
 
@@ -85,6 +89,25 @@ def page_receipts(log):
     return results
 
 
+def regional_receipts(log):
+    """Keep both measurements, including a viewport that missed a job below the fold."""
+    rows = []
+    for line in log.splitlines():
+        _, marker, raw = line.partition('Regional advice {')
+        if not marker:
+            continue
+        row = json.loads('{' + raw)
+        if (row['document_match'] is not True or type(row['viewport_match']) is not bool
+                or row['writes'] != 0 or row['viewport_hash'] == row['document_hash']
+                or not all(re.fullmatch(r'[0-9a-f]{64}', row[key]) for key in ('viewport_hash', 'document_hash'))):
+            raise RuntimeError('Invalid regional page evidence')
+        rows.append({key: row[key] for key in ('fixture', 'viewport_hash', 'document_hash',
+                                               'viewport_match', 'document_match', 'writes')})
+    if tuple(row['fixture'] for row in rows) != REGIONAL_CASES:
+        raise RuntimeError('Missing or repeated regional page cases')
+    return rows
+
+
 def native_review(engine, scenario):
     """Run a single named offline check. Only page advice uses installed Muse inference."""
     tests = {
@@ -92,11 +115,12 @@ def native_review(engine, scenario):
         'embedded': 'embedded_owner_replacement_retires_review',
         'origin': 'separate_origin_review_classifies_widgets',
         'links': 'rendered_link_checks_use_native_form_owners',
+        'regional': 'regional_page_advice_matches_the_selected_city',
         'advice': 'native_page_advice_checks_form_listing_and_closure',
     }
     test = tests[scenario]
     embedded, origin, links = scenario == 'embedded', scenario == 'origin', scenario == 'links'
-    advice = scenario == 'advice'
+    advice = scenario in ('regional', 'advice')
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell or sys.platform != 'win32':
         raise RuntimeError('The native rehearsal requires Windows PowerShell or pwsh')
@@ -120,7 +144,7 @@ def native_review(engine, scenario):
     receipt = {'complete': False, 'sources': source_snapshot(REPO), 'engine': inventory(engine)}
     try:
         if advice:
-            manifest = stage_page_cases(folder, engine, receipt['engine'])
+            manifest = stage_page_cases(folder, engine, receipt['engine'], regional=scenario == 'regional')
             receipt['fixture_sha256'] = digest(manifest)
             env.update(WAYPOINT_NATIVE_PAGE_FIXTURE=str(manifest),
                        WAYPOINT_NATIVE_PAGE_FIXTURE_SHA256=receipt['fixture_sha256'],
@@ -139,7 +163,8 @@ def native_review(engine, scenario):
         if advice:
             if digest(manifest) != receipt['fixture_sha256']:
                 raise RuntimeError('Page manifest changed during the check')
-            receipt.update(complete=True, cases=page_receipts(output))
+            results = regional_receipts(output) if scenario == 'regional' else page_receipts(output)
+            receipt.update(complete=True, cases=results)
             return
         rows = json.loads((folder / 'results.private.json').read_bytes())
         if links:
@@ -226,6 +251,8 @@ def main():
     scenario.add_argument('--form-panel', type=Path, help='Preflight the frozen fictional form panel offline')
     scenario.add_argument('--saved-handoff', action='store_true', help='Render saved frame stops and final review offline')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
+    scenario.add_argument('--native-regional-pages', dest='native', action='store_const', const='regional',
+                          help='Compare Muse viewport and full document readings for same-title jobs')
     scenario.add_argument('--native-page-advice', dest='native', action='store_const', const='advice',
                           help='Check Muse on fictional pages in an isolated offline browser')
     scenario.add_argument('--native-link-checks', dest='native', action='store_const', const='links', help='Compare native form owners on identical pages')

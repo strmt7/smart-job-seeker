@@ -83,3 +83,31 @@ class NativePageCasesTests(unittest.TestCase):
                     [rows[0].replace('a'*64, 'x'*64), *rows[1:]]):
             with self.assertRaises(RuntimeError):
                 ui.page_receipts('\n'.join(bad))
+
+    def test_regional_pages_are_distinct_from_single_listing_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            manifest = ui.stage_page_cases(folder, folder / 'browser', {}, regional=True)
+            config = json.loads(manifest.read_bytes())
+            self.assertEqual(config['entry'], 'locations.html')
+            self.assertEqual(set(config['content_files']), {'locations.html', 'branches.html'})
+            for name, title in zip(ui.REGIONAL_CASES, ('Field Operations Coordinator', 'Αναλυτής Δεδομένων')):
+                html = (Path(config['content_root']) / name).read_text(encoding='utf-8')
+                self.assertEqual(html.count('<h2>' + title + '</h2>'), 2)
+                self.assertNotIn('<script', html.lower())
+
+    def test_regional_receipt_keeps_baseline_misses_and_rejects_repeated_views(self):
+        def log(entries):
+            return '\n'.join('Regional advice ' + json.dumps(row) for row in entries)
+        rows = [dict(fixture=name, document_match=True, viewport_match=False,
+                     document_hash='a'*64, viewport_hash='b'*64, writes=0, document='private')
+                for name in ui.REGIONAL_CASES]
+        result = ui.regional_receipts(log(rows))
+        self.assertFalse(result[0]['viewport_match'])
+        self.assertNotIn('private', json.dumps(result))
+        for bad in (rows[:1], rows[::-1], rows + rows,
+                    [dict(rows[0], document_match=False), rows[1]],
+                    [dict(rows[0], viewport_hash='a'*64), rows[1]],
+                    [dict(rows[0], writes=1), rows[1]]):
+            with self.assertRaises(RuntimeError):
+                ui.regional_receipts(log(bad))

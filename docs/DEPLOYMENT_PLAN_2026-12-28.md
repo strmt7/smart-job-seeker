@@ -29,7 +29,9 @@ controls together on 20 fresh Greenhouse pages and all 51 Lever pages.
 The [rendered ownership study](g6/LINK_FORM_OWNERS_2026-12-29.md) distinguished
 four fictional cases with identical screenshots. The [page study](g6/ROLE_PAGE_REVIEW_2026-12-29.md)
 verified full and partial captures. Muse identified the fictional form,
-listing and closure after a memory stop on the first run. Verify actual employer
+listing and closure after a memory stop on the first run. On [two same-title pages](g6/REGIONAL_PAGE_EVIDENCE_2026-12-29.md)
+the full images identified both selected cities and their outcomes. Both
+viewport readings deferred to review. Verify actual employer
 pages separately. [Dated link checks](g6/LINK_CHECK_HISTORY_2026-12-29.md)
 now survive restart for each entry point. The encrypted route test used
 a fictional result. A v79 upgrade through v81 preserved 7,079 rows

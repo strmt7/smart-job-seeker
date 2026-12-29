@@ -2243,15 +2243,7 @@ impl CdpDriver {
         })
     }
 
-    /// Capture the top-level document in a single PNG for read-only job inspection.
-    /// Embedded scopes, off-origin rectangles and oversized pages keep their viewport.
-    /// The caller checks the returned raster size and rechecks the image after inference.
-    /// # Errors
-    /// Reports an unavailable browser or a document that changed size during capture.
-    pub fn job_page_overview(&mut self) -> Result<Option<(String, u32, u32)>, DriverError> {
-        if self.captured_scope.is_some() {
-            return Ok(None);
-        }
+    fn job_page_bounds(&mut self) -> Result<Option<(u32, u32)>, DriverError> {
         let metrics = self
             .cdp
             .call("Page.getLayoutMetrics", json!({}))
@@ -2272,20 +2264,45 @@ impl CdpDriver {
         {
             return Ok(None);
         }
-        let result = self.capture_png(json!({
-            "format":"png","captureBeyondViewport":true,
-            "clip":{"x":0,"y":0,"width":width,"height":height,"scale":1}
-        }))?;
-        let data = result["data"]
-            .as_str()
-            .ok_or_else(|| DriverError("Browser returned no screenshot".into()))?;
-        if data.len() > 4 * 1024 * 1024 {
+        Ok(Some((width as u32, height as u32)))
+    }
+
+    /// Capture the top-level document for read-only job inspection.
+    /// Embedded scopes, off-origin rectangles and oversized pages keep their viewport.
+    /// The caller checks the raster size, URL and text, then rechecks after inference.
+    /// # Errors
+    /// Reports an unavailable browser or a document that will not hold its layout.
+    pub fn job_page_overview(&mut self) -> Result<Option<(String, u32, u32)>, DriverError> {
+        if self.captured_scope.is_some() {
             return Ok(None);
         }
-        if self.page_dimensions()? != (width as f64, height as f64) {
-            return Err(DriverError("Page size changed during the job check".into()));
+        let Some(mut bounds) = self.job_page_bounds()? else {
+            return Ok(None);
+        };
+        // Chromium can remove the scrollbar on the first beyond-viewport
+        // capture. Discard those pixels and allow one capture in the new layout.
+        for _ in 0..2 {
+            let (width, height) = bounds;
+            let result = self.capture_png(json!({
+                "format":"png","captureBeyondViewport":true,
+                "clip":{"x":0,"y":0,"width":width,"height":height,"scale":1}
+            }))?;
+            let Some(after) = self.job_page_bounds()? else {
+                return Ok(None);
+            };
+            if bounds != after {
+                bounds = after;
+                continue;
+            }
+            let data = result["data"]
+                .as_str()
+                .ok_or_else(|| DriverError("Browser returned no screenshot".into()))?;
+            if data.len() > 4 * 1024 * 1024 {
+                return Ok(None);
+            }
+            return Ok(Some((data.to_owned(), width, height)));
         }
-        Ok(Some((data.to_owned(), width as u32, height as u32)))
+        Err(DriverError("Page size changed during the job check".into()))
     }
 
     /// Capture the current viewport for the candidate's review.
