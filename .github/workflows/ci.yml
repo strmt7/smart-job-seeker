@@ -181,7 +181,12 @@ jobs:
           try {
             $env:APPDATA = $fitAppData
             $env:WAYPOINT_FIT_TEST_ISOLATED = '1'
-            cargo test -p waypoint_web --bin waypoint_web fit_control_tests:: -- --ignored --test-threads=1 2>&1 | Tee-Object -FilePath $log
+            # The live preparation test in the same module needs the shared HIP runtime.
+            $cases = @(
+              'fit_control_tests::fit_preflight_remains_responsive_and_drains_on_cancel_or_shutdown'
+              'fit_control_tests::form_preflight_remains_responsive_and_drains_before_browser_launch'
+            )
+            cargo test --locked -p waypoint_web --bin waypoint_web -- --ignored --exact --test-threads=1 @cases 2>&1 | Tee-Object -FilePath $log
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             python -B -c "import sys; from pathlib import Path; sys.path.insert(0, 'tools'); from qualify_rehearsal import test_denominator; print(test_denominator(Path(sys.argv[1]).read_text(encoding='utf-8-sig'), 'rust', 2))" $log
           } finally {
