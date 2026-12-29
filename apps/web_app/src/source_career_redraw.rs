@@ -552,7 +552,8 @@ pub(super) fn native_frame_fixture(
     let dir = match name {
         "career" => root.clone(),
         "frame" | "shadow" | "external" | "native" | "widget" | "info" | "together" | "apart"
-        | "unowned" | "file_only" | "whole" | "tall" | "oversized" | "vacancies" => {
+        | "unowned" | "file_only" | "whole" | "tall" | "oversized" | "vacancies" | "firms"
+        | "visibility" | "ordered" | "suggestions" => {
             let path = root.join(name);
             fs::create_dir(&path).unwrap();
             path

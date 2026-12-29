@@ -4143,41 +4143,47 @@ function readSavedDescription(row) {
  * Describe one past observation. Absence of a form or a missing page is
  * never a verdict on whether an employer is still accepting applications.
  * @param {object} check Saved route summary, without page text or contact values.
- * @returns {string} A historical result or a prompt to recheck changed details.
+ * @returns {{title:string, detail:string, review:boolean}} A historical result and its evidence.
  */
 function linkCheckSummary(check) {
-  if (check.matches_saved !== true) return 'The job or link changed. Check it again.';
+  const result = (title, detail, review = true) => ({title, detail, review});
+  if (check.matches_saved !== true) return result('Check again', 'The job or link changed since this check.');
   const item = check.finding;
-  const incomplete = 'Couldn’t finish the check.';
+  const incomplete = result('Couldn’t finish the check', 'Try checking this link again.');
   switch (item?.kind) {
-    case 'changed_posting': return 'The link led to a different page. Check the job details.';
-    case 'redirected': return 'The link led to another site. Check the destination.';
+    case 'changed_posting': return result('Check the job details', 'The link led to a different page.');
+    case 'redirected': return result('Check the destination', 'The link led to another site.');
     case 'http': {
       if (typeof item.followed !== 'boolean' || !Number.isInteger(item.status) || item.status < 400 || item.status > 599) return incomplete;
-      const page = item.followed ? 'Linked application page' : 'Page';
-      return `${page} unavailable (HTTP ${item.status}).`;
+      return result(item.followed ? 'Application page unavailable' : 'Page unavailable',
+        `HTTP ${item.status}`);
     }
     case 'inspected': {
       if (!Number.isSafeInteger(item.fields) || item.fields < 0 ||
           ['upload','followed','redirected','obstructed','sign_in','verification'].some(key => typeof item[key] !== 'boolean')) return incomplete;
       const notes = [];
-      if (item.redirected) notes.push('The page address changed.');
-      if (item.followed) notes.push('Followed an application link.');
-      if (item.verification) notes.push('Verification may be required.');
-      if (item.sign_in) notes.push('Sign-in may be required.');
-      if (item.obstructed && !item.sign_in && !item.verification) notes.push('Part of the page needs review.');
-      if (!item.fields) notes.push('No fields detected.');
-      else notes.push(`${item.fields} ${item.fields === 1 ? 'field' : 'fields'} found${item.upload && item.email_upload == null ? ', including a file upload' : ''}.`);
+      if (item.verification) notes.push('Verification may be required');
+      if (item.sign_in) notes.push('Sign-in may be required');
+      if (item.obstructed && !item.sign_in && !item.verification) notes.push('Part of the page needs review');
+      if (item.redirected) notes.push('The page address changed');
+      const review = notes.length > 0 || !item.fields || ['unknown','separate_forms'].includes(item.email_upload);
+      if (!item.fields) notes.push('No fields found');
+      else notes.push(`${item.fields} ${item.fields === 1 ? 'field' : 'fields'} found`);
       if (item.email_upload != null) {
         if (!item.upload || item.fields < 2) return incomplete;
         switch (item.email_upload) {
-          case 'same_form': notes.push('One form includes both email and file upload.'); break;
-          case 'separate_forms': notes.push('Email and file upload are on separate forms.'); break;
-          case 'unknown': notes.push('Couldn’t tell whether email and file upload are on the same form.'); break;
+          case 'same_form': notes.push('One form includes both email and file upload'); break;
+          case 'separate_forms': notes.splice(notes.length - 1, 0, 'Email and file upload are on separate forms'); break;
+          case 'unknown': notes.push('Couldn’t tell whether email and file upload are on the same form'); break;
           default: return incomplete;
         }
+      } else if (item.upload) {
+        if (!item.fields) return incomplete;
+        notes.push('One field was a file upload');
       }
-      return notes.join(' ');
+      if (item.followed) notes.push('The check followed an application link');
+      const title = notes.shift();
+      return result(title, notes.map(note => note + '.').join(' '), review);
     }
     default: return incomplete;
   }
@@ -4197,7 +4203,8 @@ function showLinkChecks(panel, checks) {
       new Set(checks.map(item => item.source_route)).size !== checks.length) return;
   const list = element('div', '', 'link-checks-list');
   for (const check of checks) {
-    const row = element('article');
+    const outcome = linkCheckSummary(check);
+    const row = element('article', '', outcome.review ? 'check-review' : '');
     const heading = element('strong', check.source_route ? 'Application page' : 'Job listing');
     const date = new Date(Number.isSafeInteger(check.checked_at) && check.checked_at > 0 ? check.checked_at * 1000 : NaN);
     const time = element('time');
@@ -4205,10 +4212,14 @@ function showLinkChecks(panel, checks) {
     else {
       time.dateTime = date.toISOString();
       const format = {day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit'};
-      time.append(element('span',date.toLocaleString(undefined,format),'check-local'),
-        element('span',date.toLocaleString(undefined,{...format,timeZone:'UTC'}) + ' UTC','check-utc'));
+      for (const clock of ['default','24']) {
+        const options = clock === '24' ? {...format,hourCycle:'h23',hour:'2-digit'} : format;
+        time.append(element('span',date.toLocaleString(undefined,options),'check-local clock-' + clock),
+          element('span',date.toLocaleString(undefined,{...options,timeZone:'UTC'}) + ' UTC','check-utc clock-' + clock));
+      }
     }
-    row.append(heading, time, element('p', linkCheckSummary(check)));
+    row.append(heading, time, element('p', outcome.title, 'check-outcome'));
+    if (outcome.detail) row.append(element('p', outcome.detail));
     list.append(row);
   }
   panel.append(element('h3', 'Last link checks'), list,

@@ -27,22 +27,29 @@ vm.runInNewContext(source.slice(start,end),app);
 const observed = {checked_at:1700000000,source_route:false,matches_saved:true,
   finding:{kind:'inspected',fields:2,upload:true,obstructed:false,redirected:false,
     sign_in:false,verification:false,followed:false}};
-const summary = finding => app.linkCheckSummary({...observed, finding});
+const outcome = finding => app.linkCheckSummary({...observed, finding});
+const summary = finding => [outcome(finding).title,outcome(finding).detail].join(' ');
+assert.equal(outcome(observed.finding).review,false);
+assert.equal(outcome({...observed.finding,email_upload:'same_form'}).review,false);
+for (const item of [{fields:0,upload:false},{sign_in:true},{obstructed:true},{redirected:true},{email_upload:'separate_forms'},{email_upload:'unknown'}])
+  assert.equal(outcome({...observed.finding,...item}).review,true);
+assert.match(outcome({...observed.finding,verification:true,email_upload:'separate_forms'}).title,/Verification/);
+assert.match(summary({...observed.finding,fields:0}),/finish the check/);
 for (const finding of [{kind:'http',status:200,followed:false},{kind:'empty'},null,{kind:'inspected',fields:-1}])
   assert.match(summary(finding),/finish the check/);
-assert.match(summary({kind:'http',status:410,followed:true}),/Linked application page unavailable.*410/);
+assert.match(summary({kind:'http',status:410,followed:true}),/Application page unavailable.*410/);
 assert.match(summary({kind:'http',status:403,followed:false}),/^Page unavailable/);
 assert.match(summary({kind:'redirected'}),/another site/);
 assert.match(summary({kind:'changed_posting'}),/different page/);
 assert.match(summary({...observed.finding,verification:true,sign_in:true}),/Verification.*Sign-in/);
-assert.match(summary({...observed.finding,obstructed:true,fields:0}),/needs review.*No fields/);
+assert.match(summary({...observed.finding,obstructed:true,fields:0,upload:false}),/needs review.*No fields/);
 assert.match(summary({...observed.finding,email_upload:'same_form'}),/One form includes both/);
 assert.match(summary({...observed.finding,email_upload:'separate_forms'}),/separate forms/);
 assert.match(summary({...observed.finding,email_upload:'unknown'}),/Couldn’t tell/);
 for (const extra of [{email_upload:'same_form',upload:false},{email_upload:'same_form',fields:1},{email_upload:'accepted'}])
   assert.match(summary({...observed.finding,...extra}),/finish the check/);
-assert.match(summary(observed.finding),/2 fields found, including a file upload/);
-assert.doesNotMatch(app.linkCheckSummary({...observed,matches_saved:false}),/upload/);
+assert.match(summary(observed.finding),/2 fields found.*file upload/);
+assert.doesNotMatch(app.linkCheckSummary({...observed,matches_saved:false}).detail,/upload/);
 const panel = node('section');
 for (const bad of [null, [], [observed,observed], [null], [{source_route:'true'}]]) {
   app.showLinkChecks(panel,bad);
@@ -66,7 +73,13 @@ for (const bad of [null, [], [observed,observed], [null], [{source_route:'true'}
   assert.equal(listing.children[1].dateTime,'2023-11-14T22:13:20.000Z');
   assert.match(listing.children[1].children[1].textContent,/ UTC$/);
   assert.equal(application.children[0].textContent,'Application page');
-  assert.match(application.children[2].textContent,/changed/);
+  assert.equal(application.children[2].textContent,'Check again');
+  assert.match(application.children[3].textContent,/changed/);
+  assert.equal(application.className,'check-review');
+  assert.equal(listing.className,'');
+  assert.equal(listing.children[1].children[3].textContent,
+    new Date(observed.checked_at*1000).toLocaleString(undefined,
+      {day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'})+' UTC');
   pending[0].resolve(reply('first',[observed]));
   await late;
   assert.equal(old.children.length,0);

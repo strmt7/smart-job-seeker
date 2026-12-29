@@ -1,6 +1,6 @@
 // One fresh read of a document's native controls or labels. CDP supplies
 // element handles as arguments. Page text never becomes JavaScript source.
-function readRenderedNodes(inspectInactiveContainer, inventoryLimit, paths, ...rest) {
+function readRenderedNodes(inspectInactiveContainer, inventoryLimit, paths, linkText, ...rest) {
   function visibility(subject) {
     if (!subject.isConnected) return null;
     const visibleNode = subject instanceof HTMLInputElement && subject.type === 'file' ? subject.parentElement : subject;
@@ -127,7 +127,22 @@ function readRenderedNodes(inspectInactiveContainer, inventoryLimit, paths, ...r
     const subject = i === 0 ? this : rest[i - 1];
     if (subject.ownerDocument !== this.ownerDocument) return null;
     const state = visibility(subject);
-    if (paths === null || !state) {
+    if (linkText) {
+      // innerText alone returns the raw content of non-rendered elements.
+      // Check the element and its text-bearing descendants before comparing.
+      const readable = element => element instanceof HTMLElement &&
+        element.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true}) &&
+        !element.closest('[hidden], [inert], [aria-hidden="true" i]');
+      let ok = state?.visible && state.available && readable(subject);
+      if (ok) {
+        const walker = document.createTreeWalker(subject, NodeFilter.SHOW_TEXT);
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          if (text.data.trim() && !readable(text.parentElement)) { ok = false; break; }
+        }
+      }
+      const value = ok ? subject.innerText : null;
+      entries[i] = value && value.length <= 2048 ? value : null;
+    } else if (paths === null || !state) {
       entries[i] = state;
     } else {
       const readable = state.visible || boxlessTextRootVisible(subject);

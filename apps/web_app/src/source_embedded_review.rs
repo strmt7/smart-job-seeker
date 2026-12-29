@@ -684,7 +684,11 @@ fn rendered_job_links_belong_to_the_selected_opening() {
         ("conflict", "Planner", "Rome", None),
         ("same", "Writer", "Paris", None),
     ] {
-        let role = Some((title, city));
+        let role = Some(waypoint_browser::OpeningIdentity {
+            title,
+            employer: "Example",
+            location: city,
+        });
         let snapshot = driver.job_link_snapshot(role).unwrap();
         assert_eq!(snapshot, driver.job_link_snapshot(role).unwrap());
         let target = crate::application_check::checked_job_link(
@@ -702,6 +706,162 @@ fn rendered_job_links_belong_to_the_selected_opening() {
         rows.push(json!({"phase":phase,"destination":target,"writes":writes}));
     }
     driver.execute(&BrowserCommand::Close).unwrap();
+    type Case<'a> = (&'a str, &'a str, &'a str, &'a str, Option<&'a str>);
+    let pages: [(&str, &str, &[Case<'_>]); 3] = [
+        (
+            "firms",
+            r#"<!doctype html><meta charset="utf-8">
+        <div itemscope itemtype="https://schema.org/JobPosting">
+          <div itemprop="title">Engineer</div>
+          <div itemprop="jobLocation">Berlin</div>
+          <div itemprop="hiringOrganization">Birch</div>
+          <a href="/birch">Apply</a>
+        </div>
+        <div style="height:1600px"></div>
+        <div itemscope itemtype="https://schema.org/JobPosting">
+          <div itemprop="hiringOrganization"><span itemprop="name">Aspen</span></div>
+          <h3 itemprop="title">Engineer</h3>
+          <p>Permanent</p>
+          <div itemprop="jobLocation"><span itemprop="addressLocality">Berlin</span></div>
+          <a href="/aspen">Apply</a>
+        </div>"#,
+            &[
+                ("city-first", "Engineer", "Birch", "Berlin", Some("/birch")),
+                (
+                    "employer-first",
+                    "Engineer",
+                    "Aspen",
+                    "Berlin",
+                    Some("/aspen"),
+                ),
+                ("absent-company", "Engineer", "Elm", "Berlin", None),
+                ("absent-region", "Engineer", "Aspen", "London", None),
+            ],
+        ),
+        (
+            "visibility",
+            r#"<!doctype html><meta charset="utf-8">
+          <style>.concealed{display:none}.transparent{opacity:0}</style>
+          <section><h2>Writer</h2><p>Paris</p><a class="concealed" href="/draft">Apply</a></section>
+          <section><h2>Planner</h2><p>Rome</p><a aria-label="Apply" href="/end">Submit application</a></section>
+          <article><h2>Designer</h2><p>Lisbon</p><span itemprop="hiringOrganization" class="transparent">Leaf</span><a href="/post">Apply</a></article>
+          <article><h2>Designer</h2><p>Lisbon</p><span itemprop="hiringOrganization">Ink</span><a href="/ink">Apply</a></article>
+          <article><h2>Analyst</h2><p><span style="visibility:hidden">Madrid</span></p><a href="/es">Apply</a></article>
+          <article><h2>Editor</h2><p>Dublin</p><a href="/edit">Apply</a></article>"#,
+            &[
+                ("hidden-action", "Writer", "Ink", "Paris", None),
+                ("misleading-label", "Planner", "Ink", "Rome", None),
+                ("hidden-company", "Designer", "Leaf", "Lisbon", None),
+                ("hidden-rival", "Designer", "Ink", "Lisbon", None),
+                ("hidden-city", "Analyst", "Ink", "Madrid", None),
+                ("visible", "Editor", "Ink", "Dublin", Some("/edit")),
+            ],
+        ),
+        (
+            "ordered",
+            r#"<!doctype html><meta charset="utf-8">
+          <ol><li><h2>Τεχνικός</h2><p>Πεύκο</p><p>Αθήνα</p><a href="/north">Apply</a></li>
+          <li><h2>Τεχνικός</h2><p>Πάτρα</p><p>Πεύκο</p><a href="/south">Apply</a></li>
+          <li><h2>Σχεδιαστής</h2><p>Λάρισα</p></li>
+          <li><h2>Οδηγός</h2><p>Λάρισα</p><a href="/driver">Apply</a></li></ol>"#,
+            &[
+                (
+                    "plain-company",
+                    "Τεχνικός",
+                    "Πεύκο",
+                    "Αθήνα",
+                    Some("/north"),
+                ),
+                ("plain-city", "Τεχνικός", "Πεύκο", "Πάτρα", Some("/south")),
+                ("adjacent-action", "Σχεδιαστής", "Πεύκο", "Λάρισα", None),
+            ],
+        ),
+    ];
+    for (name, html, checks) in pages {
+        let (_, mut browser) = native_fixture(name, html);
+        browser.open(ENTRY).unwrap();
+        for &(phase, title, employer, location, path) in checks {
+            let identity = Some(waypoint_browser::OpeningIdentity {
+                title,
+                employer,
+                location,
+            });
+            let observed = browser.job_link_snapshot(identity).unwrap();
+            let target = crate::application_check::checked_job_link(
+                "https://example.org/careers",
+                &observed,
+                false,
+            );
+            assert_eq!(
+                target,
+                path.map(|p| format!("https://example.org{p}")),
+                "{phase} {observed:?}"
+            );
+            assert_eq!(observed, browser.job_link_snapshot(identity).unwrap());
+            if phase == "city-first" {
+                browser.open(ENTRY).unwrap();
+                let new_page = browser.job_link_snapshot(identity).unwrap();
+                assert_ne!(observed, new_page);
+                assert_eq!(
+                    target,
+                    crate::application_check::checked_job_link(
+                        "https://example.org/careers",
+                        &new_page,
+                        false
+                    )
+                );
+            }
+            let writes = browser.observed_non_read_requests().unwrap();
+            assert_eq!(writes, 0);
+            rows.push(json!({"phase":phase,"destination":target,"writes":writes}));
+        }
+        browser.execute(&BrowserCommand::Close).unwrap();
+    }
+    let (_, mut browser) = native_fixture(
+        "suggestions",
+        r#"<!doctype html><meta charset="utf-8">
+        <style>.concealed {display:none}</style>
+        <article><h2>Designer</h2><p itemprop="hiringOrganization">Birch</p><p>Berlin</p>
+        <a href="/alpha">Δείτε τη θέση</a><a href="/both">Details</a>
+        <a class="concealed" href="/missing">Information</a></article>
+        <div style="height:1400px"></div>
+        <article><h2>Designer</h2><p itemprop="hiringOrganization">Aspen</p><p>Berlin</p>
+        <a href="/beta">Más información</a><a href="./both">Details</a></article>
+        <article><h2>Planner</h2><p>Birch</p><p>Berlin</p><a href="/a">Details</a></article>
+        <article><h2>Planner</h2><p>Aspen</p><p>Berlin</p><a href="/b">Details</a></article>
+        <footer><a href="/all">Other roles</a></footer>"#,
+    );
+    browser.open(ENTRY).unwrap();
+    let base = url::Url::parse("https://example.org/careers").unwrap();
+    let candidates = crate::form_links::vetted_page_links(&base, browser.review_links().unwrap())
+        .into_iter()
+        .filter_map(|(link, known)| (!known).then_some(link))
+        .collect::<Vec<_>>();
+    let ambiguous = waypoint_browser::OpeningIdentity {
+        title: "Planner",
+        employer: "Birch",
+        location: "Berlin",
+    };
+    assert!(browser
+        .job_link_suggestions(ambiguous, &base, &candidates)
+        .is_err());
+    for (employer, expected) in [("Birch", "alpha"), ("Aspen", "beta")] {
+        let role = waypoint_browser::OpeningIdentity {
+            title: "Designer",
+            employer,
+            location: "Berlin",
+        };
+        let (proof, labels) = browser
+            .job_link_suggestions(role, &base, &candidates)
+            .unwrap();
+        assert_eq!(labels.len(), 1, "{employer} {labels:?} {proof:?}");
+        assert_eq!(labels[0].url, format!("https://example.org/{expected}"));
+        assert!(proof.application_hrefs(&base).unwrap().is_empty());
+        let writes = browser.observed_non_read_requests().unwrap();
+        assert_eq!(writes, 0);
+        rows.push(json!({"phase":employer,"suggestion":labels[0].url,"writes":writes}));
+    }
+    browser.execute(&BrowserCommand::Close).unwrap();
     fs::write(
         root.join("results.private.json"),
         serde_json::to_vec(&rows).unwrap(),

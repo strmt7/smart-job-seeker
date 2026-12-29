@@ -33,9 +33,10 @@ listing and closure after a memory stop on the first run. On [two same-title pag
 the full images identified both selected cities and their outcomes. Both
 viewport readings deferred to review. The [job list and link checks](g6/JOB_VIEWS_AND_LINKS_2026-12-29.md)
 cover four destinations and four review stops on one fictional listing page.
-Recheck unrelated employers, changed markup and ambiguous evidence
-on independent pages before estimating accuracy. Verify actual employer
-pages separately. [Dated link checks](g6/LINK_CHECK_HISTORY_2026-12-29.md)
+The [employer comparison](g6/EMPLOYER_LINK_OWNERS_2026-12-29.md) expanded
+that set to 21 decisions on four pages and checked eligible suggestions
+on a fifth. Measure model ranking and live employer accuracy separately.
+[Dated link checks](g6/LINK_CHECK_HISTORY_2026-12-29.md)
 now survive restart for each entry point. The encrypted route test used
 a fictional result. A v79 upgrade through v81 preserved 7,079 rows
 and requeued the 256 intended prefix controls. Verify interrupted

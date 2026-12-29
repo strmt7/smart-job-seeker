@@ -9,7 +9,12 @@ async function checkOrder(browser, file, result) {
   const asset = name => fs.readFileSync(path.join(__dirname, '../web', name), 'utf8');
   const source = asset('app.js');
   const html = asset('index.html');
+  const views = html.match(/<details id="quick-view">[\s\S]*?<a id="pinned-list-options"[^>]*>[\s\S]*?<\/a>/);
+  assert.ok(views && views[0].includes('id="quick-undo"'));
   const settings = html.match(/<section id="settings-list"[^>]*hidden>([\s\S]*?)<\/section>/);
+  // Layout binds the view menu and all four reset sections as a unit.
+  const siblings = html.match(/<section id="settings-(?:interface|comparison|reading)"[^>]*>[\s\S]*?<\/section>/g);
+  assert.equal(siblings?.length,3);
   assert.ok(settings && settings[1].includes('id="display-checkutc"') && settings[1].includes('id="reset-list"'));
   const functions = ['listingSourceName', 'duplicateBoardEvidence', 'duplicateReviewItem', 'duplicateReview',
     'linkCheckSummary', 'showLinkChecks'];
@@ -34,7 +39,7 @@ async function checkOrder(browser, file, result) {
       '</style><style>' + asset('workspace-theme.css') +
       '</style><section id="comparisons" style="max-width:620px;margin:auto;padding:16px"></section>' +
       '<section class="link-checks" style="max-width:620px;margin-inline:auto;padding:16px"></section>' +
-      '<div id="workspace-pane" hidden></div>' +
+      '<div id="workspace-pane" hidden>' + views[0] + siblings.join('') + '</div>' +
       '<div class="settings-content" style="max-width:620px;margin:auto;padding:16px">' +
       '<section id="settings-list">' + settings[1] + '</section></div><script>' + asset('layout.js') + '</script>' +
       '<script>' + renderer.join('\n') + '</script>');
@@ -91,6 +96,9 @@ async function checkOrder(browser, file, result) {
       ]);
     });
     const history = page.locator('.link-checks');
+    const marker = () => history.locator('.check-review').first().evaluate(n => getComputedStyle(n).borderInlineStartWidth);
+    assert.deepEqual(await history.locator('.check-outcome').allTextContents(),
+      ['Application page unavailable','Email and file upload are on separate forms']);
     const stacked = () => history.locator('article').evaluateAll(items =>
       items.length === 2 && items[0].getBoundingClientRect().bottom <= items[1].getBoundingClientRect().top);
     for (const width of result.cases) {
@@ -98,10 +106,12 @@ async function checkOrder(browser, file, result) {
       assert.equal(await stacked(), width < 552);
       assert.equal(await history.locator('.check-local:visible').count(),2);
       assert.equal(await history.locator('.check-utc:visible').count(),0);
+      assert.equal(await marker(),'3px');
+      assert.equal(await history.locator('.clock-default:visible').count(),2);
       if (width === 1440 || width === 320) {
         await history.screenshot({path:file(width + '-links.png')});
       }
-      const jumps = page.locator('.list-jumps button');
+      const jumps = page.locator('#settings-list .list-jumps button');
       assert.equal(await jumps.count(),5);
       assert.ok(await jumps.evaluateAll(buttons => buttons.every(button => {
         const range = document.createRange();
@@ -110,12 +120,16 @@ async function checkOrder(browser, file, result) {
           document.getElementById(button.dataset.jump)?.tagName === 'H3';
       })));
       if (width === 1440 || width === 320 || width === 246) {
-        await page.locator('.list-jumps').screenshot({path:file(width + '-shortcuts.png'), animations:'disabled'});
+        await page.locator('#settings-list .list-jumps').screenshot({path:file(width + '-shortcuts.png'), animations:'disabled'});
       }
       await page.locator('[data-jump="list-checks"]').click();
       await page.locator('#list-checks:focus').waitFor();
       await page.locator('#display-stackchecks').check();
       await page.locator('#display-checkutc').check();
+      await page.locator('#display-clock24').check();
+      await page.locator('#display-markchecks').uncheck();
+      assert.equal(await marker(),'1px');
+      assert.equal(await history.locator('.clock-24:visible').count(),2);
       await page.evaluate(() => {document.documentElement.dataset.text = 'larger';});
       assert.equal(await stacked(), true);
       assert.equal(await history.locator('.check-utc:visible').count(),2);
@@ -125,6 +139,8 @@ async function checkOrder(browser, file, result) {
       assert.ok(await page.locator('.display-row').evaluateAll(nodes =>
         nodes.every(n => n.scrollWidth <= n.clientWidth + 1)));
       await page.locator('#reset-list').click();
+      assert.equal(await marker(),'3px');
+      assert.equal(await history.locator('.clock-default:visible').count(),2);
       assert.equal(await stacked(), width < 552);
       assert.equal(await history.locator('.check-local:visible').count(),2);
     }

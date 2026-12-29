@@ -47,13 +47,30 @@ impl CdpDriver {
         inactive: bool,
         paths: Option<&[&str]>,
     ) -> Result<Vec<Value>, DriverError> {
+        self.read_group(nodes, inactive, paths, false)
+    }
+
+    /// The public browser transport resolves one node at a time. Keep that
+    /// same contract in offline checks and release each handle immediately.
+    pub(super) fn rendered_link_text(&mut self, node: u64) -> Result<Option<String>, DriverError> {
+        let values = self.read_group(&[node], false, None, true)?;
+        Ok(values[0].as_str().map(str::to_owned))
+    }
+
+    fn read_group(
+        &mut self,
+        nodes: &[u64],
+        inactive: bool,
+        paths: Option<&[&str]>,
+        link_text: bool,
+    ) -> Result<Vec<Value>, DriverError> {
         if nodes.is_empty() || nodes.len() > CHUNK || paths.is_some_and(|p| p.len() != nodes.len())
         {
             return Err(DriverError("Invalid rendered field group".into()));
         }
         // The driver is exclusively borrowed. No other group or nested
         // observation uses this name during resolution and release.
-        let result = self.observe_group(nodes, inactive, paths);
+        let result = self.observe_group(nodes, inactive, paths, link_text);
         self.cdp
             .call("Runtime.releaseObjectGroup", json!({"objectGroup": GROUP}))
             .map_err(derr)?;
@@ -65,11 +82,13 @@ impl CdpDriver {
         nodes: &[u64],
         inactive: bool,
         paths: Option<&[&str]>,
+        link_text: bool,
     ) -> Result<Vec<Value>, DriverError> {
         let mut arguments = vec![
             json!({"value":inactive}),
             json!({"value":FORM_CONTROL_INSPECTION_LIMIT}),
             json!({"value":paths}),
+            json!({"value":link_text}),
         ];
         let objects = self.cdp.resolve_nodes(nodes, GROUP).map_err(derr)?;
         #[cfg(windows)]

@@ -548,6 +548,16 @@ pub(crate) struct ReviewRole {
     location: String,
 }
 
+impl ReviewRole {
+    fn identity(&self) -> waypoint_browser::OpeningIdentity<'_> {
+        waypoint_browser::OpeningIdentity {
+            title: &self.title,
+            employer: &self.employer,
+            location: &self.location,
+        }
+    }
+}
+
 impl From<&waypoint_store::StoredJob> for ReviewRole {
     fn from(job: &waypoint_store::StoredJob) -> Self {
         Self {
@@ -780,6 +790,42 @@ fn assess_page(
     Ok(advice)
 }
 
+#[cfg(windows)]
+struct AdvisoryLinks {
+    context: crate::link_rank::PageContext,
+    links: Vec<waypoint_applications::driver::PageLink>,
+    digest: String,
+    owner: Option<waypoint_browser::JobLinkSnapshot>,
+}
+
+#[cfg(windows)]
+fn advisory_links(
+    browser: &mut waypoint_browser::CdpDriver,
+    role: Option<&ReviewRole>,
+    observation: Option<&PageObservation>,
+) -> Result<AdvisoryLinks, String> {
+    let (context, mut links, digest) = crate::link_rank::snapshot(browser)?;
+    let owner = if let Some(role) = role {
+        let page = observation.ok_or("Check the job page again.")?;
+        ensure_inspected_page(browser, &page.url)?;
+        let base = Url::parse(&page.url).map_err(|error| error.to_string())?;
+        let (binding, verified) = browser
+            .job_link_suggestions(role.identity(), &base, &links)
+            .map_err(|error| error.to_string())?;
+        ensure_inspected_page(browser, &page.url)?;
+        links = verified;
+        Some(binding)
+    } else {
+        None
+    };
+    Ok(AdvisoryLinks {
+        context,
+        links,
+        digest,
+        owner,
+    })
+}
+
 /// Both advisory checks share an owned runtime. Each output is conditional on
 /// its own post-inference observations, and cannot authorize a navigation.
 fn append_page_advice(
@@ -794,25 +840,15 @@ fn append_page_advice(
         use crate::llama_cpp_runtime::RunFailure;
         let observation = PageObservation::capture(browser).ok();
         let link_snapshot = include_links
-            .then(|| crate::link_rank::snapshot(browser).ok())
+            .then(|| advisory_links(browser, role, observation.as_ref()).ok())
             .flatten();
         let mut visual = None;
         let mut links = link_snapshot
             .as_ref()
-            .filter(|(_, links, _)| links.is_empty())
+            .filter(|seen| seen.links.is_empty())
             .map(|_| "No other eligible links were found.".to_owned());
         let mut receipt = None;
-        let link_candidates = link_snapshot
-            .as_ref()
-            .filter(|(_, links, _)| !links.is_empty());
-        // The link inventory has no section binding. An identical label
-        // could open an application in a different location.
-        let ambiguous_links = role.is_some_and(|target| {
-            observation
-                .as_ref()
-                .is_none_or(|page| repeated_heading(&page.text, &target.title))
-        });
-        let link_candidates = link_candidates.filter(|_| !ambiguous_links);
+        let link_candidates = link_snapshot.as_ref().filter(|seen| !seen.links.is_empty());
         if observation.is_some() || link_candidates.is_some() {
             if let Ok(_lease) = crate::doc_suggest::lease() {
                 let started = std::time::Instant::now();
@@ -830,8 +866,8 @@ fn append_page_advice(
                         let visual = observation
                             .as_ref()
                             .and_then(|view| assess_page(model, view, role).ok());
-                        let links = link_candidates.and_then(|(context, links, _)| {
-                            rank_page_link_labels(model, links, context).ok()
+                        let links = link_candidates.and_then(|seen| {
+                            rank_page_link_labels(model, &seen.links, &seen.context).ok()
                         });
                         Ok((visual, links))
                     },
@@ -842,11 +878,16 @@ fn append_page_advice(
                         }) {
                             visual = vision_note;
                         }
-                        if let Some((_, _, before)) = &link_snapshot {
+                        if let Some(before) = &link_snapshot {
                             // The empty-list note also depends on a current snapshot.
                             links = link_note.or(links).filter(|_| {
-                                crate::link_rank::snapshot(browser)
-                                    .is_ok_and(|(_, _, after)| after == *before)
+                                advisory_links(browser, role, observation.as_ref()).is_ok_and(
+                                    |after| {
+                                        after.digest == before.digest
+                                            && after.owner == before.owner
+                                            && after.links == before.links
+                                    },
+                                )
                             });
                         }
                         receipt = Some(evidence);
@@ -1387,7 +1428,7 @@ pub(crate) fn start_bound(
                         || wall == waypoint_browser::SHADOW_FORM_REVIEW
                 })
             {
-                let target = role.as_ref().map(|r| (r.title.as_str(), r.location.as_str()));
+                let target = role.as_ref().map(ReviewRole::identity);
                 let snapshot = if crate::form_task::has_upload_control(&page.schema.fields) {
                     None
                 } else {

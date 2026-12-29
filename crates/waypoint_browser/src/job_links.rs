@@ -4,18 +4,147 @@ use super::{
     anchor_label, anchor_references, application_label, text_prefix, walk_with_context, CdpDriver,
 };
 use serde_json::Value;
+use std::collections::HashMap;
 use url::Url;
 use waypoint_applications::driver::{DriverError, PageLink, PAGE_LINK_LIMIT};
 use waypoint_domain::posting_identity::same_identity_text;
 
+/// Facts already saved for a listing. Never inferred from the candidate link.
+#[derive(Clone, Copy)]
+pub struct OpeningIdentity<'a> {
+    pub title: &'a str,
+    pub employer: &'a str,
+    pub location: &'a str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Label {
+    backend: Option<u64>,
+    text: String,
+    matches: bool,
+}
+
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Entry {
     backend: Option<u64>,
-    heading: Option<(u8, bool)>,
+    heading: Option<Label>,
+    level: u8,
     competing: bool,
-    location: Option<u64>,
-    saw_detail: bool,
+    location: Option<Label>,
+    employer: Option<Label>,
+    // Unlabelled metadata is accepted only at the start of an entry.
+    details: u8,
+    unbound_location: bool,
     has_action: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Context {
+    owner: usize,
+    excluded: bool,
+    parent: Option<u64>,
+}
+
+fn has_token(attrs: &HashMap<String, String>, name: &str, token: &str) -> bool {
+    attrs
+        .get(name)
+        .is_some_and(|tokens| tokens.split_ascii_whitespace().any(|t| t == token))
+}
+
+impl Entry {
+    fn observe(
+        &mut self,
+        node: &Value,
+        tag: &str,
+        attrs: &HashMap<String, String>,
+        context: &mut Context,
+        backend: Option<u64>,
+        target: OpeningIdentity<'_>,
+    ) {
+        let prop = |token| has_token(attrs, "itemprop", token);
+        let level = match tag.as_bytes() {
+            [b'h', n @ b'1'..=b'6'] => Some(n - b'0'),
+            _ if attrs.get("role").is_some_and(|r| r == "heading") => Some(
+                attrs
+                    .get("aria-level")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(2),
+            ),
+            _ if prop("title") => Some(2),
+            _ => None,
+        };
+        let company = prop("hiringOrganization");
+        let place = prop("jobLocation") || prop("addressLocality");
+        if !context.excluded && (level.is_some() || company || place) {
+            context.excluded = true;
+            let (text, clipped) = text_prefix(node, 2048, false);
+            self.competing |= clipped
+                || text.trim().is_empty()
+                || (company && place)
+                || (level.is_some() && (company || place))
+                || attrs.contains_key("itemref");
+            let label = |expected: &str| Label {
+                backend,
+                text: text.clone(),
+                matches: !expected.trim().is_empty() && same_identity_text(&text, expected),
+            };
+            if let Some(level) = level {
+                let heading = label(target.title);
+                if self.heading.is_some() {
+                    self.competing |= level <= self.level || heading.matches;
+                    self.details = 2;
+                } else {
+                    self.level = level;
+                    self.heading = Some(heading);
+                }
+            } else if company {
+                self.competing |= self.has_action || self.employer.is_some();
+                self.employer = Some(label(target.employer));
+            } else {
+                self.competing |= self.has_action || self.location.is_some();
+                self.location = Some(label(target.location));
+            }
+        }
+        // In unstructured cards only accept adjacent whole values. Never
+        // search past a description or use a word embedded in a sentence.
+        if tag == "#text"
+            && !context.excluded
+            && self.heading.as_ref().is_some_and(|h| h.matches)
+            && !self.has_action
+            && (self.location.is_none() || self.employer.is_none() && self.details < 2)
+        {
+            if let Some(value) = node
+                .get("nodeValue")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let detail = || Label {
+                    backend: context.parent,
+                    text: value.to_owned(),
+                    matches: true,
+                };
+                let at_target = !target.location.trim().is_empty()
+                    && same_identity_text(value, target.location);
+                if self.details >= 2 {
+                    // This later mention cannot establish a location, but it
+                    // can keep a competing card from being silently excluded.
+                    self.unbound_location |= at_target;
+                } else if !target.employer.trim().is_empty()
+                    && same_identity_text(value, target.employer)
+                    && self.employer.is_none()
+                {
+                    self.employer = Some(detail());
+                } else if at_target && self.location.is_none() {
+                    self.location = Some(detail());
+                } else {
+                    self.details = 2;
+                }
+                self.details = self.details.saturating_add(1).min(2);
+            }
+        }
+        context.parent = backend;
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,19 +173,155 @@ pub struct JobLinkSnapshot {
 
 impl CdpDriver {
     /// Read anchors, native owners and heading evidence from a single document.
-    /// The optional pair is the saved title and location. The caller must
+    /// Use the saved opening when available. The caller must
     /// recheck the complete snapshot and URL before following any destination.
     /// # Errors
     /// Reports an unavailable document.
     pub fn job_link_snapshot(
         &mut self,
-        role: Option<(&str, &str)>,
+        role: Option<OpeningIdentity<'_>>,
     ) -> Result<JobLinkSnapshot, DriverError> {
-        Ok(scan(&self.document()?, role, false))
+        let root = self.document()?;
+        let mut snapshot = scan(&root, role, false);
+        if snapshot.has_application_links() && !snapshot.verify_rendered(&node_ids(&root), self)? {
+            snapshot.scope = Scope::Unclear;
+        }
+        Ok(snapshot)
+    }
+
+    /// Narrow previously vetted suggestions to visible links belonging to
+    /// the saved opening. Never add a destination or promote one to an action.
+    /// # Errors
+    /// Refuses incomplete inventories, unclear ownership and failed native reads.
+    pub fn job_link_suggestions(
+        &mut self,
+        role: OpeningIdentity<'_>,
+        base: &Url,
+        candidates: &[PageLink],
+    ) -> Result<(JobLinkSnapshot, Vec<PageLink>), DriverError> {
+        let root = self.document()?;
+        let snapshot = scan(&root, Some(role), false);
+        let nodes = node_ids(&root);
+        if !snapshot.verify_rendered(&nodes, self)? {
+            return Err(DriverError(
+                "Check which opening these links belong to.".into(),
+            ));
+        }
+        let mut verified = Vec::new();
+        for candidate in candidates {
+            if let Some(id) = snapshot
+                .candidate_node(base, candidate)
+                .and_then(|key| nodes.get(&key))
+            {
+                if self
+                    .rendered_link_text(*id)?
+                    .is_some_and(|seen| same_identity_text(&seen, &candidate.label))
+                {
+                    verified.push(candidate.clone());
+                }
+            }
+        }
+        Ok((snapshot, verified))
     }
 }
 
+// Only backend identifiers may participate in comparisons across reads.
+fn node_ids(root: &Value) -> HashMap<u64, u64> {
+    let mut nodes = HashMap::new();
+    super::walk_with_visibility(root, false, false, &mut |node, _, hidden| {
+        if hidden {
+            return false;
+        }
+        if let (Some(key), Some(id)) = (node["backendNodeId"].as_u64(), node["nodeId"].as_u64()) {
+            nodes.insert(key, id);
+        }
+        true
+    });
+    nodes
+}
+
 impl JobLinkSnapshot {
+    fn candidate_node(&self, base: &Url, candidate: &PageLink) -> Option<u64> {
+        let mut found = None;
+        for item in &self.occurrences {
+            if !base
+                .join(&item.link.url)
+                .is_ok_and(|url| url.as_str() == candidate.url)
+            {
+                continue;
+            }
+            if item.recognized
+                || self.scope == Scope::Unclear
+                || (self.scope == Scope::Page
+                    && item.entry != 0
+                    && self.entries[item.entry].heading.is_some())
+                || matches!(self.scope, Scope::Entry(owner) if item.entry!=owner)
+                || item.link.label != candidate.label
+                || found.is_some()
+            {
+                return None;
+            }
+            found = Some(item.backend?);
+        }
+        found
+    }
+
+    // CDP node IDs are session-local and can change on each getDocument.
+    // Never persist them or use them in the comparison between snapshots.
+    fn verify_rendered(
+        &self,
+        nodes: &HashMap<u64, u64>,
+        browser: &mut CdpDriver,
+    ) -> Result<bool, DriverError> {
+        if self.scope == Scope::Unclear || self.occurrences.len() >= PAGE_LINK_LIMIT {
+            return Ok(false);
+        }
+        let mut evidence = Vec::new();
+        if let Scope::Entry(owner) = self.scope {
+            let entry = &self.entries[owner];
+            // A company name used to exclude a same-city rival must be
+            // rendered too. Hidden metadata alone cannot break a tie.
+            for rival in self.entries.iter().filter(|e| {
+                e.backend != entry.backend
+                    && e.heading.as_ref().is_some_and(|h| h.matches)
+                    && e.location.as_ref().is_some_and(|l| l.matches)
+            }) {
+                let Some(company) = &rival.employer else {
+                    return Ok(false);
+                };
+                evidence.push((company.backend, company.text.as_str()));
+            }
+            for label in [&entry.heading, &entry.location, &entry.employer]
+                .into_iter()
+                .flatten()
+            {
+                evidence.push((label.backend, label.text.as_str()));
+            }
+        }
+        for item in &self.occurrences {
+            if item.recognized
+                && (self.scope == Scope::Page || self.scope == Scope::Entry(item.entry))
+            {
+                evidence.push((item.backend, item.link.label.as_str()));
+            }
+        }
+        if evidence.is_empty() {
+            return Ok(true);
+        }
+        for (backend, expected) in evidence {
+            let Some(id) = backend.and_then(|key| nodes.get(&key)) else {
+                return Ok(false);
+            };
+            if !browser
+                .rendered_link_text(*id)?
+                .is_some_and(|seen| same_identity_text(&seen, expected))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Whether this page has any application links, including ambiguous ones.
     pub fn has_application_links(&self) -> bool {
         self.occurrences.iter().any(|a| a.recognized)
@@ -109,15 +374,15 @@ pub(super) fn unique_anchors(root: &Value) -> Vec<(PageLink, bool)> {
         .collect()
 }
 
-fn scan(root: &Value, role: Option<(&str, &str)>, unique: bool) -> JobLinkSnapshot {
+fn scan(root: &Value, role: Option<OpeningIdentity<'_>>, unique: bool) -> JobLinkSnapshot {
     let referenced = anchor_references(root);
     let mut entries = vec![Entry::default()];
     let mut occurrences: Vec<Occurrence> = Vec::new();
     let mut visit = |node: &Value,
-                     attrs: &std::collections::HashMap<String, String>,
+                     attrs: &HashMap<String, String>,
                      control: bool,
                      hidden: bool,
-                     (mut owner, mut excluded): (usize, bool)| {
+                     mut context: Context| {
         if hidden || occurrences.len() >= PAGE_LINK_LIMIT {
             return None;
         }
@@ -133,60 +398,32 @@ fn scan(root: &Value, role: Option<(&str, &str)>, unique: bool) -> JobLinkSnapsh
             .get("backendNodeId")
             .and_then(Value::as_u64)
             .filter(|id| *id != 0);
-        if let Some((title, place)) = role {
-            let aria = attrs.get("role").map(String::as_str);
-            if matches!(tag.as_str(), "article" | "section" | "li" | "tr")
-                || matches!(aria, Some("article" | "listitem" | "row"))
+        if let Some(target) = role {
+            let posting = attrs.contains_key("itemscope")
+                && [
+                    "https://schema.org/JobPosting",
+                    "http://schema.org/JobPosting",
+                ]
+                .iter()
+                .any(|value| has_token(attrs, "itemtype", value));
+            if posting
+                || matches!(tag.as_str(), "article" | "section" | "li" | "tr")
+                || matches!(
+                    attrs.get("role").map(String::as_str),
+                    Some("article" | "listitem" | "row")
+                )
             {
-                owner = entries.len();
+                context.owner = entries.len();
                 entries.push(Entry {
                     backend,
+                    competing: attrs.contains_key("itemref"),
                     ..Entry::default()
                 });
             }
-            let entry = &mut entries[owner];
-            excluded |= control || matches!(tag.as_str(), "a" | "button" | "label");
-            let level = match tag.as_bytes() {
-                [b'h', n @ b'1'..=b'6'] => Some(n - b'0'),
-                _ if aria == Some("heading") => Some(
-                    attrs
-                        .get("aria-level")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(2),
-                ),
-                _ => None,
-            };
-            if let Some(level) = level {
-                excluded = true;
-                let (heading, clipped) = text_prefix(node, 2048, true);
-                let matches =
-                    !clipped && !title.trim().is_empty() && same_identity_text(&heading, title);
-                if let Some((primary, _)) = entry.heading {
-                    entry.competing |= level <= primary || matches;
-                } else {
-                    entry.heading = Some((level, matches));
-                }
-            }
-            // Only the first visible detail following a heading can identify the
-            // region. A city mentioned later in the description is weak evidence.
-            if tag == "#text"
-                && !excluded
-                && !entry.saw_detail
-                && entry.heading.is_some()
-                && !entry.has_action
-            {
-                if let Some(detail) = node
-                    .get("nodeValue")
-                    .and_then(Value::as_str)
-                    .filter(|v| !v.trim().is_empty())
-                {
-                    entry.saw_detail = true;
-                    if !place.trim().is_empty() && same_identity_text(detail, place) {
-                        entry.location = backend;
-                    }
-                }
-            }
+            context.excluded |= control || matches!(tag.as_str(), "a" | "button" | "label");
+            entries[context.owner].observe(node, &tag, attrs, &mut context, backend, target);
         }
+        let owner = context.owner;
         if tag == "a" {
             if let Some(href) = attrs
                 .get("href")
@@ -216,11 +453,11 @@ fn scan(root: &Value, role: Option<(&str, &str)>, unique: bool) -> JobLinkSnapsh
                 }
             }
         }
-        Some((owner, excluded))
+        Some(context)
     };
-    walk_with_context(root, false, false, (0, false), &mut visit);
-    let scope = role.map_or(Scope::Page, |(title, _)| {
-        resolve_scope(root, title, &entries, &occurrences)
+    walk_with_context(root, false, false, Context::default(), &mut visit);
+    let scope = role.map_or(Scope::Page, |target| {
+        resolve_scope(root, target.title, &entries)
     });
     JobLinkSnapshot {
         entries,
@@ -229,10 +466,7 @@ fn scan(root: &Value, role: Option<(&str, &str)>, unique: bool) -> JobLinkSnapsh
     }
 }
 
-fn resolve_scope(root: &Value, title: &str, entries: &[Entry], links: &[Occurrence]) -> Scope {
-    if !links.iter().any(|a| a.recognized) {
-        return Scope::Page;
-    }
+fn resolve_scope(root: &Value, title: &str, entries: &[Entry]) -> Scope {
     let (text, truncated) = text_prefix(root, 32_000, true);
     let lines = text
         .lines()
@@ -243,7 +477,7 @@ fn resolve_scope(root: &Value, title: &str, entries: &[Entry], links: &[Occurren
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, e)| matches!(e.heading, Some((_, true))))
+            .filter(|(_, e)| e.heading.as_ref().is_some_and(|h| h.matches))
     };
     let count = titled().count();
     if truncated || title.trim().is_empty() || lines > count.max(1) {
@@ -260,7 +494,7 @@ fn resolve_scope(root: &Value, title: &str, entries: &[Entry], links: &[Occurren
             Scope::Page
         };
     }
-    if titled().any(|(_, e)| e.competing || e.backend.is_none())
+    if titled().any(|(_, e)| e.competing || e.backend.is_none() || e.unbound_location)
         || entries
             .iter()
             .any(|e| e.has_action && (e.heading.is_none() || e.competing))
@@ -268,11 +502,36 @@ fn resolve_scope(root: &Value, title: &str, entries: &[Entry], links: &[Occurren
         return Scope::Unclear;
     }
     let multiple = count > 1 || entries.iter().filter(|e| e.has_action).nth(1).is_some();
-    let mut matching = titled().filter(|(_, e)| !multiple || e.location.is_some());
-    match (matching.next(), matching.next()) {
-        (Some((index, _)), None) => Scope::Entry(index),
-        _ => Scope::Unclear,
+    let mut matching = titled().filter(|(_, e)| match e.location.as_ref() {
+        Some(location) => location.matches,
+        None => !multiple,
+    });
+    let Some((index, entry)) = matching.next() else {
+        return Scope::Unclear;
+    };
+    if matching.next().is_none() {
+        return if entry
+            .employer
+            .as_ref()
+            .is_none_or(|company| company.matches)
+        {
+            Scope::Entry(index)
+        } else {
+            Scope::Unclear
+        };
     }
+    // A missing company cannot eliminate a rival opening in the same city.
+    // Disambiguate only when every tied entry states its employer.
+    let mut selected = None;
+    for (i, e) in titled().filter(|(_, e)| e.location.as_ref().is_some_and(|l| l.matches)) {
+        let Some(company) = &e.employer else {
+            return Scope::Unclear;
+        };
+        if company.matches && selected.replace(i).is_some() {
+            return Scope::Unclear;
+        }
+    }
+    selected.map_or(Scope::Unclear, Scope::Entry)
 }
 
 #[cfg(test)]
@@ -289,7 +548,11 @@ mod tests {
     fn observe(a: Value, b: Value) -> JobLinkSnapshot {
         scan(
             &json!({"nodeName":"BODY","children":[a,b]}),
-            Some(("Designer", "Paris")),
+            Some(OpeningIdentity {
+                title: "Designer",
+                location: "Paris",
+                employer: "Studio",
+            }),
             false,
         )
     }
@@ -331,5 +594,50 @@ mod tests {
         assert!(scan(&root, None, false)
             .application_hrefs(&Url::parse("https://example.org/").unwrap())
             .is_none());
+    }
+
+    fn employer_card(id: u64, company: &str, href: &str) -> Value {
+        let mut entry = card(id, "Paris", href);
+        entry["children"].as_array_mut().unwrap().insert(
+            1,
+            json!({
+                "nodeName":"SPAN","backendNodeId":id+3,
+                "attributes":["itemprop","hiringOrganization"],
+                "children":[{"nodeName":"#text","nodeValue":company}]
+            }),
+        );
+        entry
+    }
+
+    #[test]
+    fn only_a_unique_employer_can_break_a_location_tie() {
+        let selected = || employer_card(1, "Studio", "/a");
+        let competitor = || employer_card(8, "Atelier", "/b");
+        assert_eq!(observe(selected(), competitor()).scope, Scope::Entry(1));
+        assert_eq!(observe(competitor(), selected()).scope, Scope::Entry(2));
+        for other in [employer_card(8, "Studio", "/b"), card(8, "Paris", "/b")] {
+            assert_eq!(observe(selected(), other).scope, Scope::Unclear);
+        }
+        let mut unnamed = competitor();
+        unnamed["children"][1]["attributes"] = json!([]);
+        assert_eq!(observe(selected(), unnamed).scope, Scope::Unclear);
+        assert_eq!(
+            observe(card(1, "London", "/a"), competitor()).scope,
+            Scope::Unclear
+        );
+    }
+    #[test]
+    fn a_label_or_destination_change_invalidates_the_original_observation() {
+        let selected = || employer_card(1, "Studio", "/a");
+        let competitor = || employer_card(8, "Atelier", "/b");
+        let seen = observe(selected(), competitor());
+        assert_ne!(seen, observe(selected(), employer_card(8, "Other", "/b")));
+        assert_ne!(
+            seen,
+            observe(employer_card(1, "Studio", "/new"), competitor())
+        );
+        let mut changed = selected();
+        changed["children"][1]["backendNodeId"] = json!(48);
+        assert_ne!(seen, observe(changed, competitor()));
     }
 }

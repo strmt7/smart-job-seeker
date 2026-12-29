@@ -172,7 +172,16 @@ def native_review(engine, scenario):
             expected = [dict(phase=phase, destination=f'https://example.org/{path}' if path else None, writes=0)
                         for phase, path in (('above', 'west'), ('below', 'east'), ('adjacent', 'studio'),
                                             ('greek', 'two'), ('absent', None), ('alias', None),
-                                            ('conflict', None), ('same', None))]
+                                            ('conflict', None), ('same', None),
+                                            ('city-first', 'birch'), ('employer-first', 'aspen'),
+                                            ('absent-company', None), ('absent-region', None),
+                                            ('hidden-action', None), ('misleading-label', None),
+                                            ('hidden-company', None), ('hidden-rival', None),
+                                            ('hidden-city', None), ('visible', 'edit'),
+                                            ('plain-company', 'north'), ('plain-city', 'south'),
+                                            ('adjacent-action', None))]
+            expected.extend(dict(phase=company, suggestion=f'https://example.org/{path}', writes=0)
+                            for company, path in (('Birch', 'alpha'), ('Aspen', 'beta')))
             if rows != expected:
                 raise RuntimeError('Incomplete job link checks')
             receipt.update(complete=True, cases=rows)

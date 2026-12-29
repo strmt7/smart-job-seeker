@@ -31,7 +31,7 @@ mod form_section_context;
 mod form_tree_scan;
 mod form_validation_context;
 mod job_links;
-pub use job_links::JobLinkSnapshot;
+pub use job_links::{JobLinkSnapshot, OpeningIdentity};
 mod recorded_combobox;
 mod rendered_form_inventory;
 mod rendered_observations;

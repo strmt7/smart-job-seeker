@@ -313,12 +313,20 @@
 <p class="footnote">Dates are shown in UTC when available.</p>
 <h3 id="list-checks" tabindex="-1">Link checks</h3>
 <label class="display-row display-toggle">
-  <span><strong id="list-stackchecks-title">Stack link checks</strong><small id="list-stackchecks-note">Show the job listing and application page on separate rows in Job details.</small></span>
+  <span><strong id="list-markchecks-title">Highlight checks that need attention</strong><small id="list-markchecks-note">Add a line beside issues such as a changed link or a sign-in prompt.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-markchecks-title" aria-describedby="list-markchecks-note" id="display-markchecks">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-stackchecks-title">Stack link checks</strong><small id="list-stackchecks-note">Give each page its own row in Job details.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-stackchecks-title" aria-describedby="list-stackchecks-note" id="display-stackchecks">
 </label>
 <label class="display-row display-toggle">
   <span><strong id="list-checkutc-title">Show check times in UTC</strong><small id="list-checkutc-note">Leave off to use your local time.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-checkutc-title" aria-describedby="list-checkutc-note" id="display-checkutc">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-clock24-title">Use a 24-hour clock</strong><small id="list-clock24-note">Show 14:30 instead of 2:30 PM. Leave off to use your browser’s format.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-clock24-title" aria-describedby="list-clock24-note" id="display-clock24">
 </label>
 <h3 id="list-menu" tabindex="-1">Job menu</h3>
 <p class="footnote">Choose which sections start open in the three-dot menu. Shared links and checks in progress always appear.</p>
