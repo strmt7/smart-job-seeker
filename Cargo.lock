@@ -3360,6 +3360,7 @@ dependencies = [
  "tokio",
  "tray-icon",
  "unicode-normalization",
+ "unicode-segmentation",
  "url",
  "waypoint_applications",
  "waypoint_browser",

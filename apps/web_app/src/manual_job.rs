@@ -5,6 +5,9 @@ use waypoint_domain::{sha256_hex, ApplicationState, JobIdentityId};
 use waypoint_store::StoredJob;
 use waypoint_workspace::Workspace;
 
+/// Maximum UTF-8 bytes accepted for one saved listing description.
+pub(crate) const DESCRIPTION_BYTES: usize = 30_000;
+
 fn input<'a>(body: &'a Value, key: &str, max: usize, required: bool) -> Result<&'a str, String> {
     let text = body.get(key).and_then(Value::as_str).unwrap_or("").trim();
     if (required && text.is_empty())
@@ -80,7 +83,7 @@ fn add_with_observation(
     let title = input(body, "title", 200, true)?;
     let employer = input(body, "employer", 200, true)?;
     let location = input(body, "location", 200, false)?;
-    let description = input(body, "description", 30000, false)?;
+    let description = input(body, "description", DESCRIPTION_BYTES, false)?;
     let requisition_id = input(body, "requisition_id", 200, false)?;
     if requisition_id.chars().any(char::is_control) {
         return Err("Invalid requisition_id".into());
@@ -126,7 +129,7 @@ fn add_with_observation(
             // Truncated descriptions cannot establish the identity of the full listing.
             if clean_structured
                 && !description.is_empty()
-                && description.len() < 29_996
+                && description.len() < DESCRIPTION_BYTES - 4
                 && saved_description.as_deref() == Some(description)
                 && current.canonical_url.as_deref() == Some(url.as_str())
                 && current.title == title

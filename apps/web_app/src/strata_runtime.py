@@ -282,10 +282,14 @@ def memory_receipt(sample):
     return dict(total_physical_bytes=sample[2], ram_reserve_bytes=ram_reserve(sample[2]))
 
 
-def check_headroom(sample, ram_gib):
-    """Reserve physical headroom and the original system commit allowance independently."""
+def validate_budget(ram_gib):
     if type(ram_gib) is not int or ram_gib not in (10, 12, 16, 22):
         raise ValueError('Invalid Strata memory budget')
+
+
+def check_headroom(sample, ram_gib):
+    """Reserve physical headroom and the original system commit allowance independently."""
+    validate_budget(ram_gib)
     ram, commit, total = sample
     if ram < ram_gib * GIB + ram_reserve(total):
         raise ValueError('Insufficient physical RAM for this worker while keeping 10% available')
@@ -295,19 +299,17 @@ def check_headroom(sample, ram_gib):
 
 def memory_stop(before, current, ram_gib):
     """Identify a breached host limit without attributing global totals to one process."""
+    validate_budget(ram_gib)
+    # The Windows Job caps owned commit. A drop in system-wide available RAM
+    # includes mapped files, GPU use and other clients. Compare the actual
+    # available bytes with the host reserve, independently of that Job cap.
     if before[2] != current[2] or current[0] < ram_reserve(current[2]):
         return 'Strata stopped at the 90% physical RAM ceiling or a change in total RAM'
-    for label, start, free, ceiling in zip(('physical RAM', 'system commit'),
-                                           before[:2], current[:2], (ram_gib, 16), strict=True):
-        if label == 'system commit' and free < 8 * GIB:
-            return f'Strata stopped with under 8 GiB available {label}'
-        # Windows commit includes GPU reservations and other processes. If
-        # enough remains to admit another full worker, the global delta alone
-        # is not pressure. The Job cap and physical checks remain independent.
-        if label == 'system commit' and free >= 24 * GIB:
-            continue
-        if start - free > ceiling * GIB:
-            return f'Strata stopped after available {label} fell by more than {ceiling} GiB'
+    commit = current[1]
+    if commit < 8 * GIB:
+        return 'Strata stopped with under 8 GiB available system commit'
+    if commit < 24 * GIB and before[1] - commit > 16 * GIB:
+        return 'Strata stopped after available system commit fell by more than 16 GiB'
     return None
 
 
@@ -375,7 +377,7 @@ def supervise(child, before, ram_gib, *, on_pressure=None):
     def watch():
         nonlocal stop_reason
         try:
-            while not finished.wait(.5):
+            while not finished.wait(.1):
                 current = available()
                 for i, value in enumerate(current):
                     minima[i] = min(minima[i], value)

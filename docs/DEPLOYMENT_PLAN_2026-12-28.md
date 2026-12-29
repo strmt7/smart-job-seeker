@@ -38,8 +38,11 @@ The [structured listing check](g6/STRUCTURED_DISCOVERY_2026-12-28.md)
 imported one search result, verified encrypted restart and distinguished
 its board copy from another opening. On the [text-only board page](g6/TEXT_LISTING_2026-12-28.md),
 Muse retained 3,286 bytes of exact source text after the change, up from
-189. It still missed much of the employer copy. Grade required qualifications
-and unrelated text separately. Next, label similar but distinct
+189. In the [requirements check](g6/LISTING_REQUIREMENTS_2026-12-29.md)
+all 1,115 labeled sections now fit when selected correctly. Muse retained
+the Greek example but failed on the French posting. Trace identity and
+range failures independently before extending the corpus. Grade unrelated
+text separately. Next, label similar but distinct
 openings and changed links across providers. Trace text-only and structured
 listings through browser capture and rendered comparison.
 Measure false suggestions, migration time and the cost of crowded searches.

@@ -272,3 +272,251 @@ fn observe_public_listing() {
     }
     println!("reopened=true repeat_identity=true");
 }
+
+/// Construct text-only cases from public publisher sections. The section labels
+/// and introduction are independent of the model and are used only for grading.
+fn requirement_sample() -> Vec<(usize, String, String, String)> {
+    let board = std::env::var("WAYPOINT_BOARD").unwrap();
+    let provider = std::env::var("WAYPOINT_PROVIDER").unwrap();
+    assert!(matches!(provider.as_str(), "lever" | "lever-eu"));
+    let (_, _, raw) = crate::application_destination_sample::frozen_board(&provider, &board);
+    let rows = raw.as_array().unwrap();
+    let mut cases = vec![];
+    for (index, row) in rows.iter().enumerate() {
+        let intro = row["descriptionPlain"].as_str().unwrap_or_default();
+        let mut text = intro.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        for section in row["lists"].as_array().into_iter().flatten() {
+            let name = section["text"].as_str().unwrap_or_default().trim();
+            let fragment = Html::parse_fragment(section["content"].as_str().unwrap_or_default());
+            let requirements = fragment
+                .root_element()
+                .text()
+                .flat_map(str::split_whitespace)
+                .collect::<Vec<_>>()
+                .join(" ");
+            text.push_str(&format!(" {name} {requirements}"));
+            if matches!(
+                name.trim_end_matches(':'),
+                "Requirements" | "What We Require"
+            ) && !requirements.is_empty()
+            {
+                assert!(text.len() <= super::TEXT_SAMPLE_BYTES);
+                cases.push((
+                    index,
+                    row["text"].as_str().unwrap().to_owned(),
+                    text,
+                    requirements,
+                ));
+                break;
+            }
+        }
+    }
+    println!("board={board} rows={} labeled={}", rows.len(), cases.len());
+    assert!(!cases.is_empty());
+    cases
+}
+
+/// Upper bound on selection. Give the resolver the ideal range, without
+/// inferring how often a model would pick it. Check the last requirement.
+#[test]
+#[ignore = "requires a digest-bound public posting snapshot"]
+fn measure_requirement_reach() {
+    let cases = requirement_sample();
+    let mut reachable = 0;
+    let mut omitted_tail = 0;
+    for (_, _, text, required) in &cases {
+        let (segments, clipped) = super::listing_description_segments(text);
+        assert!(!clipped);
+        let last = segments.len().checked_sub(1).unwrap();
+        omitted_tail += usize::from(segments[last].1 != text.len());
+        let quote = &text[..text.floor_char_boundary(100.min(text.len()))];
+        let selection = serde_json::json!({"start":0,"end":last});
+        let selected = super::resolve_role_passage(text, &segments, quote, &selection);
+        reachable +=
+            usize::from(selected.is_some_and(|s| s.starts_with(quote) && s.ends_with(required)));
+    }
+    println!(
+        "reachable={reachable} omitted_tail={omitted_tail} total={}",
+        cases.len()
+    );
+    assert_eq!(reachable, cases.len());
+}
+
+/// Probe only the selector and association check. A neighboring role is
+/// appended as a negative control. No URL, browser or form action is involved.
+#[test]
+#[ignore = "requires frozen public postings and the installed Muse profile"]
+fn native_requirement_reach() {
+    let index: usize = std::env::var("WAYPOINT_POSTING_INDEX")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (_, title, text, required) = requirement_sample()
+        .into_iter()
+        .find(|row| row.0 == index)
+        .unwrap();
+    let employer = std::env::var("WAYPOINT_BOARD").unwrap();
+    let quote = &text[..text.floor_char_boundary(100)];
+    let adjacent = format!("{text} Other openings Assistant Curator at Example Museum. Separate job in Athens. Cataloguing experience required.");
+    let model = super::ModelSelection::configured(&Workspace::in_memory().unwrap()).unwrap();
+    let _lease = crate::doc_suggest::lease().unwrap();
+    let deadline = std::time::Instant::now() + super::MODEL_WORK_BUDGET;
+    let (results, receipt) = model
+        .run_advisory(
+            std::sync::Arc::new(move || {
+                crate::runtime_start::check_shutting_down()?;
+                if std::time::Instant::now() >= deadline {
+                    return Err("Selector time limit".into());
+                }
+                Ok(())
+            }),
+            |model| {
+                let mut outcomes = Vec::new();
+                for input in [&text, &adjacent] {
+                    let mut warnings = Vec::new();
+                    let selected = super::select_role_passage(
+                        model,
+                        input,
+                        &title,
+                        &employer,
+                        quote,
+                        &mut warnings,
+                    )
+                    .unwrap_or_default();
+                    let clean = !selected.is_empty() && text.contains(selected);
+                    let retained = selected.contains(&required);
+                    println!(
+                        "source={} selected={} required={retained} clean={clean} warnings={}",
+                        input.len(),
+                        selected.len(),
+                        warnings.len()
+                    );
+                    outcomes.push(clean && retained);
+                }
+                Ok(outcomes)
+            },
+        )
+        .unwrap();
+    let r = receipt.unwrap();
+    for key in [
+        "engine",
+        "version",
+        "model",
+        "initial_free_ram",
+        "ram_reserve_bytes",
+        "reasoning_effort",
+        "connection",
+        "context_tokens",
+        "verified_completions",
+        "stopped",
+        "listener_closed",
+        "minimum_free_ram",
+        "peak_sampled_gpu_bytes",
+    ] {
+        println!("{key}={}", r[key]);
+    }
+    assert_eq!(results, [true, true]);
+}
+
+/// Check a normalized text-only posting against independently chosen source lines.
+/// The input is a public board snapshot or a fictional example, never a live form.
+fn grade_text_case(
+    title: &str,
+    employer: &str,
+    url: &str,
+    paragraphs: &[&str],
+    expected: &[usize],
+) {
+    let source = format!(
+        "{employer} {title} {}",
+        paragraphs
+            .iter()
+            .copied()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    assert!(source.len() <= super::TEXT_SAMPLE_BYTES && !expected.is_empty());
+    assert!(expected.iter().all(|&i| !paragraphs[i].is_empty()));
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open_encrypted(dir.path()).unwrap();
+    let model = super::ModelSelection::configured(&ws).unwrap();
+    let (job, receipt) = super::interpret_listing_text(model, &source, url, None, None).unwrap();
+    let receipt = receipt.unwrap();
+    let description = job["description"].as_str().unwrap();
+    let matched = |key: &str, text: &str| {
+        job[key]
+            .as_str()
+            .is_some_and(|s| same_identity_text(s, text))
+    };
+    let identity = matched("title", title) && matched("employer", employer);
+    let retained = expected
+        .iter()
+        .filter(|&&i| description.contains(paragraphs[i]))
+        .count();
+    println!("identity={identity} kind={} audit={} source={} description={} paragraphs={retained}/{} warnings={} verified={} minimum_free_ram={} stopped={} closed={}",job["page_kind"],job["employer_audit"]["status"],source.len(),description.len(),expected.len(),job["extraction_warnings"].as_array().unwrap().len(),receipt["verified_completions"],receipt["minimum_free_ram"],receipt["stopped"],receipt["listener_closed"]);
+    assert!(identity && source.contains(description));
+    let saved = crate::manual_job::add_inspected(&mut ws, &job, crate::now(), None).unwrap();
+    let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+    drop(ws);
+    let mut reopened = Workspace::open_encrypted(dir.path()).unwrap();
+    let record = reopened.job(&id).unwrap().unwrap();
+    assert_eq!(record.canonical_url.as_deref(), Some(url));
+    assert_eq!(record.title, job["title"]);
+    assert_eq!(record.employer, job["employer"]);
+    assert_eq!(
+        reopened.job_description(&id).unwrap().unwrap_or_default(),
+        description
+    );
+    let repeat = crate::manual_job::add_inspected(&mut reopened, &job, crate::now(), None).unwrap();
+    assert_eq!(repeat["existing"], true);
+    assert_eq!(repeat["id"], saved["id"]);
+    assert_eq!(reopened.job_count().unwrap(), 1);
+    println!("reopened=true repeat_identity=true");
+    assert_eq!(retained, expected.len());
+    assert_eq!(job["page_kind"], "vacancy");
+    assert_eq!(job["employer_audit"]["status"], "supported");
+}
+
+#[test]
+#[ignore = "requires an annotated public text snapshot and the installed Muse profile"]
+fn native_text_sections() {
+    let field = |key| std::env::var(key).unwrap();
+    let provider = field("WAYPOINT_PROVIDER");
+    let board = field("WAYPOINT_BOARD");
+    let (_, _, raw) = crate::application_destination_sample::frozen_board(&provider, &board);
+    let posting = &raw[field("WAYPOINT_POSTING_INDEX").parse::<usize>().unwrap()];
+    let url = posting["hostedUrl"].as_str().unwrap();
+    assert_eq!(sha256_hex(url.as_bytes()), field("WAYPOINT_LISTING_SHA256"));
+    let expected: Vec<usize> = serde_json::from_str(&field("WAYPOINT_REQUIRED_LINES")).unwrap();
+    let normalized: Vec<_> = posting["descriptionPlain"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    let paragraphs: Vec<_> = normalized.iter().map(String::as_str).collect();
+    grade_text_case(
+        posting["text"].as_str().unwrap(),
+        &field("WAYPOINT_LISTING_EMPLOYER"),
+        url,
+        &paragraphs,
+        &expected,
+    );
+}
+
+#[test]
+#[ignore = "fictional Greek text-only listing with the installed Muse profile"]
+fn native_greek_sections() {
+    grade_text_case("Μηχανικός Λογισμικού","Εργαστήριο Δείγμα","https://example.org/careers/fictional", &[
+        "Το Εργαστήριο Δείγμα αναζητά Μηχανικό Λογισμικού για την ομάδα έρευνας στην Αθήνα. Η θέση είναι πλήρους απασχόλησης με δυνατότητα εργασίας από το σπίτι δύο ημέρες την εβδομάδα.",
+        "Θα σχεδιάζετε και θα συντηρείτε εφαρμογές για την ανάλυση δεδομένων από περιβαλλοντικούς αισθητήρες.",
+        "Θα συνεργάζεστε με ερευνητές για την τεκμηρίωση των αποτελεσμάτων και θα γράφετε αυτοματοποιημένες δοκιμές.",
+        "Απαραίτητα προσόντα",
+        "Απαιτούνται τρία έτη εμπειρίας στην ανάπτυξη εφαρμογών με Python και καλή γνώση SQL.",
+        "Απαραίτητη η άριστη γνώση ελληνικών.",
+    ],&[1,2,4,5]);
+}

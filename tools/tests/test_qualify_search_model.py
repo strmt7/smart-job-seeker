@@ -1281,11 +1281,32 @@ class StrataProtocolTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             drafts.rendered_job_limits(12*gib - 1, reserve)
 
+    def test_private_monitor_survives_large_host_change_but_stops_at_reserve(self):
+        gib = strata.GIB
+        total = 64 * gib
+        floor = strata.ram_reserve(total)
+        start = (30 * gib, 40 * gib, total)
+        killed = threading.Event()
+        child = SimpleNamespace(kill=killed.set, poll=lambda: 1 if killed.is_set() else None)
+        samples = [(12 * gib, 40 * gib, total), (floor, 40 * gib, total),
+                   (floor - 1, 40 * gib, total)]
+        with patch.object(strata, 'available', side_effect=samples) as read:
+            with self.assertRaisesRegex(ValueError, '90%'):
+                with strata.supervise(child, start, 16) as minima:
+                    self.assertTrue(killed.wait(4))
+            self.assertEqual(read.call_count, 3)
+            self.assertEqual(minima[0], floor - 1)
+
     def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):
         gib = 1024**3
         start = (24 * gib, 40 * gib, 64 * gib)
         self.assertIsNone(strata.memory_stop(start, (12 * gib, 24 * gib, 64 * gib), 12))
-        self.assertIn('physical RAM', strata.memory_stop(start, (12 * gib - 1, 40 * gib, 64 * gib), 12))
+        # A global decline past the process budget is not an owned allocation.
+        self.assertIsNone(strata.memory_stop(start, (12 * gib - 1, 40 * gib, 64 * gib), 12))
+        self.assertIn('physical RAM', strata.memory_stop(start, (6 * gib, 40 * gib, 64 * gib), 12))
+        self.assertIn('change in total', strata.memory_stop(start, (12 * gib, 40 * gib, 65 * gib), 12))
+        with self.assertRaises(ValueError):
+            strata.memory_stop(start, start, 0)
         self.assertIn('system commit', strata.memory_stop(start, (20 * gib, 24 * gib - 1, 64 * gib), 12))
         self.assertIn('under 8 GiB', strata.memory_stop(start, (20 * gib, 7 * gib, 64 * gib), 12))
 

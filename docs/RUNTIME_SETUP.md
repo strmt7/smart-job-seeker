@@ -134,9 +134,13 @@ model only needs client headroom. Installed sessions normally use a
 after the physical reserve, the client uses the existing 16 GiB tier.
 Cold admission still requires that tier plus the reserve and free system
 commit of at least the larger of 24 GiB or the tier plus 8 GiB. The Job
-covers owned processes. A shared server is outside it. See the [measured
-text comparison](g6/TEXT_LISTING_2026-12-28.md). A sampled check cannot prevent
-instantaneous spikes or govern other programs.
+covers owned processes. A shared server is outside it. While supervising
+inference, the Python worker checks physical and commit headroom every
+100 ms. The host can lose more available physical memory than the process
+commit limit without reaching 90% usage. The supervisor uses the current
+available bytes and total physical memory for this decision. See the
+[measured cold load](g6/LISTING_REQUIREMENTS_2026-12-29.md#host-limits).
+A sampled check cannot prevent instantaneous spikes or govern other programs.
 
 After validating the registration and interpreter, the client checks
 capacity before reading the large model files. On a shared listener it
