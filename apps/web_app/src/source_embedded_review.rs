@@ -616,12 +616,40 @@ fn rendered_link_checks_use_native_form_owners() {
         let relation = email_upload_relation(&page);
         assert_eq!(relation, expected, "{phase}");
         results.push(json!({"phase":phase,"fields":fields,"relation":relation,"writes":writes}));
-        if results.len() == cases.len() {
-            fs::write(
-                root.join("results.private.json"),
-                serde_json::to_vec(&results).unwrap(),
-            )
-            .unwrap();
-        }
+    }
+    // A closure for a different vacancy appears below the original viewport and
+    // after the old 6,000 byte text boundary. No controls are edited or clicked.
+    for (phase, height, expected) in [
+        ("whole", 2800, true),
+        ("tall", 5000, true),
+        ("oversized", 14000, false),
+    ] {
+        let html = format!(
+            r#"<!doctype html><meta charset="utf-8">
+        <style>body{{margin:0;position:relative;height:{height}px;font:18px Arial}}
+        h1{{margin:0;background:#1361a4;color:white}}footer{{position:absolute;bottom:0;
+        width:100%;height:72px;background:#752485;color:white}}</style>
+        <h1>Μηχανικός</h1><p>Δεχόμαστε αιτήσεις.</p><p>{}</p>
+        <footer>Τεχνικός<br>Οι αιτήσεις έκλεισαν.</footer>"#,
+            "Περιγραφή θέσης. ".repeat(240)
+        );
+        let (root, mut driver) = native_fixture(phase, &html);
+        driver.open(ENTRY).unwrap();
+        let mut page = crate::application_check::PageObservation::capture(&mut driver).unwrap();
+        super::save_image(&root.join(format!("{phase}.png")), &page.image).unwrap();
+        assert_eq!(page.document, expected);
+        assert!(page.text.find("Οι αιτήσεις έκλεισαν.").unwrap() > 6000 && !page.truncated);
+        assert!(page.still_current(&mut driver));
+        page.text.clear();
+        assert!(!page.still_current(&mut driver));
+        let writes = driver.observed_non_read_requests().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(writes, 0);
+        results.push(json!({"phase":phase,"document":page.document,"writes":writes}));
+        fs::write(
+            root.join("results.private.json"),
+            serde_json::to_vec(&results).unwrap(),
+        )
+        .unwrap();
     }
 }

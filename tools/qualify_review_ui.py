@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -43,8 +44,59 @@ def recorded_rescan(directory, engine_sha256):
     return {**stop['workspace'], 'result': stop['result']}, trial['result_sha256']
 
 
-def native_review(engine, *, embedded=False, origin=False, links=False):
-    """Run the offline native replacement probe without a model or a UI listener."""
+PAGE_CASES = ('form.html', 'listing.html', 'closed.html')
+
+
+def stage_page_cases(folder, engine, engine_files):
+    """Stage only the three fictional pages. Bind all files before starting the offline browser."""
+    source = REPO / 'apps/web_app/tests/page-advice'
+    if source.resolve(strict=True) != source or {path.name for path in source.iterdir()} != set(PAGE_CASES):
+        raise ValueError('Unexpected page advice fixtures')
+    files = {}
+    content = folder / 'content'
+    content.mkdir()
+    for name in PAGE_CASES:
+        item = source / name
+        if not item.is_file() or item.is_symlink() or item.stat().st_size > 32_000:
+            raise ValueError('Invalid page advice fixture')
+        files[name] = digest(item)
+        shutil.copyfile(item, content / name)
+        if digest(content / name) != files[name]:
+            raise ValueError('Page advice fixtures changed while staging')
+    manifest = folder / 'pages.private.json'
+    manifest.write_text(json.dumps(dict(schema=1, engine_root=str(engine), engine_files=engine_files,
+                                        content_root=str(content), content_files=files,
+                                        entry=PAGE_CASES[0], seconds=480)), encoding='utf-8')
+    return manifest
+
+
+def page_receipts(log):
+    """Verify the case order and retain only fixture names and image digests from graded test output."""
+    results = []
+    for line in log.splitlines():
+        _, marker, raw = line.partition('Page advice {')
+        if marker:
+            row = json.loads('{' + raw)
+            if not re.fullmatch(r'[0-9a-f]{64}', str(row.get('image_sha256', ''))):
+                raise RuntimeError('Invalid page image digest')
+            results.append(dict(fixture=row['fixture'], image_sha256=row['image_sha256']))
+    if tuple(case['fixture'] for case in results) != PAGE_CASES:
+        raise RuntimeError('Missing or repeated page advice cases')
+    return results
+
+
+def native_review(engine, scenario):
+    """Run a single named offline check. Only page advice uses installed Muse inference."""
+    tests = {
+        'career': 'career_group_replacement_retires_review_before_entry',
+        'embedded': 'embedded_owner_replacement_retires_review',
+        'origin': 'separate_origin_review_classifies_widgets',
+        'links': 'rendered_link_checks_use_native_form_owners',
+        'advice': 'native_page_advice_checks_form_listing_and_closure',
+    }
+    test = tests[scenario]
+    embedded, origin, links = scenario == 'embedded', scenario == 'origin', scenario == 'links'
+    advice = scenario == 'advice'
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell or sys.platform != 'win32':
         raise RuntimeError('The native rehearsal requires Windows PowerShell or pwsh')
@@ -62,26 +114,40 @@ def native_review(engine, *, embedded=False, origin=False, links=False):
                WAYPOINT_PDF_PYTHON=sys.executable, APPDATA=str(appdata), CARGO_BUILD_JOBS='2',
                CARGO_NET_OFFLINE='true', CARGO_TERM_COLOR='never', PYTHONUTF8='1')
     log = folder / 'native.private.log'
-    test = ('embedded_owner_replacement_retires_review' if embedded else
-            'career_group_replacement_retires_review_before_entry')
-    if origin:
-        test = 'separate_origin_review_classifies_widgets'
-    if links:
-        test = 'rendered_link_checks_use_native_form_owners'
     command = [shell, '-NoProfile', '-NonInteractive', '-File',
                str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
                test, '-Ignored', '-NoCapture']
     receipt = {'complete': False, 'sources': source_snapshot(REPO), 'engine': inventory(engine)}
     try:
-        run_with_private_scratch(command, env, log, receipt, 900, 8 * 1024**3, physical_reserve_bytes())
+        if advice:
+            manifest = stage_page_cases(folder, engine, receipt['engine'])
+            receipt['fixture_sha256'] = digest(manifest)
+            env.update(WAYPOINT_NATIVE_PAGE_FIXTURE=str(manifest),
+                       WAYPOINT_NATIVE_PAGE_FIXTURE_SHA256=receipt['fixture_sha256'],
+                       SJS_STRATA_PROFILE='1', CARGO_BUILD_JOBS='1')
+            if 'SJS_STRATA_INSTALL' in os.environ:
+                env['SJS_STRATA_INSTALL'] = os.environ['SJS_STRATA_INSTALL']
+        # The installed vision worker has a 22 GiB Job. Allow for the browser and wrapper too.
+        run_with_private_scratch(command, env, log, receipt, 3 * 960 if advice else 900,
+                                 (23 if advice else 8) * 1024**3, physical_reserve_bytes())
         if receipt['run']['exit_code']:
             raise RuntimeError('Native review probe failed. See the retained log.')
-        receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
+        output = log.read_text(encoding='utf-8')
+        receipt['tests'] = test_denominator(output, 'rust', 1)
+        if receipt['sources'] != source_snapshot(REPO) or receipt['engine'] != inventory(engine):
+            raise RuntimeError('Native review probe inputs changed')
+        if advice:
+            if digest(manifest) != receipt['fixture_sha256']:
+                raise RuntimeError('Page manifest changed during the check')
+            receipt.update(complete=True, cases=page_receipts(output))
+            return
         rows = json.loads((folder / 'results.private.json').read_bytes())
         if links:
             expected = [dict(phase=phase, fields=2, relation=relation, writes=0) for phase, relation in (
                 ('together', 'same_form'), ('apart', 'separate_forms'), ('unowned', 'unknown'), ('file_only', None))]
-            if len({digest(folder / f"{case['phase']}.png") for case in expected[:3]}) != 1:
+            expected.extend(dict(phase=phase, document=whole, writes=0) for phase, whole in (
+                ('whole', True), ('tall', True), ('oversized', False)))
+            if len({digest(folder / f"{case['phase']}.png") for case in expected[:4]}) != 1:
                 raise RuntimeError('Form ownership cases differ visually')
         elif origin:
             expected = [dict(phase='external', child_verified=1, parent_untouched=True,
@@ -115,8 +181,6 @@ def native_review(engine, *, embedded=False, origin=False, links=False):
             if before != after:
                 raise RuntimeError('Remount changed the page image')
             row['image_sha256'] = before
-        if receipt['sources'] != source_snapshot(REPO) or receipt['engine'] != inventory(engine):
-            raise RuntimeError('Native review probe inputs changed')
         receipt.update(complete=True, cases=rows)
     finally:
         (folder / 'receipt.private.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
@@ -162,10 +226,12 @@ def main():
     scenario.add_argument('--form-panel', type=Path, help='Preflight the frozen fictional form panel offline')
     scenario.add_argument('--saved-handoff', action='store_true', help='Render saved frame stops and final review offline')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
-    scenario.add_argument('--native-link-checks', action='store_true', help='Compare native form owners on identical pages')
-    scenario.add_argument('--native-origin-review', action='store_true', help='Check separate-origin frame classification offline')
-    scenario.add_argument('--native-embedded-review', action='store_true', help='Verify inline frame replacement and shadow-root guidance offline')
-    scenario.add_argument('--native-career-redraw', action='store_true', help='Remount an employment row in an isolated native replay')
+    scenario.add_argument('--native-page-advice', dest='native', action='store_const', const='advice',
+                          help='Check Muse on fictional pages in an isolated offline browser')
+    scenario.add_argument('--native-link-checks', dest='native', action='store_const', const='links', help='Compare native form owners on identical pages')
+    scenario.add_argument('--native-origin-review', dest='native', action='store_const', const='origin', help='Check separate-origin frame classification offline')
+    scenario.add_argument('--native-embedded-review', dest='native', action='store_const', const='embedded', help='Verify inline frame replacement and shadow-root guidance offline')
+    scenario.add_argument('--native-career-redraw', dest='native', action='store_const', const='career', help='Remount an employment row in an isolated native replay')
     scenario.add_argument('--restart', action='store_true', help='Reopen interrupted visual review in a retained tab')
     parser.add_argument('--observation', type=Path, help='Use a saved fictional visual result with --restart')
     parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
@@ -173,9 +239,8 @@ def main():
     args = parser.parse_args()
     if args.observation and not args.restart:
         parser.error('--observation requires --restart')
-    if args.native_career_redraw or args.native_embedded_review or args.native_origin_review or args.native_link_checks:
-        return native_review(args.browser_bundle.absolute(), embedded=args.native_embedded_review,
-                             origin=args.native_origin_review, links=args.native_link_checks)
+    if args.native:
+        return native_review(args.browser_bundle.absolute(), args.native)
     node = shutil.which('node')
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')

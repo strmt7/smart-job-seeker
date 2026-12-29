@@ -2243,6 +2243,51 @@ impl CdpDriver {
         })
     }
 
+    /// Capture the top-level document in a single PNG for read-only job inspection.
+    /// Embedded scopes, off-origin rectangles and oversized pages keep their viewport.
+    /// The caller checks the returned raster size and rechecks the image after inference.
+    /// # Errors
+    /// Reports an unavailable browser or a document that changed size during capture.
+    pub fn job_page_overview(&mut self) -> Result<Option<(String, u32, u32)>, DriverError> {
+        if self.captured_scope.is_some() {
+            return Ok(None);
+        }
+        let metrics = self
+            .cdp
+            .call("Page.getLayoutMetrics", json!({}))
+            .map_err(derr)?;
+        let size = &metrics["cssContentSize"];
+        let viewport = &metrics["cssVisualViewport"];
+        let (Some(width), Some(height)) = (size["width"].as_u64(), size["height"].as_u64()) else {
+            return Ok(None);
+        };
+        // One native-scale raster inside the model's 16 megapixel envelope.
+        // Leave negative-origin layouts and zoomed pages in their original view.
+        if !(1..=16_384).contains(&width)
+            || !(1..=16_384).contains(&height)
+            || width * height > 16_777_216
+            || size["x"].as_f64() != Some(0.)
+            || size["y"].as_f64() != Some(0.)
+            || viewport["scale"].as_f64() != Some(1.)
+        {
+            return Ok(None);
+        }
+        let result = self.capture_png(json!({
+            "format":"png","captureBeyondViewport":true,
+            "clip":{"x":0,"y":0,"width":width,"height":height,"scale":1}
+        }))?;
+        let data = result["data"]
+            .as_str()
+            .ok_or_else(|| DriverError("Browser returned no screenshot".into()))?;
+        if data.len() > 4 * 1024 * 1024 {
+            return Ok(None);
+        }
+        if self.page_dimensions()? != (width as f64, height as f64) {
+            return Err(DriverError("Page size changed during the job check".into()));
+        }
+        Ok(Some((data.to_owned(), width as u32, height as u32)))
+    }
+
     /// Capture the current viewport for the candidate's review.
     pub fn screenshot_base64(&mut self) -> Result<String, DriverError> {
         if self.captured_scope.is_some() {

@@ -78,3 +78,5 @@ engine and fixed context assertions did not match the Windows runtime.
 A fresh model run remains open. Repeat with the frozen application, listing
 and closure pages before broadening to unrelated forms and multilingual
 pages. Record native ownership and model interpretation separately.
+
+The [follow-up](ROLE_PAGE_REVIEW_2026-12-29.md) adds three page sizes and records the first Muse result.

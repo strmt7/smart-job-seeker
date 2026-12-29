@@ -56,3 +56,30 @@ class ReviewReplayTests(unittest.TestCase):
                            ('reopen', {'tests': {}}), ('sources', {'app.js': 'old'})]:
             with self.subTest(key=key), patch.dict(self.trial, {key: value}), self.assertRaises(ValueError):
                 self.replay()
+
+
+class NativePageCasesTests(unittest.TestCase):
+    def test_only_the_frozen_fictional_pages_are_staged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            manifest = ui.stage_page_cases(folder, folder / 'browser', {'engine': 'hash'})
+            config = json.loads(manifest.read_bytes())
+            self.assertEqual(config['entry'], 'form.html')
+            content = Path(config['content_root'])
+            self.assertEqual(content, folder / 'content')
+            self.assertEqual(set(config['content_files']), set(ui.PAGE_CASES))
+            self.assertEqual(config['content_files'], {p.name: ui.digest(p) for p in content.iterdir()})
+            for page in content.iterdir():
+                self.assertNotIn('<script', page.read_text(encoding='utf-8').lower())
+            self.assertIn('Register your interest', (content / 'listing.html').read_text(encoding='utf-8'))
+
+    def test_missing_and_duplicate_outputs_cannot_pass(self):
+        rows = ['test ... Page advice ' + json.dumps(dict(fixture=name, image_sha256='a'*64, message='private'))
+                for name in ui.PAGE_CASES]
+        records = ui.page_receipts('\n'.join(rows))
+        self.assertEqual([row['fixture'] for row in records], list(ui.PAGE_CASES))
+        self.assertNotIn('private', json.dumps(records))
+        for bad in (rows[:-1], rows + rows[:1], rows[::-1], [rows[1], rows[1], rows[2]],
+                    [rows[0].replace('a'*64, 'x'*64), *rows[1:]]):
+            with self.assertRaises(RuntimeError):
+                ui.page_receipts('\n'.join(bad))

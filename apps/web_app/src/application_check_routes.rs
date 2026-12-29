@@ -90,7 +90,7 @@ fn start(ws: &Workspace, body: &Value, session_active: bool) -> Result<Value, Re
         );
     }
     let source_route = options.source_route;
-    let (url, binding) = ws.read_snapshot(|ws| -> Result<_, RequestError> {
+    let (url, saved) = ws.read_snapshot(|ws| -> Result<_, RequestError> {
         let job = ws.job(&job_id)?.ok_or("Job not found")?;
         if job.source == "jobicy" {
             return Err(
@@ -112,7 +112,7 @@ fn start(ws: &Workspace, body: &Value, session_active: bool) -> Result<Value, Re
         } else {
             binding.listing_url.clone()
         };
-        Ok((url, binding))
+        Ok((url, (binding, application_check::ReviewRole::from(&job))))
     })?;
     if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
         return Err("Application URL is not a public HTTPS URL".into());
@@ -122,7 +122,7 @@ fn start(ws: &Workspace, body: &Value, session_active: bool) -> Result<Value, Re
         job_id.as_str().to_owned(),
         url,
         options,
-        Some(binding),
+        Some(saved),
         model_preferences::for_native(ws)?,
     )?;
     Ok(json!({"task_id":id}))
