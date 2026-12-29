@@ -28,6 +28,17 @@ pub(crate) fn reply(
         "/api/jobs/visibility" => visibility(ws, body),
         "/api/shortlist" => shortlist(ws, body),
         "/api/jobs/shortlist-selection" => shortlist_selection(ws, body),
+        "/api/jobs/review-list/save" => crate::review_list::save(ws, body).map(ok),
+        "/api/jobs/review-list/advance" => {
+            if session.as_ref().is_some_and(|active| {
+                body["id"] == active.job_id.as_str() && body["task"] == active.inspection_task_id
+            }) {
+                crate::review_list::advance(ws, body).map(ok)
+            } else {
+                // A duplicate acknowledgement after close may only reread.
+                crate::review_list::read(ws).map(ok)
+            }
+        }
         "/api/review" => review(ws, session, body),
         "/api/review/reasons" => reasons(ws, body),
         "/api/review/resolve" => resolve(ws, session, body),

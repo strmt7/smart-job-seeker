@@ -5,7 +5,7 @@ Design review, 29 December 2026. The first diagram traces the checkout at
 [implementation order](../IMPLEMENTATION_PLAN_2026-12-29.md) keeps the
 existing R01–R14 completion dependencies.
 
-## What executes today
+## Baseline at `ca79f470`
 
 ```mermaid
 flowchart TD
@@ -42,6 +42,41 @@ The [client](../../apps/web_app/web/app.js) serializes up to 20 review IDs
 in the tab and advances the queue after a review opens. A status query
 cannot reconstruct a cross-stage work order. A successful inspection
 does not establish that the job has a reviewed packet.
+
+### Implemented after the baseline
+
+The [saved list](../g6/REVIEW_LIST_2026-12-29.md) replaces tab storage
+for the ordered review selection. The browser can import an older list
+with explicit confirmation. The diagram below covers the current selection
+and inspection path. The broader preparation run remains proposed.
+
+```mermaid
+sequenceDiagram
+  participant Tab as Workspace tab
+  participant API as Local workspace
+  participant DB as Workspace database
+  participant Worker as Inspection worker
+  Tab->>API: Save ordered IDs and expected list revision
+  API->>DB: Compare revision, retain existing bindings, bind new rows
+  DB-->>API: Commit or refuse stale edit
+  API-->>Tab: Current list and eligibility or refresh prompt
+  Tab->>API: Inspect first job at this revision
+  API->>DB: Recheck eligibility, listing, description and destination
+  alt Valid selection
+    API->>DB: Commit task binding and pending reason together
+    API->>Worker: Start inspection
+    alt Matching session rendered
+      Tab->>API: Acknowledge exact job and task
+      API->>DB: Remove only matching first row if listing still matches
+    else Stopped, failed or never rendered
+      API-->>Tab: Keep the selected job
+    end
+  else Changed selection
+    API-->>Tab: Keep list and request review
+  end
+```
+
+### Adjacent capabilities
 
 The [saved browser controller](../../apps/web_app/src/recorded_preview.rs)
 already captures successive views, handles dialogs, records transitions and

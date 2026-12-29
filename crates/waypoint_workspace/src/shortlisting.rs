@@ -3,6 +3,7 @@
 use super::{Store, Workspace, WorkspaceError};
 use serde::Serialize;
 use waypoint_domain::{ApplicationState, JobIdentityId, ObservationStatus};
+use waypoint_store::review_list::ReviewList;
 
 pub enum ListingActivity {
     Active,
@@ -48,6 +49,20 @@ pub(super) fn listing_activity(
 }
 
 impl Workspace {
+    /// Read the private inspection list and the revision needed to edit it.
+    pub fn review_list(&self) -> Result<(i64, ReviewList), WorkspaceError> {
+        Ok(self.store.review_list()?)
+    }
+
+    /// Persist only if this is still the caller's list revision.
+    pub fn replace_review_list(
+        &self,
+        expected: i64,
+        list: &ReviewList,
+    ) -> Result<bool, WorkspaceError> {
+        Ok(self.store.replace_review_list(expected, list)?)
+    }
+
     /// Returns Archived first for a saved archive flag, then Unavailable for a current closed or
     /// unknown Jobicy observation, otherwise Active. Does not establish job existence or live
     /// availability.

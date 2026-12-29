@@ -7,7 +7,7 @@ function fixture(cancel, readContext){
  const element=(tag,text)=>{const node={textContent:text,listeners:{},addEventListener(event,fn){this.listeners[event]=fn;}};if(tag==='button')buttons.push(node);return node;};
  const panel={children:[],replaceChildren(...children){this.children=children;}};
  let statuses=[],polledTask;
- const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},pendingFormNavigation:()=>null,reviewQueue:[],saveReviewQueue(){},renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
+ const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},pendingFormNavigation:()=>null,reviewQueue:[],reviewQueueRead: null, saveReviewQueue(ids, inspection) { assert.equal(ids[0], inspection.job); ids.shift(); },renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
   calls.push([path,body]);
   if(path==='/api/form/inspect-cancel')return cancel();
   if(path==='/api/form/inspect-status'){

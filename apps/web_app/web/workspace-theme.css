@@ -1347,3 +1347,16 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 }
 .description-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .description-review button { margin-top: 12px; max-width: 100%; white-space: normal; }
+
+#review-queue .footnote { margin: 0; padding: 0; font-size: .875rem; }
+#review-queue ol { margin-block: 8px 16px; }
+#review-queue li { padding-block: 8px; }
+#review-queue li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+#review-queue li + li { border-block-start: 1px solid var(--line); }
+#review-queue .review-job-link {
+  display: inline-block; margin: 0; padding: 3px 0; max-width: 100%; min-height: 0;
+  background: transparent; color: var(--accent); border: 0; border-radius: 3px;
+  font-size: 1rem; text-align: start; white-space: normal; overflow-wrap: anywhere;
+  box-shadow: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
+}
+#review-queue .review-job-link:is(:hover, :focus-visible) { text-decoration-color: currentColor; }

@@ -165,6 +165,7 @@ mod rehearsal_candidate;
 mod rehearsal_facts;
 mod request_error;
 mod review_inference;
+mod review_list;
 mod runtime_memory;
 mod runtime_settings_routes;
 mod runtime_setup;
@@ -1510,6 +1511,10 @@ fn public_asset(path: &str) -> Option<(&'static str, &'static str)> {
             include_str!("../web/history-mapping.js"),
         )),
         "/style.css" => Some(("text/css; charset=utf-8", include_str!("../web/style.css"))),
+        "/review-list.js" => Some((
+            "text/javascript; charset=utf-8",
+            include_str!("../web/review-list.js"),
+        )),
         "/layout.js" => Some((
             "text/javascript; charset=utf-8",
             include_str!("../web/layout.js"),

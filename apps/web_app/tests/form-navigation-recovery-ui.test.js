@@ -57,7 +57,8 @@ Object.assign(context, {
   followFormInspection: async () => {},
   notify: message => { throw Error(message); },
   reviewQueue: ['job', 'next'],
-  saveReviewQueue() {},
+  reviewQueueRead: null, saveReviewQueue(ids, inspection) { assert.equal(ids[0], inspection.job); ids.shift(); },
+  syncSavedReviewList: async () => {},
 });
 const sync = source.match(/^function syncReviewSelection\([^]*?^}/m)[0];
 const {run, startup} = vm.runInNewContext(`${sync}\n${settle}\n${closeReview}\n${source.slice(start, end)}\n({run: recoverReviewSession, startup: restorePendingReviewWork})`, context);

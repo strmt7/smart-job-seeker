@@ -325,11 +325,24 @@ fn form_preflight_remains_responsive_and_drains_before_browser_launch() {
         };
         let (code, value) = request(port, "/api/shortlist", Some(json!({"id":job["id"]})));
         assert_eq!(code, 200, "{value}");
+        let queue_revision = if cancel {
+            let (code, saved) = request(
+                port,
+                "/api/jobs/review-list/save",
+                Some(json!({"ids":[job["id"]],"revision":"0"})),
+            );
+            assert_eq!(code, 200, "{saved}");
+            saved["revision"].clone()
+        } else {
+            serde_json::Value::Null
+        };
         let started = Instant::now();
         let (code, value) = request(
             port,
             "/api/form/inspect-start",
-            Some(json!({"id":job["id"],"visible":false,"queued_review":cancel})),
+            Some(
+                json!({"id":job["id"],"visible":false,"queued_review":cancel,"queue_revision":queue_revision}),
+            ),
         );
         assert_eq!(code, 200, "{value}");
         assert!(started.elapsed() < Duration::from_millis(500));
@@ -395,6 +408,28 @@ fn form_preflight_remains_responsive_and_drains_before_browser_launch() {
                 "{terminal}"
             );
             assert!(terminal["preview"].is_null());
+            assert!(!crate::form_task::busy());
+            // Stopping a worker never retires the selected opening. The
+            // original tab's revision must no longer authorize another start.
+            // The late acknowledgement returns the owner's current snapshot.
+            // Standalone reads use the compiled app's archive worker and are
+            // covered in the isolated --review-list browser scenario.
+            let (code, late) = request(
+                port,
+                "/api/jobs/review-list/advance",
+                Some(json!({"id":job["id"], "task":id})),
+            );
+            assert_eq!(code, 200);
+            assert_eq!(late["revision"], "2");
+            assert_eq!(late["jobs"].as_array().unwrap().len(), 1);
+            assert_eq!(late["jobs"][0]["id"], job["id"]);
+            assert_eq!(late["jobs"][0]["inspection_bound"], true);
+            let (code, _) = request(
+                port,
+                "/api/form/inspect-start",
+                Some(json!({"id":job["id"],"queued_review":true,"queue_revision":"1"})),
+            );
+            assert_ne!(code, 200);
             assert!(!crate::form_task::busy());
         }
         let started = Instant::now();

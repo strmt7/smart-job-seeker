@@ -6,7 +6,7 @@ const {webcrypto} = require('node:crypto');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('let draftBatch=null');
-const end = source.indexOf('function saveReviewQueue()', start);
+const end = source.indexOf('function saveReviewQueue(', start);
 assert.ok(start !== -1 && end > start);
 const scopedRead = source.match(/^async function readReviewQueueJobs\(ids\) \{[\s\S]*?^\}/m)?.[0];
 const requestId = source.match(/^function newDraftRequestId\(\) \{[\s\S]*?^\}/m)?.[0];

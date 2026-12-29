@@ -184,7 +184,7 @@ test('the next queued inspection waits for pending navigation', async () => {
     startFormReview: () => assert.fail('A second review must not start while navigation is pending'),
   });
   vm.runInContext(`${render}\nrenderReviewQueue()`, context);
-  const button = () => controls.get('Inspect next queued job');
+  const button = () => controls.get('Inspect next form');
   assert.equal(button().disabled, true);
   await button().activate();
   navigation = null;

@@ -377,7 +377,7 @@ async function checkSavedEmailDownload(address) {
         const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
         if (
           options['source-assets'] &&
-          ['index.html', 'app.js', 'layout.js', 'workspace-navigation.js', 'candidate-history.js', 'history-mapping.js', 'style.css', 'workspace-theme.css'].includes(file)
+          ['index.html', 'app.js', 'layout.js', 'review-list.js', 'workspace-navigation.js', 'candidate-history.js', 'history-mapping.js', 'style.css', 'workspace-theme.css'].includes(file)
         )
           return route.fulfill({
             path: path.join(root, 'apps/web_app/web', file),

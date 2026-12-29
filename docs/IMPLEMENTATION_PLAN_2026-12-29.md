@@ -59,6 +59,12 @@ alone cannot close a journey.
 
 ### 1. Make one selection survive interruption · R01, R07, R13
 
+**Progress on 29 December.** The [saved review list](g6/REVIEW_LIST_2026-12-29.md)
+now survives a new browser session and checks the opening revision at
+inspection start. The next test must distinguish two URLs for one vacancy
+from a separate job with the same title. Keep this milestone open until
+a complete preparation run can be interrupted and resumed.
+
 1. Retain the [two development cases](g6/MULTI_EMPLOYER_RANKING_2026-12-29.md).
    Muse found the correct link after ownership filtering, including a
    target beyond the previous shortlist. Test reordered choices and

@@ -311,6 +311,7 @@ def main():
     parser.add_argument('--browser-bundle', type=Path, required=True)
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
+    scenario.add_argument('--review-list', action='store_true', help='Save and reopen a fictional review list across two isolated contexts')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
     scenario.add_argument('--comparison-order', action='store_true', help='Exercise comparison ordering offline')
     scenario.add_argument('--form-panel', type=Path, help='Preflight the frozen fictional form panel offline')
@@ -396,6 +397,8 @@ def main():
             command.extend(['--form-panel', str(panel)])
         elif args.restart:
             command.append('--restart')
+        elif args.review_list:
+            command.append('--review-list')
         elif args.contact_scope:
             command.append('--contact-scope')
         elif args.comparison_order:
@@ -428,6 +431,14 @@ def main():
                     raise RuntimeError('Changed panel screenshot')
                 receipt['screenshots'][image.name] = case['terminal_sha256']
             receipt['preflight_sha256'] = digest(panel_result)
+        elif args.review_list:
+            if (result['exits'] != [0, 0] or [case['width'] for case in result['cases']] != [1440, 390]
+                    or any(case['settled'] is not True or case['detailsMatched'] is not True
+                           for case in result['cases'])
+                    or not {'index.html', 'app.js', 'review-list.js', 'workspace-theme.css'} <= result['assets'].keys()
+                    or not {'POST /api/jobs/review-list', 'POST /api/jobs/review-list/save'} <= set(result['routes'])):
+                raise RuntimeError('Incomplete saved review list evidence')
+            receipt['screenshots'] = {name: digest(folder / name) for name in ('1440-list.png', '390-list.png')}
         elif args.comparison_order:
             widths = [1440, 1120, 920, 851, 768, 390, 320, 246]
             if (result['exits'] != [0] or result['routes'] or result['cases'] != widths):

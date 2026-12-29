@@ -1753,9 +1753,10 @@
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md",
-        "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
+        "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md",
+        "docs/g6/REVIEW_LIST_2026-12-29.md"
       ],
-      "next_action": "Start with docs/architecture/APPLICATION_RUNS_2026-12-29.md. Trace reviewQueue in app.js, workspace_read.rs and the existing job, task and attempt tables. Reuse durable ownership for one selected-job intent with revision checks. Check duplicate tabs, stale aliases, interruption and resume. Qualify cancellation and durable task recovery under shared Muse contention. Close the tab during an active run, restart, and verify one saved result for the correct role. Measure status latency, teardown and actual host memory throughout.",
+      "next_action": "Continue from docs/g6/REVIEW_LIST_2026-12-29.md. Freeze a two-link vacancy and a same-title control. Bind a selected job to one durable preparation intent across aliases, candidate revisions, task interruption and restart. Reuse existing pending records. Close the tab during an active run under shared Muse contention and verify one saved result for the correct role. Measure status latency, cancellation, teardown and actual host memory throughout.",
       "execution_batch": "A",
       "steps": [
         "Freeze the selected job, its confirmed alias, a different same-title opening and an unavailable job. Record the current no-send outcome on isolated copies.",

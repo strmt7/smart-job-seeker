@@ -30,6 +30,7 @@ pub(crate) enum Route {
     SelectedJob,
     RankedPage,
     ReviewQueue,
+    ReviewList,
     ShortlistSelection,
     ListingDescription,
     DuplicateDescriptions,
@@ -56,6 +57,7 @@ impl Route {
             ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
             ("POST", "/api/jobs/ranked-page") => Some(Self::RankedPage),
             ("POST", "/api/jobs/review-queue") => Some(Self::ReviewQueue),
+            ("POST", "/api/jobs/review-list") => Some(Self::ReviewList),
             ("POST", "/api/jobs/shortlist-context") => Some(Self::ShortlistSelection),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
@@ -105,6 +107,7 @@ impl Route {
                 Read::SelectedJob { job }
             }
             Self::RankedPage => Read::RankedPage(ranked_pages::Search::bind(&request.body)?),
+            Self::ReviewList => Read::ReviewList,
             Self::ReviewQueue => Read::ReviewQueue {
                 jobs: saved_job_ids(request, 20)?,
             },
@@ -210,6 +213,7 @@ pub(crate) enum Read {
         job: JobIdentityId,
     },
     RankedPage(ranked_pages::Search),
+    ReviewList,
     ReviewQueue {
         jobs: Vec<JobIdentityId>,
     },
@@ -366,6 +370,7 @@ impl Read {
                 write_snapshot(stream, &context, false)?;
             }
             Self::RankedPage(search) => write_snapshot(stream, &search.read(ws)?, true)?,
+            Self::ReviewList => write_snapshot(stream, &crate::review_list::read(ws)?, false)?,
             Self::ReviewQueue { jobs } => {
                 let entries =
                     ws.read_snapshot(|ws| selected_job_entries(ws, jobs, review_queue_status))?;

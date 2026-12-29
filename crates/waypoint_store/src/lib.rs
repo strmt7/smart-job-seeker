@@ -648,6 +648,14 @@ const MIGRATIONS: &[&str] = &[
      CREATE TRIGGER link_check_route_remove AFTER DELETE ON job_application_routes
        BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=OLD.job_id AND source_route=1; END;
      UPDATE meta SET value='81' WHERE key='schema_version';",
+    // v82. The ordered inspection list is private workspace state. Preserve a
+    // tombstone when cleared so an older browser cannot recreate the list.
+    "CREATE TABLE review_list(
+       id INTEGER PRIMARY KEY CHECK(id=1),
+       revision INTEGER NOT NULL CHECK(revision>=0),
+       contents BLOB NOT NULL CHECK(length(contents) BETWEEN 1 AND 65536)
+     ) STRICT;
+     UPDATE meta SET value='82' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -673,6 +681,7 @@ pub mod profile;
 pub mod published_salary;
 pub mod ranked_pages;
 pub mod review;
+pub mod review_list;
 pub mod reviewed_export_receipts;
 pub mod search_history;
 pub mod source_runs;

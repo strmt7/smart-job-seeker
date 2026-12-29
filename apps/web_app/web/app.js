@@ -261,16 +261,9 @@ const selectedJobs = loadJobSelection(sessionStorage);
 let selectionReconciled=false;
 const draftPriorities = new Map();
 const reviewSelectedJobs = new Set();
-let reviewQueue = (() => {
-  try {
-    const ids = JSON.parse(sessionStorage.getItem('waypoint-review-queue') || '[]');
-    return Array.isArray(ids) && ids.length <= 20
-      && ids.every(id => typeof id === 'string' && id.trim() && id.length <= 200)
-      && new Set(ids).size === ids.length ? ids : [];
-  } catch (_) { return []; }
-})();
+let reviewQueue = [];
 let reviewQueueRead = null;
-let reviewQueueSaved = true;
+let reviewQueueSaved = false;
 let reviewQueueBusy = Boolean(pendingFormInspection());
 let activeReviewSession = null, reviewSessionChecked = false;
 const applicationChecks = new Map();
@@ -10854,15 +10847,52 @@ document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{i
 document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!draftBatch)return;if(draftBatch.starting&&!draftBatchRunning){draftBatch=null;saveDraftBatch();renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Batch stopped. Check pending and saved drafts before starting another.';return;}draftBatch.stop=true;saveDraftBatch();renderDraftBatch();if(!draftBatchRunning)void runDraftBatch();});
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
 /**
- * Best-effort persists the current session form review queue.
- * @returns {void} Updates stored IDs and the persistence success flag.
+ * Save a selection, or acknowledge the exact inspection that just opened.
+ * @returns {Promise<boolean>} True after a confirmed workspace update.
  */
-function saveReviewQueue() {
-  try {
-    sessionStorage.setItem('waypoint-review-queue', JSON.stringify(reviewQueue));
-    reviewQueueSaved = true;
-  } catch (_) { reviewQueueSaved = false; }
+function saveReviewQueue(ids, inspection = null) {
+  const revision = reviewQueueRead?.revision;
+  if (!inspection && (!reviewQueueSaved || reviewQueueRead?.pending)) return Promise.resolve(false);
+  return syncSavedReviewList(() => inspection
+    ? savedReviews.advance(inspection) : savedReviews.save(revision, ids));
 }
+
+/** Refresh only this panel. An older response cannot overwrite a later edit. */
+async function syncSavedReviewList(edit = null) {
+  if (reviewQueueRead?.writing) return false;
+  const owner = {pending: true, writing: Boolean(edit)};
+  reviewQueueRead = owner;
+  reviewQueueSaved = false;
+  renderReviewQueue();
+  let confirmed = true;
+  let snapshot;
+  try {
+    let result;
+    try {
+      result = await (edit ? edit() : savedReviews.load());
+    } catch (error) {
+      if (!edit) throw error;
+      confirmed = false;
+      notify(error.message);
+      result = await savedReviews.load();
+    }
+    if (owner !== reviewQueueRead) return false;
+    reviewQueue = result.ids;
+    if (result.revision === '0') result.legacy = savedReviews.legacy();
+    snapshot = result;
+    reviewQueueSaved = true;
+    return confirmed;
+  } catch (error) {
+    snapshot = {error: error.message};
+    return false;
+  } finally {
+    if (reviewQueueRead === owner) {
+      reviewQueueRead = snapshot;
+      renderReviewQueue();
+    }
+  }
+}
+
 /**
  * Synchronizes a queue action with membership, capacity and current queue activity.
  * @param {HTMLButtonElement} button - Control carrying the saved job ID.
@@ -10872,7 +10902,7 @@ function syncReviewQueueJobAction(button) {
   const queued = reviewQueue.includes(button.dataset.queueJob);
   button.textContent = queued ? 'Remove from review list' : 'Add to review list';
   const full = !queued && reviewQueue.length >= 20;
-  button.disabled = reviewQueueBusy || full;
+  button.disabled = reviewQueueBusy || !reviewQueueSaved || full;
   button.title = full ? 'The form review queue holds up to 20 jobs.' : '';
   return queued;
 }
@@ -10888,13 +10918,11 @@ function reviewQueueJobAction(job) {
   button.dataset.queueJob = job.id;
   button.dataset.jobFocus = 'queue';
   syncReviewQueueJobAction(button);
-  button.addEventListener('click', () => {
+  button.addEventListener('click', async () => {
     const queued = syncReviewQueueJobAction(button);
     if (button.disabled) return;
-    reviewQueue = queued ? reviewQueue.filter(id => id !== job.id) : [...reviewQueue, job.id];
-    saveReviewQueue();
-    renderReviewQueue();
-    notify(queued ? 'Job removed from the form review queue.' : 'Job added to the form review queue.');
+    const ids = queued ? reviewQueue.filter(id => id !== job.id) : [...reviewQueue, job.id];
+    if (await saveReviewQueue(ids)) notify(queued ? 'Removed from the review list.' : 'Added to the review list.');
   });
   return button;
 }
@@ -10908,7 +10936,7 @@ function updateReviewSelection() {
   const browseOnly = ['archived', 'availability'].includes(document.querySelector('#job-visibility-filter')?.value);
   const count = reviewSelectedJobs.size;
   document.querySelector('#review-selected-count').textContent = `${count} selected for review`;
-  document.querySelector('#queue-reviews').disabled = browseOnly || reviewQueueBusy || count === 0 || count > 20 || reviewQueue.length > 0;
+  document.querySelector('#queue-reviews').disabled = browseOnly || reviewQueueBusy || !reviewQueueSaved || count === 0 || count > 20 || reviewQueue.length > 0;
   document.querySelector('#batch-draft').disabled = draftBatchRunning || (!draftBatch && (browseOnly || count === 0 || count > 10));
   document.querySelector('#clear-review-selection').disabled = count === 0;
   document.querySelector('#select-visible-review').disabled = count >= 20
@@ -10938,7 +10966,9 @@ const reviewQueueLabels = new Map([
   ['unavailable', 'Closed or unverified. Check the listing before inspecting.'],
   ['not_shortlisted', 'Shortlist this job to inspect.'],
   ['missing', 'Job no longer saved.'],
+  ['changed', 'The listing or application link changed. Check the job and add it again.'],
 ]);
+const savedReviews = reviewListClient(readWorkspace, api, reviewQueueLabels);
 
 /**
  * Reads current application preparation eligibility without loading the job list.
@@ -10957,26 +10987,15 @@ async function readReviewQueueJobs(ids) {
 }
 
 /**
- * Refreshes the current review queue's eligibility and rerenders only if it still owns the panel.
- * @param {object} read Queue read state to update with the response or error.
- * @param {string[]} ids Exact queue IDs in display order.
- * @returns {Promise<void>} Resolves after updating the captured read state.
- */
-async function checkReviewQueue(read, ids) {
-  try {
-    read.jobs = await readReviewQueueJobs(ids);
-  } catch (error) {
-    read.error = error.message;
-  }
-  if (reviewQueueRead === read) renderReviewQueue();
-}
-
-/**
  * Renders retained queued jobs, current readiness and queue actions.
  * @param {boolean} recheck - Whether to refresh readiness even if queue IDs are unchanged.
  * @returns {void} Updates the queue and restores focus around changes.
  */
 function renderReviewQueue(recheck = false) {
+  if (recheck) {
+    void syncSavedReviewList();
+    return;
+  }
   const panel = document.querySelector('#review-queue');
   const status = document.querySelector('#review-queue-status');
   const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.queueAction : null;
@@ -10985,49 +11004,67 @@ function renderReviewQueue(recheck = false) {
   for (const action of document.querySelectorAll('#application-job [data-queue-job], .ranked-pages [data-queue-job]')) {
     syncReviewQueueJobAction(action);
   }
+  const read = reviewQueueRead;
+  if (!read) return;
+  if (read.error || read.pending) {
+    status.textContent = read.error || (read.writing ? 'Saving the review list…' : 'Checking saved jobs…');
+    panel.append(element('p', status.textContent, 'review-label'));
+    if (read.error) {
+      const retry = element('button', 'Refresh review list', 'button-secondary');
+      retry.type = 'button';
+      retry.addEventListener('click', () => renderReviewQueue(true));
+      panel.append(retry);
+    }
+    return;
+  }
   if (!reviewQueue.length) {
-    if (reviewQueueRead) status.textContent = 'Review queue is empty.';
-    reviewQueueRead = null;
+    status.textContent = 'Review list is empty.';
+    if (read.legacy?.length) {
+      const restore = element('button', 'Keep this list', 'button-secondary');
+      restore.type = 'button';
+      restore.addEventListener('click', async () => {
+        if (read !== reviewQueueRead) return;
+        if (await saveReviewQueue(read.legacy)) {
+          try { sessionStorage.removeItem('waypoint-review-queue'); } catch (_) {}
+        }
+      });
+      panel.append(element('p', 'This tab has an older list of ' + read.legacy.length + ' jobs. Save it to this workspace?'), restore);
+    }
     if (focused && !panel.closest('[hidden]')) document.querySelector('#applications-title')?.focus();
     return;
   }
-  const key = JSON.stringify(reviewQueue);
-  if (recheck || reviewQueueRead?.key !== key) {
-    reviewQueueRead = {key};
-    void checkReviewQueue(reviewQueueRead, [...reviewQueue]);
-  }
-  const read = reviewQueueRead;
-  const title = `Review queue · ${reviewQueue.length} remaining`;
-  const progress = read.error ? `Could not check the queued jobs. ${read.error}` : 'Checking saved jobs…';
-  const nextStatus = read.jobs ? [title, reviewQueueLabels.get(read.jobs[0].status)].filter(Boolean).join('. ') : progress;
+  const title = `Review list · ${reviewQueue.length} remaining`;
+  const nextStatus = [title, reviewQueueLabels.get(read.jobs[0].status)].filter(Boolean).join('. ');
   if (status.textContent !== nextStatus) status.textContent = nextStatus;
-  panel.append(element('h3', title),
-    element('p', reviewQueueSaved
-      ? 'Close the current review before opening the next one. This queue is saved for this browser tab.'
-      : 'Close the current review before opening the next one. Reloading may lose this queue.', 'footnote'));
-  if (read.jobs) {
-    const list = document.createElement('ol');
-    for (const job of read.jobs) {
-      const label = reviewQueueLabels.get(job.status);
-      const item = element('li', job.status === 'missing' ? label : `${job.title} · ${job.employer}`);
-      if (label && job.status !== 'missing') item.append(element('p', label, 'footnote'));
-      list.append(item);
+  panel.append(element('h3', title));
+  if (activeReviewSession) panel.append(element('p', 'Close the open review before starting another.', 'footnote'));
+  const list = document.createElement('ol');
+  for (const job of read.jobs) {
+    const label = reviewQueueLabels.get(job.status);
+    const item = element('li', job.status === 'missing' ? label : '');
+    if (job.status !== 'missing') {
+      const details = element('button', [job.title, job.employer, job.location].filter(Boolean).join(' · '), 'review-job-link');
+      details.type = 'button';
+      details.addEventListener('click', () => {
+        if (read === reviewQueueRead) openConfirmedSavedJob(job.id).catch(error => notify(error.message));
+      });
+      item.append(details);
+      if (label) item.append(element('p', label, 'footnote'));
     }
-    panel.append(list);
-  } else {
-    panel.append(element('p', progress, 'review-label'));
+    list.append(item);
   }
+  panel.append(list);
   const canInspect = () => read === reviewQueueRead && read.jobs?.[0]?.status === 'ready'
     && read.jobs[0].id === reviewQueue[0] && reviewSessionChecked && !activeReviewSession
     && !reviewQueueBusy && !pendingFormInspection() && !pendingFormNavigation();
   const actions = [
-    ['inspect', 'Inspect next queued job', !canInspect(), async () => {
+    ['inspect', 'Inspect next form', !canInspect(), async () => {
       if (!canInspect()) return;
       const id = reviewQueue[0];
       reviewQueueBusy = true;
       renderReviewQueue();
       try {
-        const task = await startFormReview('/api/form/inspect-start', {id, visible: manualBrowser.checked, queued_review: true}, id);
+        const task = await startFormReview('/api/form/inspect-start', {id, visible: manualBrowser.checked, queued_review: true, queue_revision: read.revision}, id);
         await followFormInspection(task, id);
       } catch (error) {
         notify(error.message);
@@ -11038,20 +11075,19 @@ function renderReviewQueue(recheck = false) {
         renderReviewQueue();
       }
     }],
-    ['refresh', 'Refresh queue', reviewQueueBusy, () => renderReviewQueue(true)],
-    ['skip', 'Skip next job', reviewQueueBusy, () => {
-      reviewQueue.shift();
-      saveReviewQueue();
-      renderReviewQueue();
+    ['refresh', 'Refresh list', reviewQueueBusy, () => renderReviewQueue(true)],
+    ...(read.jobs.length > 1 ? [['defer', 'Move first job to end', reviewQueueBusy, () => {
+      if (read === reviewQueueRead && !reviewQueueBusy) void saveReviewQueue([...reviewQueue.slice(1), reviewQueue[0]]);
+    }]] : []),
+    ['skip', 'Remove first job', reviewQueueBusy, () => {
+      if (read === reviewQueueRead && !reviewQueueBusy) void saveReviewQueue(reviewQueue.slice(1));
     }],
-    ['clear', 'Clear review queue', reviewQueueBusy, () => {
-      reviewQueue = [];
-      saveReviewQueue();
-      renderReviewQueue();
+    ['clear', 'Clear list', reviewQueueBusy, () => {
+      if (read === reviewQueueRead && !reviewQueueBusy) void saveReviewQueue([]);
     }],
   ];
   for (const [action, label, disabled, activate] of actions) {
-    const button = element('button', label);
+    const button = element('button', label, action === 'inspect' ? '' : 'button-secondary');
     button.type = 'button';
     button.disabled = disabled;
     button.dataset.queueAction = action;
@@ -11062,11 +11098,11 @@ function renderReviewQueue(recheck = false) {
 }
 document.querySelector('#select-visible-review').addEventListener('click',()=>{let omitted=0;for(const box of document.querySelectorAll('#jobs .job-review-select input')){if(box.checked)continue;if(reviewSelectedJobs.size>=20){omitted++;continue;}box.checked=true;box.dispatchEvent(new Event('change'));}if(omitted)notify(`Selected up to 20 jobs; ${omitted} visible ${omitted===1?"job was":"jobs were"} not selected.`);});
 document.querySelector('#clear-review-selection').addEventListener('click',()=>{reviewSelectedJobs.clear();renderJobs();});
-document.querySelector('#queue-reviews').addEventListener('click', () => {
-  if (reviewQueue.length || reviewQueueBusy || !reviewSelectedJobs.size || reviewSelectedJobs.size > 20) return;
-  reviewQueue = selectedReviewJobIds(reviewSelectedJobs, state.jobs);
-  reviewSelectedJobs.clear();
-  saveReviewQueue();
+document.querySelector('#queue-reviews').addEventListener('click', async () => {
+  if (!reviewQueueSaved || reviewQueue.length || reviewQueueBusy || !reviewSelectedJobs.size || reviewSelectedJobs.size > 20) return;
+  const ids = selectedReviewJobIds(reviewSelectedJobs, state.jobs);
+  if (!await saveReviewQueue(ids)) return;
+  for (const id of ids) reviewSelectedJobs.delete(id);
   renderJobs();
   renderReviewQueue();
   setWorkspaceView('applications');
@@ -11135,10 +11171,13 @@ function settleFormReviewPointers(jobId, binding, opened) {
   const inspection = pendingFormInspection();
   if (inspection && inspection.job === jobId && inspection.task === binding.inspection_task_id) {
     sessionStorage.removeItem('waypoint-form-inspection');
-    if (opened && inspection.queued && reviewQueue[0] === jobId) {
-      reviewQueue.shift();
-      saveReviewQueue();
-    }
+  }
+  // An active preview can be resumed in a new tab without session storage.
+  // The workspace checks both the live session and the persisted task.
+  if (opened && reviewQueue[0] === jobId && binding.inspection_task_id &&
+      (inspection ? inspection.queued && inspection.job === jobId && inspection.task === binding.inspection_task_id
+                  : reviewQueueRead?.jobs?.[0]?.inspection_bound)) {
+    void saveReviewQueue(reviewQueue, {job: jobId, task: binding.inspection_task_id});
   }
   const navigation = pendingFormNavigation();
   if (navigation && navigation.job === jobId && navigation.task === binding.navigation_task_id) {
@@ -16318,6 +16357,7 @@ async function recoverReviewSession(closing = null) {
  */
 async function restorePendingReviewWork() {
   const startedWithPendingInspection = Boolean(pendingFormInspection());
+  await syncSavedReviewList();
   await recoverReviewSession();
   if (reviewSessionChecked && !activeReviewSession) {
     const navigation = pendingFormNavigation();

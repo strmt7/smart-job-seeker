@@ -121,7 +121,24 @@ fn start(
         .map_or(model, form_task::ModelSource::ReadinessFixture);
     interrupt_session(ws, session, "Another application was opened")?;
     let task_id = random_id()?;
-    let pending_revision = form_task::begin_pending(ws, &id, &task_id, now())?;
+    let pending_revision = if queued {
+        let revision = body["queue_revision"]
+            .as_str()
+            .ok_or("Refresh the saved review list before inspecting.")?;
+        ws.write_transaction::<_, RequestError>(|ws| {
+            let job = ws.job(&id)?.ok_or("This queued job is no longer saved")?;
+            if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker(true) {
+                return Err(reason.into());
+            }
+            if !listing.matches_destination(ws, &job, &url)? {
+                return Err("The job changed before inspection. Refresh the review list.".into());
+            }
+            crate::review_list::bind_inspection(ws, revision, &job, &task_id)?;
+            Ok(form_task::begin_pending(ws, &id, &task_id, now())?)
+        })?
+    } else {
+        form_task::begin_pending(ws, &id, &task_id, now())?
+    };
     if let Err(error) = form_task::start_with_source(
         task_id.clone(),
         id.clone(),

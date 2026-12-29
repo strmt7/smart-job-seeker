@@ -116,7 +116,7 @@ def main():
     folder = Path(tempfile.mkdtemp(prefix='layout-check-run-', dir=REPO / 'target'))
     sources = [REPO / name for name in ['tools/qualify_layout.py', 'tools/qualify_rehearsal.py',
         'tools/owned_process.py', 'apps/web_app/web/app.js', 'apps/web_app/web/workspace-navigation.js',
-        'apps/web_app/web/index.html', 'apps/web_app/web/layout.js', 'apps/web_app/web/style.css',
+        'apps/web_app/web/index.html', 'apps/web_app/web/layout.js', 'apps/web_app/web/review-list.js', 'apps/web_app/web/style.css',
         'apps/web_app/web/workspace-theme.css']]
     sources.append(script)
     hashes = lambda: {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}

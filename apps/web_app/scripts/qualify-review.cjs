@@ -8,6 +8,7 @@ const {once} = require('node:events');
 const {createHash} = require('node:crypto');
 const {isolatedBrowser} = require('./isolated-playwright.cjs');
 const [folder, executable, playwright, python, worker, mode, panel] = process.argv.slice(2);
+const reviewList = mode === '--review-list';
 const restart = mode === '--restart';
 const contactScope = mode === '--contact-scope';
 const careerRedraw = mode === '--career-redraw';
@@ -55,8 +56,8 @@ async function startWorkspace() {
     server.stdout.on('data', chunk => {
       output += chunk;
       if (output.length > 65536) return reject(Error('Workspace startup output limit'));
-      if (restart && !output.includes('Smart Jobseeker: http://')) return;
-      const match = output.match(/(http:\/\/127\.0\.0\.1:\d+)\/#([a-f0-9]{64})/);
+      // The earlier opening URL still serves a temporary progress page.
+      const match = output.match(/Smart Jobseeker: (http:\/\/127\.0\.0\.1:\d+)\/#([a-f0-9]{64})/);
       if (match) {
         server.stdout.removeAllListeners('data');
         server.stdout.resume();
@@ -159,11 +160,11 @@ async function check(browser, server, width, height) {
     try {
       assert.equal(origin, server.origin);
       if (live) live.observe(req, pathname, current);
-      else if (!restart && routeKey === 'POST /api/form/session-status') {
+      else if (!restart && !reviewList && routeKey === 'POST /api/form/session-status') {
         return await route.fulfill({json: current.settled ? replies.after
           : current.stops ? replies.stopping : replies.before});
       }
-      if (!live && !restart && ['POST /api/form/navigation-cancel','POST /api/form/open-link-status'].includes(routeKey)) {
+      if (!live && !restart && !reviewList && ['POST /api/form/navigation-cancel','POST /api/form/open-link-status'].includes(routeKey)) {
         assert.deepEqual(req.postDataJSON(), {task_id: pointer.task});
         if (pathname.endsWith('-cancel')) {
           current.stops++;
@@ -180,8 +181,13 @@ async function check(browser, server, width, height) {
         'POST /api/fit/batch', 'POST /api/listing-description', 'POST /api/review/reasons',
         'POST /api/job-source/pending', 'POST /api/job-source/status',
       ].includes(routeKey);
-      assert.ok(recoveryRead || readRoutes.has(routeKey) || (live && live.routes.has(routeKey)) || /^GET \/[a-z-]+\.(js|css)$/.test(routeKey), routeKey);
-      if ((live || restart) && pathname.startsWith('/api/')) {
+      const listRoute = reviewList && [
+        'POST /api/jobs/add', 'POST /api/jobs/review-list/save', 'POST /api/form/session-status',
+        'POST /api/fit/batch', 'POST /api/listing-description', 'POST /api/review/reasons',
+        'POST /api/job-source/pending', 'POST /api/job-source/status',
+      ].includes(routeKey);
+      assert.ok(listRoute || recoveryRead || readRoutes.has(routeKey) || (live && live.routes.has(routeKey)) || /^GET \/[a-z-]+\.(js|css)$/.test(routeKey), routeKey);
+      if ((live || restart || reviewList) && pathname.startsWith('/api/')) {
         assert.ok(req.headers()['x-workspace-token'] === server.token, 'Missing browser workspace binding');
       }
       const slot = next++ % connections.length;
@@ -224,9 +230,61 @@ async function check(browser, server, width, height) {
   const panel = page.locator('#form-inspection-progress');
   const screenshot = name => page.screenshot({path: file(width + '-' + name + '.png')});
   try {
-    await page.goto(server.origin + (live || restart ? '/#' + server.token : '/'));
+    await page.goto(server.origin + (live || restart || reviewList ? '/#' + server.token : '/'));
     assert.equal(await page.title(), 'Smart Jobseeker');
     assert.equal(new URL(page.url()).origin, server.origin);
+    if (reviewList) {
+      const list = page.locator('#review-queue');
+      const action = name => list.locator('[data-queue-action="' + name + '"]');
+      const expectHead = async title => {
+        await list.locator('li:first-child').filter({hasText:title}).waitFor();
+        assert.equal(await list.locator('li').count(), 2);
+        assert.equal(await action('inspect').isDisabled(), true);
+      };
+      if (width === 1440) {
+        // Only fictional manual records. Never contact an employer or start inspection.
+        await page.waitForFunction(() => reviewQueueSaved);
+        await page.evaluate(async () => {
+          const ids = [];
+          for (const [i, title] of ['Analyst', 'Μηχανικός'].entries()) {
+            const job = await api('/api/jobs/add', {title, employer: 'Fictional employer',
+              url: 'https://example.org/review-only-' + i, location: 'Athens'});
+            ids.push(job.id);
+          }
+          sessionStorage.setItem('waypoint-review-queue', JSON.stringify(ids));
+          await refresh();
+          await syncSavedReviewList();
+        });
+        await page.evaluate(() => setWorkspaceView('applications'));
+        await list.getByRole('button', {name:'Keep this list'}).click();
+        await expectHead('Analyst');
+        await action('defer').click();
+      } else {
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-review-queue')), null);
+        await page.evaluate(() => setWorkspaceView('applications'));
+      }
+      await expectHead('Μηχανικός');
+      const selected = await page.evaluate(() => api('/api/jobs/review-list', {}));
+      assert.equal(selected.revision, '2');
+      assert.equal(selected.jobs[0].title, 'Μηχανικός');
+      await list.locator('.review-job-link').first().click();
+      await page.locator('#job-details-heading').filter({hasText: 'Μηχανικός'}).waitFor();
+      assert.equal(await page.locator('#selected-job').getAttribute('data-job-id'), selected.jobs[0].id);
+      current.detailsMatched = true;
+      await page.evaluate(() => setWorkspaceView('applications'));
+      await expectHead('Μηχανικός');
+      await list.scrollIntoViewIfNeeded();
+      assert.ok(await list.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await screenshot('list');
+      if (width === 390) {
+        await action('clear').click();
+        await page.waitForFunction(() => reviewQueueSaved && reviewQueue.length === 0);
+        const saved = await page.evaluate(() => api('/api/jobs/review-list', {}));
+        assert.deepEqual(saved, {revision:'3', jobs:[]});
+      }
+      current.settled = true;
+      return;
+    }
     if (restart) {
       const queue = async name => {
         await page.locator('.job-title').filter({hasText:'Designer'}).waitFor();

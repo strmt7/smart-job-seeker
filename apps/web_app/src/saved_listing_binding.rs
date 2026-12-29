@@ -136,7 +136,7 @@ pub(crate) fn matches_checked_destination(
     Ok(listing_revision(job, description.as_deref()) == *revision)
 }
 
-fn listing_revision(job: &StoredJob, description: Option<&str>) -> Sha256Digest {
+pub(crate) fn listing_revision(job: &StoredJob, description: Option<&str>) -> Sha256Digest {
     let listing = json!({"identity":display_identity(job),"description":description});
     Sha256Digest::of(&listing.to_string())
 }
