@@ -3180,6 +3180,136 @@ function duplicateBoardEvidence(relationship) {
 }
 
 /**
+ * Find sentences with unmatched occurrences without rewriting the saved text.
+ * @param {string[]} texts Two complete nonempty descriptions in display order.
+ * @returns {Array|null} Runs per side, or null when only plain display is available.
+ */
+function comparisonPassages(texts) {
+ if (typeof Intl.Segmenter !== 'function') return null;
+ const segmenter = new Intl.Segmenter(undefined, {granularity:'sentence'});
+ const split = texts.map(text => {
+  const segments = [], counts = new Map();
+  for (const {segment} of segmenter.segment(text)) {
+   const key = segment.normalize('NFC').trim().replace(/\s+/gu,' ');
+   segments.push({segment,key});
+   if (key) counts.set(key,(counts.get(key) || 0) + 1);
+  }
+  return {segments, counts};
+ });
+ return split.map(({segments},index) => {
+  const remaining = split[1-index].counts;
+  const runs = [];
+  for (const {segment,key} of segments) {
+   const available = remaining.get(key) || 0;
+   if (available) remaining.set(key,available-1);
+   const different = Boolean(key) && !available;
+   const last = runs.at(-1);
+   if (last && last.different === different) last.text += segment;
+   else runs.push({text:segment,different});
+  }
+  return runs;
+ });
+}
+
+/**
+ * Display both saved descriptions at one pending review revision. The comparison
+ * is local and read-only. Collapse discards the text and invalidates late replies.
+ * @param {object} job Selected listing.
+ * @param {object} other Counterpart from the same review.
+ * @param {number} revision Pending pair revision.
+ * @returns {HTMLDetailsElement} Lazy comparison with a plain-text fallback.
+ */
+function duplicateDescriptions(job,other,revision) {
+ const details = element('details','','description-review comparison-descriptions');
+ const summary = element('summary','Compare job descriptions');
+ const status = element('p','','footnote');
+ status.role = 'status';
+ const versions = element('div','','description-versions');
+ details.append(summary,status,versions);
+ let generation = 0;
+ details.addEventListener('toggle',async () => {
+  const ticket = ++generation;
+  const current = () => details.isConnected && details.open && ticket === generation;
+  versions.replaceChildren();
+  status.textContent = '';
+  if (!current()) return;
+  status.textContent = 'Loading saved descriptions…';
+  try {
+   const result = await api('/api/duplicates/descriptions', {
+    id: job.id, other: other.id, revision,
+    content_hash: job.content_hash ?? null, other_hash: other.content_hash ?? null,
+   });
+   if (!current()) return;
+   const rows = [result?.first,result?.second];
+   if (!Number.isSafeInteger(revision) || revision < 1 || result?.revision !== revision ||
+       rows.some((row,i) => row?.job_id !== [job.id,other.id][i] ||
+        typeof row.description !== 'string' || row.description.length > 30000 ||
+        typeof row.truncated !== 'boolean')) {
+    throw Error('Refresh the comparisons to check these listings again.');
+   }
+   const texts = rows.map(row => row.description);
+   const complete = rows.every(row => !row.truncated && row.description.trim());
+   const passages = complete ? comparisonPassages(texts) : null;
+   // Avoid a large tree for alternating fragments. All text stays available.
+   const show = passages && passages.every(runs => runs.length <= 512);
+   if (!complete) status.textContent = 'One or both descriptions are incomplete. Check the original listings.';
+   else if (texts[0] === texts[1]) status.textContent = 'The saved descriptions are identical. Check the locations and job IDs too.';
+   else if (!show) status.textContent = 'Showing the saved text without highlights.';
+   else if (!passages.some(runs => runs.some(run => run.different)))
+    status.textContent = 'The sentences match. Their order or formatting may differ.';
+   else status.textContent = 'Highlighted sentences appear only here or more often than in the other listing.';
+   rows.forEach((row,i) => {
+    const pane = element('div','','description-version');
+    const heading = element('div','','description-heading');
+    const name = i ? 'Other job' : 'This job';
+    heading.append(element('strong',name));
+    if (row.truncated) heading.append(element('span','First 30,000 bytes'));
+    const body = element('div','','reinspection-text');
+    body.dir = 'auto';
+    body.tabIndex = 0;
+    body.setAttribute('role','region');
+    body.setAttribute('aria-label',name + ' description');
+    const marks = [];
+    if (!show) body.textContent = row.description.trim() ? row.description : 'No description saved.';
+    else for (const run of passages[i]) {
+     if (!run.different) body.append(run.text);
+     else {
+      const mark = element('mark',run.text);
+      marks.push(mark);
+      body.append(mark);
+     }
+    }
+    pane.append(heading,body);
+    if (marks.length) {
+     let active = -1;
+     const jump = element('button','Find difference','button-secondary');
+     jump.type = 'button';
+     jump.addEventListener('click', () => {
+      if (active >= 0) marks[active].classList.remove('current');
+      active = (active+1) % marks.length;
+      const mark = marks[active];
+      mark.classList.add('current');
+      body.scrollTop += mark.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
+      jump.textContent = marks.length === 1 ? 'Show difference' : 'Next difference';
+      position.textContent = (active+1) + ' of ' + marks.length;
+     });
+     const position = element('span','');
+     position.role = 'status';
+     heading.append(position);
+     pane.append(jump);
+    }
+    versions.append(pane);
+   });
+  } catch (error) {
+   if (!current()) return;
+   versions.replaceChildren();
+   status.textContent = error.message || 'Couldn’t load both descriptions. Close and reopen to try again.';
+  }
+ });
+ return details;
+}
+
+/**
  * Renders the selected saved pair, comparison evidence and explicit duplicate decisions.
  * @param {object} job Displayed saved job.
  * @param {object} pair Saved pair and counterpart evidence.
@@ -3225,7 +3355,7 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
  for (const [label,listing] of [['This job',job],['Other job',other]]) {
   if (listing.canonical_url) details.append(element('p',`${label} · ${listing.canonical_url}`,'footnote'));
  }
- entry.append(details);
+ entry.append(details,duplicateDescriptions(job,other,pair.revision));
  const actions = element('div', '', 'multi-paging');
  const {compare, resultBox} = duplicateComparison(job, other, pair.revision);
  const keep = element('button', 'Same job, keep this listing', 'button-secondary');

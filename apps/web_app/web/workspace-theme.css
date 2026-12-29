@@ -915,7 +915,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 :root[data-paper="warm"] { --reader-paper: #fff7e6; }
 :root[data-paper="cool"] { --reader-paper: #edf5f9; }
 :is(#job-details-section .selected-description > div > p:first-child:not(.review-label),
-    #document-preview textarea[readonly]:not(.document-layout-text), .reading-preview p) {
+    #document-preview textarea[readonly]:not(.document-layout-text), .description-version .reinspection-text, .reading-preview p) {
   font-family: var(--reader-font, inherit);
   font-size: calc(15px + var(--reading-step, 0px));
   line-height: var(--reader-leading, 1.55);
@@ -923,7 +923,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
   max-width: min(100%, var(--reader-width, 100%));
   overflow-wrap: anywhere;
 }
-:is(#job-details-section .selected-description > div, #document-preview textarea[readonly]:not(.document-layout-text), .reading-preview) {
+:is(#job-details-section .selected-description > div, #document-preview textarea[readonly]:not(.document-layout-text), .description-version .reinspection-text, .reading-preview) {
   background-color: var(--reader-paper, var(--surface));
 }
 :root:not([data-paper="plain"]) .selected-description > div { padding: 14px; border-radius: 10px; }
@@ -1107,6 +1107,16 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
   gap: 12px;
 }
 .description-version { min-width: 0; }
+.comparison-descriptions { margin: 0 0 14px; }
+.comparison-descriptions .reinspection-text { overscroll-behavior: contain; }
+.comparison-descriptions mark {
+  color: inherit; background: var(--accent-soft); border-block-end: 1px solid var(--accent);
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+.comparison-descriptions mark.current { background: var(--accent); color: var(--surface); }
+@media (forced-colors: active) {
+  .comparison-descriptions mark.current { background: Highlight; color: HighlightText; }
+}
 .description-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin-bottom: 6px; }
 .description-heading span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .description-version + .description-version strong { color: var(--accent); }

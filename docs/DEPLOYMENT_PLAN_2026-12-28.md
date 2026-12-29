@@ -48,6 +48,10 @@ linked copies in both import orders. All titles were identical within
 pairs. The 265 other appearances per order need independent labels.
 Test changed titles, different openings and same-title ties before changing
 default ranking. Compare time and accuracy with and without the new sort.
+The [description comparison](g6/DESCRIPTION_COMPARISON_2026-12-29.md)
+now exposes both saved texts. The compiled check used fictional jobs.
+On real postings, grade differences across the full saved requirements
+and closing sections as well as the introduction.
 
 Repeat the paired model check with separate title, employer and range
 diagnostics. Grade unrelated text separately. Next, label similar but distinct

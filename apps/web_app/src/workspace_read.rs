@@ -32,6 +32,7 @@ pub(crate) enum Route {
     ReviewQueue,
     ShortlistSelection,
     ListingDescription,
+    DuplicateDescriptions,
     Document,
     Duplicates,
     RelatedGreenhousePostings,
@@ -58,6 +59,7 @@ impl Route {
             ("POST", "/api/jobs/shortlist-context") => Some(Self::ShortlistSelection),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
+            ("POST", "/api/duplicates/descriptions") => Some(Self::DuplicateDescriptions),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
             ("POST", "/api/duplicates/related") => Some(Self::RelatedGreenhousePostings),
             ("POST", "/api/email-draft/context") => Some(Self::EmailComposer),
@@ -114,12 +116,32 @@ impl Route {
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
                 let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
                     .map_err(|error| error.to_string())?;
-                let content_hash = match body.get("content_hash") {
-                    Some(Value::String(hash)) => Some(hash.clone()),
-                    Some(Value::Null) => None,
-                    _ => return Err("Missing listing content revision".into()),
-                };
+                let content_hash = listing_hash(&body, "content_hash")?;
                 Read::ListingDescription { job, content_hash }
+            }
+            Self::DuplicateDescriptions => {
+                let body: Value =
+                    serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
+                let id = |key: &str| {
+                    JobIdentityId::new(body[key].as_str().ok_or("Missing job ID")?)
+                        .map_err(|error| error.to_string())
+                };
+                let job = id("id")?;
+                let other = id("other")?;
+                let revision = body["revision"]
+                    .as_i64()
+                    .filter(|n| *n > 0)
+                    .ok_or("Refresh the comparison before reading descriptions")?;
+                if job == other {
+                    return Err("Choose two different listings".into());
+                }
+                Read::DuplicateDescriptions {
+                    job,
+                    other,
+                    revision,
+                    content_hash: listing_hash(&body, "content_hash")?,
+                    other_hash: listing_hash(&body, "other_hash")?,
+                }
             }
             Self::Document => {
                 let body: Value =
@@ -201,6 +223,13 @@ pub(crate) enum Read {
     Document {
         id: String,
     },
+    DuplicateDescriptions {
+        job: JobIdentityId,
+        other: JobIdentityId,
+        revision: i64,
+        content_hash: Option<String>,
+        other_hash: Option<String>,
+    },
     Duplicates {
         job: JobIdentityId,
         after: String,
@@ -249,6 +278,29 @@ fn saved_job_ids(request: &Request, limit: usize) -> Result<Vec<JobIdentityId>, 
             JobIdentityId::new(id).map_err(|error| error.to_string().into())
         })
         .collect()
+}
+
+fn listing_hash(body: &Value, key: &str) -> Result<Option<String>, RequestError> {
+    match body.get(key) {
+        Some(Value::String(hash)) => Ok(Some(hash.clone())),
+        Some(Value::Null) => Ok(None),
+        _ => Err("Missing listing content revision".into()),
+    }
+}
+
+// Call within the same read snapshot as any pair or selection checks.
+fn saved_description(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    hash: Option<&str>,
+) -> Result<Value, RequestError> {
+    let saved = ws.job(job)?.ok_or("This listing is no longer saved")?;
+    if saved.content_hash.as_deref() != hash {
+        return Err("The listing changed. Refresh saved jobs before reading it.".into());
+    }
+    let text = ws.job_description(job)?.unwrap_or_default();
+    let end = text.floor_char_boundary(text.len().min(crate::manual_job::DESCRIPTION_BYTES));
+    Ok(json!({"job_id":job,"description":&text[..end],"truncated":end<text.len()}))
 }
 
 impl Read {
@@ -317,13 +369,27 @@ impl Read {
             }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {
-                    let saved = workspace.job(&job)?.ok_or("This listing is no longer saved")?;
-                    if saved.content_hash != content_hash {
-                        return Err(RequestError::from("The listing changed. Refresh saved jobs before reading it."));
+                    saved_description(workspace, &job, content_hash.as_deref())
+                })?;
+                crate::json_reply(stream, "200 OK", value);
+            }
+            Self::DuplicateDescriptions {
+                job,
+                other,
+                revision,
+                content_hash,
+                other_hash,
+            } => {
+                let value = ws.read_snapshot(|workspace| {
+                    let pending = workspace.pending_duplicate_review(&job, &other)?;
+                    if pending.map(|pair| pair.revision) != Some(revision) {
+                        return Err(RequestError::from(
+                            "This comparison changed. Refresh the list and try again.",
+                        ));
                     }
-                    let description = workspace.job_description(&job)?.unwrap_or_default();
-                    let end = description.floor_char_boundary(description.len().min(30_000));
-                    Ok(json!({"job_id":job,"description":&description[..end],"truncated":end<description.len()}))
+                    let first = saved_description(workspace, &job, content_hash.as_deref())?;
+                    let second = saved_description(workspace, &other, other_hash.as_deref())?;
+                    Ok(json!({"revision":revision, "first":first, "second":second}))
                 })?;
                 crate::json_reply(stream, "200 OK", value);
             }
@@ -1701,6 +1767,64 @@ mod tests {
         assert_eq!(restored["archived"], false);
         assert_eq!(restored["archive_revision"], 2);
         assert_eq!(restored["job"], before["job"]);
+    }
+
+    #[test]
+    fn duplicate_descriptions_require_both_current_listings_and_an_open_pair() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let mut save = |suffix: &str, description: &str| {
+            let result = crate::manual_job::add(&mut ws, &json!({
+                "url":format!("https://example.test/{suffix}"),"title":"Engineer","employer":"Fixture",
+                "description":description
+            }),1).unwrap();
+            let id = JobIdentityId::new(result["id"].as_str().unwrap()).unwrap();
+            ws.job(&id).unwrap().unwrap()
+        };
+        let a = save("first", "Office in Athens.");
+        let b = save("second", "Γραφείο στην Πάτρα.");
+        let rev = ws
+            .pending_duplicate_pair_revision(&a.id, &b.id)
+            .unwrap()
+            .unwrap();
+        let read = |ws: &Workspace, body: Value| -> Result<Value, RequestError> {
+            let request = Request {
+                method: "POST".into(),
+                path: "/api/duplicates/descriptions".into(),
+                filename: String::new(),
+                body: serde_json::to_vec(&body).unwrap(),
+            };
+            let bound = Route::select(&request).unwrap().bind(ws, &request)?;
+            let mut response = Vec::new();
+            if let Err(error) = bound.reply(ws, &mut response) {
+                assert!(response.is_empty());
+                return Err(error);
+            }
+            let raw = String::from_utf8(response).unwrap();
+            Ok(serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap())
+        };
+        let input = json!({"id":a.id,"other":b.id,"revision":rev,"content_hash":a.content_hash,"other_hash":b.content_hash});
+        let result = read(&ws, input.clone()).unwrap();
+        assert_eq!(result["revision"], rev);
+        assert_eq!(result["first"]["description"], "Office in Athens.");
+        assert_eq!(result["second"]["description"], "Γραφείο στην Πάτρα.");
+        assert_eq!(result["second"]["job_id"], b.id.as_str());
+        for (key, value) in [
+            ("other", json!(a.id)),
+            ("revision", json!(rev + 1)),
+            ("content_hash", json!("old")),
+            ("other_hash", json!("old")),
+        ] {
+            let mut changed = input.clone();
+            changed[key] = value;
+            assert!(read(&ws, changed).is_err());
+        }
+        let mut missing = input.clone();
+        missing.as_object_mut().unwrap().remove("other_hash");
+        assert!(read(&ws, missing).is_err());
+        assert!(ws
+            .decide_duplicate_at_revision(&a.id, &b.id, false, rev)
+            .unwrap());
+        assert!(read(&ws, input).is_err());
     }
 
     #[test]
