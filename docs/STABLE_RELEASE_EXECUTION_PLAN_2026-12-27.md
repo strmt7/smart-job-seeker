@@ -136,7 +136,7 @@ The independent input and installed journey remain open.
 ### Runtime ownership and isolation | R01, R05, R13
 
 Apply from the first checkpoint. Keep one shared Strata Muse Glimmer 1.5 30B profile,
-xhigh effort and the qualified **maximum** context of 524,288 tokens. Record actual
+xhigh effort and a **maximum** context of 262,144 tokens. Record actual
 rendered input, active limits and observed use. Use [native admission](RUNTIME_SETUP.md#strata-workspace-profile)
 with one generation and up to two waiting across all projects. Read telemetry and
 respect the actual server decision. No extra queue, model copy or model switch.

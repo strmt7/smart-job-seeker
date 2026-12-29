@@ -78,7 +78,7 @@ class InstalledControlTests(unittest.TestCase):
             self.assertEqual([item.args[0]['sequence'] for item in send.call_args_list], [1, 2])
 
     def test_turn_size_includes_one_newline(self):
-        self.assertEqual(strata.TURN_FRAME_BYTES, 8 * control.MUSE_CONTEXT)
+        self.assertEqual(strata.TURN_FRAME_BYTES, 8 * control.PROFILE_CONTEXT)
         with patch.object(sys, 'stdin') as stdin:
             for extra in (0, 1):
                 maximum = strata.TURN_FRAME_BYTES
@@ -91,9 +91,9 @@ class InstalledControlTests(unittest.TestCase):
                     self.assertEqual(len(strata.receive(turn=True)['prompt']), maximum - len(b'{"prompt":""}\n'))
 
     def test_only_tokenization_can_return_a_context_sized_list_of_ids(self):
-        count = control.MUSE_CONTEXT - strata.OUTPUT
+        count = control.PROFILE_CONTEXT - strata.OUTPUT
         data = json.dumps(dict(tokens=[123456] * count, count=count,
-                               max_model_len=control.MUSE_CONTEXT, token_strs=None)).encode()
+                               max_model_len=control.PROFILE_CONTEXT, token_strs=None)).encode()
         self.assertGreater(len(data), 2**20)
         owner = self.owner()
         with patch.object(control.http.client, 'HTTPConnection') as connect:
@@ -107,12 +107,12 @@ class InstalledControlTests(unittest.TestCase):
             result = control.post(*args, '/tokenize', {'prompt': 'Αθήνα'})
             self.assertEqual(client.request.call_args.kwargs['body'], '{"prompt":"Αθήνα"}'.encode())
             self.assertEqual(control.prompt_evidence(strata, result, False, control.MUSE)[:2], (count, 0))
-            self.assertEqual(strata.generation_budget(count, False, control.MUSE_CONTEXT), strata.OUTPUT)
+            self.assertEqual(strata.generation_budget(count, False, control.PROFILE_CONTEXT), strata.OUTPUT)
             with self.assertRaisesRegex(ValueError, 'frame budget'):
                 control.post(*args, '/v1/chat/completions', {})
             response.read.assert_called_once()
             response.length = None
-            data = b' ' * (8 * control.MUSE_CONTEXT + 2048)
+            data = b' ' * (8 * control.PROFILE_CONTEXT + 2048)
             with self.assertRaisesRegex(ValueError, 'frame budget'):
                 control.post(*args, '/tokenize', {})
             data = b'{"ok":true}'
@@ -125,9 +125,9 @@ class InstalledControlTests(unittest.TestCase):
         owner = self.owner()
         waiting, interrupted = threading.Event(), threading.Event()
         work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
-        replies = iter([dict(work=work), dict(model=control.MUSE, cache_max_tokens=control.MUSE_CONTEXT,
+        replies = iter([dict(work=work), dict(model=control.MUSE, cache_max_tokens=control.PROFILE_CONTEXT,
                                              loaded=True),
-                        dict(tokens=[123], count=1, max_model_len=control.MUSE_CONTEXT)])
+                        dict(tokens=[123], count=1, max_model_len=control.PROFILE_CONTEXT)])
 
         def available():
             return (12 * strata.GIB, (7 if waiting.is_set() else 32) * strata.GIB, 64 * strata.GIB)
@@ -243,13 +243,13 @@ class InstalledControlTests(unittest.TestCase):
                 guard.check()
 
     def test_counts_are_exact_and_fit_the_selected_context(self):
-        for ids, count in [([1], True), ([1], 1.0), ([1] * (control.MUSE_CONTEXT + 1), control.MUSE_CONTEXT + 1)]:
+        for ids, count in [([1], True), ([1], 1.0), ([1] * (control.PROFILE_CONTEXT + 1), control.PROFILE_CONTEXT + 1)]:
             with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'rendered context'):
-                control.prompt_evidence(strata, dict(tokens=ids, count=count, max_model_len=control.MUSE_CONTEXT),
+                control.prompt_evidence(strata, dict(tokens=ids, count=count, max_model_len=control.PROFILE_CONTEXT),
                                         False, control.MUSE)
 
     def test_muse_image_continuation_matches_only_the_verified_channel_boundary(self):
-        markers = dict(tokens=[328, 19669, 200023, 200007, 328, 76976, 200023], count=7, max_model_len=524288)
+        markers = dict(tokens=[328, 19669, 200023, 200007, 328, 76976, 200023], count=7, max_model_len=262_144)
 
         def verify(limit, reasoning, count, generated, pixels=988, model=control.MUSE):
             def send(route, data):
@@ -274,6 +274,15 @@ class InstalledControlTests(unittest.TestCase):
         for change in (dict(tokens=[10]*7), dict(count=6), dict(max_model_len=65536)):
             with patch.dict(markers, change), self.assertRaises(ValueError):
                 verify(1024, 512, 2153, 549)
+
+    def test_context_comes_from_one_native_setting_on_each_registration(self):
+        for model, flag in [(control.MUSE, '--ctx'), (control.MODEL, '--max-context')]:
+            valid = [flag, '262144']
+            self.assertEqual(control.saved_context(dict(model_name=model, args=['--other', *valid])), '262144')
+            for invalid in [None, [], [flag], [flag, 262144], [flag, '524288'], [flag, '65536'],
+                            valid + valid, ['--context', '262144'], valid + ['--max-ctx=8192']]:
+                with self.subTest(model=model, args=invalid), self.assertRaisesRegex(ValueError, '262,144'):
+                    control.saved_context(dict(model_name=model, args=invalid))
 
     def test_installed_mtp_modes_respect_explicit_selection(self):
         auto = dict(qwen4_mtp_mode='auto', drafting='auto')
@@ -307,12 +316,12 @@ class InstalledControlTests(unittest.TestCase):
                 control.answer(body, 30, 7, 16)
 
     def test_image_tokens_are_ordered_and_bound_to_the_actual_context(self):
-        def verify(ids, image=True, context=65536):
+        def verify(ids, image=True, context=control.PROFILE_CONTEXT):
             return control.prompt_evidence(strata, dict(tokens=ids, count=len(ids), max_model_len=context), image)
         valid = [1, 248053, 248056, 248056, 248054, 8]
         self.assertEqual(verify(valid)[:2], (6, 2))
         self.assertEqual(verify([10, 11], False)[:2], (2, 0))
-        for args in [(valid, False), (valid, True, 32768), ([1],), (valid + valid,),
+        for args in [(valid, False), (valid, True, 524_288), (valid, True, 32768), ([1],), (valid + valid,),
                      ([248053, 248056, 248054, 248056],), ([248053] + [248056]*1025 + [248054],)]:
             with self.assertRaises(ValueError):
                 verify(*args)
@@ -365,7 +374,7 @@ class InstalledControlTests(unittest.TestCase):
 
     def test_warm_capacity_needs_real_headroom_and_is_rechecked_before_generation(self):
         work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
-        status = dict(model=control.MUSE, cache_max_tokens=524288, vision=dict(available=True), loaded=True)
+        status = dict(model=control.MUSE, cache_max_tokens=262_144, vision=dict(available=True), loaded=True)
         send = {'/v1/status': status, '/v1/telemetry': dict(work=work)}.__getitem__
 
         def check(free=12, commit=32):
@@ -485,7 +494,7 @@ class StrataProtocolTests(unittest.TestCase):
                     'document_sha256': hashlib.sha256(source.encode()).hexdigest()}
         review = dict(admitted, status='complete', truncated=False, failed_sections=0, rejected_excerpts=0,
                       excerpts=source.splitlines(), inference=dict(
-                          engine='Strata', model='Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS', context_tokens=524288,
+                          engine='Strata', model='Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS', context_tokens=262_144,
                           reasoning_effort='xhigh', reasoning_present=True, stopped=True,
                           verified_completions=1, frames=[{'task': 'document_excerpts'}]))
 
@@ -508,8 +517,8 @@ class StrataProtocolTests(unittest.TestCase):
     def test_workspace_grade_binds_both_frames_and_rejects_lost_exit(self):
         image = search.digest(search.REPO / 'apps/web_app/tests/fictional-form.png')
         status = {'engine': 'Strata', 'model': 'Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS',
-                  'requested_context_tokens': 524288, 'last_check': None, 'checking': False}
-        result = dict(engine='Strata', model=status['model'], context_tokens=524288, backend='HIP',
+                  'requested_context_tokens': 262_144, 'last_check': None, 'checking': False}
+        result = dict(engine='Strata', model=status['model'], context_tokens=262_144, backend='HIP',
                       reasoning_effort='xhigh', reasoning_present=True, stopped=True,
                       vision_verified=True, verified_completions=2, invalid_completions=0,
                       image_tokens=16, frames=[{'sequence': 1, 'task': 'workspace_probe'},
@@ -1374,9 +1383,10 @@ class StrataProtocolTests(unittest.TestCase):
     def test_muse_prompt_binds_the_projector_grid_and_one_image_placeholder(self):
         png = (search.REPO / 'apps/web_app/tests/fictional-form.png').read_bytes()
         self.assertEqual(control.muse_grid(png), 660)
-        reply = dict(count=3, tokens=[15, 200092, 34], max_model_len=524288)
+        reply = dict(count=3, tokens=[15, 200092, 34], max_model_len=262_144)
         self.assertEqual(control.prompt_evidence(strata, reply, True, control.MUSE, 660)[:2], (664, 660))
-        for update in (dict(tokens=[1, 2, 3]), dict(tokens=[200092, 200092, 3]), dict(max_model_len=65536)):
+        for update in (dict(tokens=[1, 2, 3]), dict(tokens=[200092, 200092, 3]),
+                       dict(max_model_len=524_288), dict(max_model_len=65536)):
             with self.assertRaises(ValueError):
                 control.prompt_evidence(strata, {**reply, **update}, True, control.MUSE, 660)
 

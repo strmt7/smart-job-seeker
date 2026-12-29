@@ -76,13 +76,13 @@ const context = {
   assert.match(info.textContent, /incomplete/);
   assert.ok(buttons.every(button => !button.disabled));
   assert.equal(store.size, 0);
-  Object.assign(nativeStatus,{engine:'Strata',model:'Muse-Glimmer',display_name:'Muse Glimmer 1.5 30B',requested_context_tokens:524288});
+  Object.assign(nativeStatus,{engine:'Strata',model:'Muse-Glimmer',display_name:'Muse Glimmer 1.5 30B',requested_context_tokens:262144});
   await context.refreshNativeRuntimeStatus();
-  assert.match(nativeInfo.textContent, /Muse Glimmer.*Strata.*requested maximum.*524,288.*xhigh/);
+  assert.match(nativeInfo.textContent, /Muse Glimmer.*Strata.*requested maximum.*262,144.*xhigh/);
   assert.ok(fileControls.every(control => control.hidden));
   assert.equal(fileControls[1].disabled, true);
   assert.doesNotMatch(nativeInfo.textContent, /Last check/);
-  reply = {engine:'Strata',model:'Muse-Glimmer',backend:'HIP',connection:'owned',listener_closed:true,admission_limit:3,context_tokens:524288,stopped:true,vision_verified:true,
+  reply = {engine:'Strata',model:'Muse-Glimmer',backend:'HIP',connection:'owned',listener_closed:true,admission_limit:3,context_tokens:262144,stopped:true,vision_verified:true,
     verified_completions:2,reasoning_effort:'xhigh',reasoning_present:true,image_tokens:38};
   await buttons[0].click();
   assert.equal(calls.at(-2)[1].engine, 'Strata');

@@ -557,7 +557,10 @@ fn shared_muse_preparation_survives_disconnected_client() {
         let receipt = &draft["inference"];
         assert_eq!(receipt["connection"], "shared");
         assert_eq!(receipt["reasoning_effort"], "xhigh");
-        assert_eq!(receipt["context_tokens"], 524288);
+        assert_eq!(
+            receipt["context_tokens"],
+            crate::strata_runtime::CONTEXT_TOKENS
+        );
         assert_eq!(receipt["admission_limit"], 3);
         assert_eq!(receipt["backend"], "HIP");
         assert_eq!(receipt["listener_closed"], false);

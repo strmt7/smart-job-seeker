@@ -109,12 +109,22 @@ drafter, tokenizer, template and CPU projector are checked locally.
 Use a single Strata instance per computer. For multiple projects, start the
 named Muse profile through Strata Control before using the workspace.
 The saved offline profile must use the registered loopback port, one serving
-slot, `max_queue=2` and a 524,288-token maximum. The workspace checks the
+slot, `max_queue=2` and a 262,144-token maximum (256K). The workspace checks the
 listener, user, executable, launch arguments and live service identity.
 It checks server admission before each turn and reports a busy server at
 three total reservations. Strata handles competing arrivals. A shared
 server remains available when the workspace closes. The tested profile
 unloads idle weights after 900 seconds and can reload on demand.
+
+Set the maximum in Strata's saved model settings. The installed Glimmer
+engine uses `--ctx 262144`. The independent Qwen4 Compact registration
+uses `--max-context 262144`. Validate the effective launch plan and
+verify the loaded model's reported capacity. A profile name or a chat
+output limit does not establish capacity. Keep existing identifiers when
+other clients use them. Strata Desktop stores its registrations per Windows
+account. Clients using the same service share its live settings. A separate
+account or another registration can have different settings. See the
+[profile and runtime checks](g1/STRATA_CONTEXT_2026-12-29.md).
 
 Count all clients, including other projects, using the live
 `work.admission_reserved` value from `/v1/telemetry`. The workspace sends

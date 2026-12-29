@@ -154,7 +154,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   and stored selections. Never switch models to hide a failure. Keep the
   architecture generic. See the [runtime contract](docs/RUNTIME_SETUP.md#strata-workspace-profile)
   and [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check).
-  Check native rendering, actual context, xhigh reasoning and real text, vision
+  Verify a 262,144-token maximum in the saved Strata settings and live service.
+  Check native rendering, actual use, xhigh reasoning and real text, vision
   and tool responses separately. Run GPU checks apart from other GPU workloads
   and builds. Report transcription, native agreement and completed journeys separately.
 - **Sharing Strata.** Reuse the verified local instance. One model copy, one

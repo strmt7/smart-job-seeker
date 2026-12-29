@@ -17,7 +17,7 @@ MAX_IMAGE_TOKENS = 1024
 CONTROL_FRAME_BYTES = 256 * 1024
 # Mirror the Rust turn envelope, including its terminating newline. This is
 # a transport ceiling, never an estimate of how many tokens a prompt uses.
-TURN_FRAME_BYTES = 524288 * 8
+TURN_FRAME_BYTES = 262_144 * 8
 OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history', 'rehearsal', 'workspace', 'workspace_text')
 IMAGE_TASKS = ('vision', 'rehearsal', 'workspace')
 GIB = 1024**3

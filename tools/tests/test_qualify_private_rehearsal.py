@@ -165,7 +165,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                                                source_kind='fictional'))
             assets = launcher.strata_assets()
             base_grade = dict(development_only=True, model_engine='Strata', model_digest=assets['weights_sha256'],
-                              projector_digest=assets['vision_sha256'], context_length=524288,
+                              projector_digest=assets['vision_sha256'], context_length=262_144,
                               runtime_profile_digest='a' * 64, reasoning_effort='xhigh', verified_completions=4)
             paths = {'SJS_STRATA_INSTALL': directory}
 

@@ -14,8 +14,8 @@ const nativeStart = source.indexOf('function nativeRuntimeStatusText(');
 const nativeEnd = source.indexOf('let nativeStatusRequest', nativeStart);
 assert.ok(nativeStart >= 0 && nativeEnd > nativeStart);
 const formatNative = vm.runInNewContext(`${source.slice(nativeStart, nativeEnd)}; nativeRuntimeStatusText`);
-const strata = formatNative({engine:'Strata', model:'Fixture', requested_context_tokens:524288});
-assert.match(strata, /Fixture.*Strata.*requested maximum.*524,288 tokens.*xhigh/);
+const strata = formatNative({engine:'Strata', model:'Fixture', requested_context_tokens:262144});
+assert.match(strata, /Fixture.*Strata.*requested maximum.*262,144 tokens.*xhigh/);
 assert.doesNotMatch(strata, /verified|connected|loaded/);
 const nativeCheck = {display_name:'Fixture', requested_context_tokens:65536, last_check:{
   checked_at:1, result:{context_tokens:65536, device:'Vulkan0', reasoning_effort:'xhigh', verified_completions:2}

@@ -11,7 +11,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream};
 use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
 
-pub(crate) const CONTEXT_TOKENS: u32 = 524_288;
+pub(crate) const CONTEXT_TOKENS: u32 = 262_144;
 const GIB: u64 = 1024u64.pow(3);
 const MIB: u64 = 1024u64.pow(2);
 

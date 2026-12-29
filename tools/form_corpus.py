@@ -615,7 +615,7 @@ def model_evidence(admission):
 
 # Independent pins for the development grader. Never import or execute the worker here.
 MUSE_MODEL = 'Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS'
-MUSE_CONTEXT = 524288
+MUSE_CONTEXT = 262_144
 STRATA_PROFILE = {
     'engine': 'Strata', 'version': '0.1.97', 'control_version': '0.1.97', 'backend': 'HIP',
     'vision_device': 'cpu', 'model': MUSE_MODEL, 'context_tokens': MUSE_CONTEXT,

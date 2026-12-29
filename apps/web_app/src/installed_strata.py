@@ -24,10 +24,12 @@ import time
 from local_model_worker import reader, root, under
 
 MODEL = 'qwen4-35b-a3b-compact'
-MUSE_CONTEXT = 524288
+# The two installed profiles have the same maximum. The standalone
+# historical Lite pipe in strata_runtime.py has a different protocol.
+PROFILE_CONTEXT = 262_144
 # Control returns numeric token IDs in a JSON array. Allow six decimal
 # digits and a comma and space per ID, with room for the response metadata.
-TOKEN_FRAME_BYTES = 8 * MUSE_CONTEXT + 1024
+TOKEN_FRAME_BYTES = 8 * PROFILE_CONTEXT + 1024
 MUSE = 'glimmer-gsq-rco-iq3_xxs'
 MUSE_WEIGHTS = ('Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf', 12627774976,
                 '744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762')
@@ -122,12 +124,25 @@ def verify_muse_component(component, build):
         raise ValueError('The installed Glimmer engine does not match Strata Control')
 
 
+def saved_context(cfg):
+    """Use only the model's native context argument, without a client override."""
+    flag = '--ctx' if cfg['model_name'] == MUSE else '--max-context'
+    args = cfg.get('args')
+    switches = {'--ctx', '--max-ctx', '--context', '--max-context', '--capacity'}
+    if (isinstance(args, list) and all(isinstance(item, str) for item in args)
+            and [arg for arg in args if arg.partition('=')[0] in switches] == [flag]
+            and args[-1] != flag and (value := argument(args, flag)) == str(PROFILE_CONTEXT)):
+        return value
+    raise ValueError(f'Set the saved Strata context to {PROFILE_CONTEXT:,} tokens and reload the model')
+
+
 def prepare_muse(api, stack, cfg, directory, control, images, build):
     """Resolve the registered HIP shape and hold the original GGUF, drafter and optional projector."""
     if cfg.get('arch') != 'muse-glimmer' or cfg.get('exe') != 'component:strata-glimmer':
         raise ValueError('Expected the Muse Glimmer HIP component')
     if not build:
         raise ValueError('Missing verified Muse build')
+    context = saved_context(cfg)
     engine = root(directory.parent / 'components/shapes/glimmer/engine'
                   / (build['version'] + '-windows-x86_64-hip'))
     component = verify_engine(api, stack, engine, build['manifest_sha256'])
@@ -146,7 +161,7 @@ def prepare_muse(api, stack, cfg, directory, control, images, build):
         return plain(api.hold(stack, path.parent, *artifact))
 
     draft = checked_file('--draft', DFLASH)
-    args = ['--model', checked_file('--model', MUSE_WEIGHTS), '--ctx', str(MUSE_CONTEXT),
+    args = ['--model', checked_file('--model', MUSE_WEIGHTS), '--ctx', context,
             '--parallel', '1', '--kv', 'q8_0', '--draft', draft, '--elastic', '1', '--kv-init', '4096']
     profile = dict(exe=plain(engine / 'strata-glimmer.exe'), cwd=plain(control), model_name=MUSE,
                    family='glimmer', arch='muse-glimmer', backend='hip', tokenizer=plain(tokenizer),
@@ -194,6 +209,7 @@ def prepare(api, request, stack, images, psutil):
     if (cfg.get('model_name') != MODEL or cfg.get('arch') != 'qwen4exp_q4_lite'
             or cfg.get('exe') != 'component:strata-q4-lite'):
         raise ValueError('Select the Strata Qwen4 Compact HIP profile with automatic MTP and Loop off')
+    context = saved_context(cfg)
     vision = cfg['vision']
     engine = local_file(vision['exe']).parent
     verify_engine(api, stack, engine, MANIFEST)
@@ -237,7 +253,7 @@ def prepare(api, request, stack, images, psutil):
         result['vision'] = dict(exe=plain(engine / 'strata-vision.exe'),
                                 mmproj=plain(base / PROJECTOR[0]), model=plain(native),
                                 gpu=False, max_tokens=api.MAX_IMAGE_TOKENS)
-    result['args'] = args + ['--spec', '2', '--max-context', str(api.CONTEXT),
+    result['args'] = args + ['--spec', '2', '--max-context', context,
                              '--vram-reserve-mib', str(request['reserve_mib'])]
     return result, port, shared
 
@@ -415,9 +431,8 @@ def muse_renderer(profile):
 def prompt_evidence(api, result, image, model=MODEL, patches=0):
     """Verify the actual rendered context and one ordered image expansion."""
     ids = result['tokens']
-    context = MUSE_CONTEXT if model == MUSE else api.CONTEXT
-    if (result.get('max_model_len') != context or not isinstance(ids, list)
-            or not 1 <= len(ids) <= context or type(result.get('count')) is not int or result['count'] != len(ids)
+    if (result.get('max_model_len') != PROFILE_CONTEXT or not isinstance(ids, list)
+            or not 1 <= len(ids) <= PROFILE_CONTEXT or type(result.get('count')) is not int or result['count'] != len(ids)
             or any(type(i) is not int or not 0 <= i < (202048 if model == MUSE else 248320) for i in ids)):
         raise ValueError('Strata did not confirm the rendered context')
     digest = hashlib.sha256(json.dumps(ids, separators=(',', ':')).encode()).hexdigest()
@@ -451,12 +466,12 @@ def muse_continuation(send, size, limit, reasoning, generated, reported):
     markers = send('/tokenize', {'prompt': ' to=self<|message|><|eom|> to=user<|message|>',
                                  'parse_special': True})
     ids = markers.get('tokens')
-    if (markers.get('max_model_len') != MUSE_CONTEXT or markers.get('count') != 7
+    if (markers.get('max_model_len') != PROFILE_CONTEXT or markers.get('count') != 7
             or ids != [328, 19669, 200023, 200007, 328, 76976, 200023]):
         return False
     # The first closing token is already part of Control's reasoning count.
     prefix = reasoning + len(ids) - 1
-    return reported == size + prefix and prefix + 3 <= generated and size + generated <= MUSE_CONTEXT
+    return reported == size + prefix and prefix + 3 <= generated and size + generated <= PROFILE_CONTEXT
 
 
 def answer(body, size, pixels, limit, model=MODEL, *, send=None):
@@ -518,8 +533,7 @@ def turn(api, task, directory, send, prompt, name, marker, model=MODEL, render=N
     token_input = {'prompt': render(payload), 'parse_special': True} if patches else payload
     size, pixels, digest = prompt_evidence(api, send('/tokenize', token_input), bool(name), model, patches)
     del token_input
-    limit = api.generation_budget(size - pixels + int(bool(name)), bool(name),
-                                  MUSE_CONTEXT if model == MUSE else api.CONTEXT)
+    limit = api.generation_budget(size - pixels + int(bool(name)), bool(name), PROFILE_CONTEXT)
     payload['max_tokens'] = limit
     content, timing = answer(send('/v1/chat/completions', payload), size, pixels, limit, model, send=send)
     return lambda: api.parse_final(content, task), timing, None, size, digest
@@ -600,8 +614,7 @@ def check_capacity(api, send, model, images, budget):
     if not queue_room(send('/v1/telemetry')['work']):
         raise ValueError('Strata is busy with three tasks. Try again when a task finishes')
     status = send('/v1/status')
-    context = MUSE_CONTEXT if model == MUSE else api.CONTEXT
-    if (status['model'] != model or status['cache_max_tokens'] != context
+    if (status['model'] != model or status['cache_max_tokens'] != PROFILE_CONTEXT
             or type(status.get('loaded')) is not bool
             or (images and status['vision']['available'] is not True)):
         raise ValueError('Unexpected effective Strata profile or vision support')
@@ -682,7 +695,6 @@ def run(api, request, first):
         if shared != shared_owner(psutil, port, request['installed']):
             raise ValueError('Strata listener changed during file verification. Check the active profile.')
         muse = profile['model_name'] == MUSE
-        context = MUSE_CONTEXT if muse else api.CONTEXT
         render = muse_renderer(profile) if muse and images else None
         before = api.available()
 
@@ -756,7 +768,7 @@ def run(api, request, first):
         identity.update(vision_sha256=(MUSE_PROJECTOR if muse else PROJECTOR)[2], vision_device='cpu')
     return {'inference': {
         'engine': 'Strata', **identity,
-        'backend': 'HIP', 'context_tokens': context, 'reasoning_effort': 'xhigh',
+        'backend': 'HIP', 'context_tokens': PROFILE_CONTEXT, 'reasoning_effort': 'xhigh',
         'reasoning_present': True, 'sampling': {'temperature': 0}, **stats,
         'ram_budget_gib': budget, **api.memory_receipt(before), 'vram_reserve_mib': request['reserve_mib'],
         'initial_free_ram': before[0], 'initial_free_commit': before[1],
