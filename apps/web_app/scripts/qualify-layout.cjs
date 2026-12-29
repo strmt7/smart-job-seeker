@@ -870,6 +870,36 @@ async function checkSavedEmailDownload(address) {
     await page.locator('#display-density input[value="relaxed"]').check();
     await page.locator('#job-list-options').click();
     await page.locator('#settings-list').waitFor({ state: 'visible' });
+    const listView = name => page.locator('[data-list-view="' + name + '"]');
+    await page.setViewportSize({width:246,height:844});
+    await settle();
+    const shortLabels = await page.locator('.mobile-workspace-switch button, .list-jumps button')
+      .evaluateAll(buttons => buttons.length === 6 && buttons.every(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return range.getClientRects().length === 1 && button.scrollWidth <= button.clientWidth + 1;
+      }));
+    if (!shortLabels) throw Error('A shortcut label wrapped or overflowed at the narrowest width');
+    await page.setViewportSize({width:1440,height:900});
+    await settle();
+    await page.locator('#display-titles').check();
+    await page.locator('#display-duplicatetools').check();
+    await listView('compare').click();
+    await listView('dates').click();
+    if (await page.locator('#jobs .score:visible').count() ||
+        await page.locator('#jobs .job-facts time:visible').count() !== 4)
+      throw Error('Date view did not show the expected job dates');
+    await page.locator('#undo-view').click();
+    if (await listView('compare').getAttribute('aria-pressed') !== 'true' ||
+        !(await page.locator('#display-titles').isChecked()) ||
+        !(await page.locator('#display-duplicatetools').isChecked()) ||
+        await page.locator('#jobs .list-source:visible').count() !== jobs.length)
+      throw Error('Undo changed the layout, job menu or previous list view');
+    await page.locator('[data-jump="list-menu"]').click();
+    await page.locator('#list-menu:focus').waitFor();
+    await page.locator('#reset-list').click();
+    if (await page.locator('#display-titles').isChecked())
+      throw Error('The job list reset left enlarged titles on');
     for (const id of ['source', 'posted', 'seen', 'lastseen', 'boldcompany', 'stacked', 'listingtools', 'formtools', 'copytools', 'duplicatetools'])
       await page.locator('#display-' + id).check();
     for (const id of ['scores', 'stages', 'availability', 'dividers', 'remote'])

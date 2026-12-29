@@ -74,16 +74,31 @@
     paper: ['plain', 'warm', 'cool'],
   };
   const choices = { ...appearance, ...reading };
-  const listDefaults = Object.freeze({
+  const menuDefaults = Object.freeze({ icons: true, contrast: false });
+  // Views affect only the visible facts. Layout, filters and tool choices are independent.
+  const listViews = {
+    overview: ['stages', 'remote'],
+    compare: ['scores', 'availability', 'stages', 'remote', 'source'],
+    dates: ['availability', 'posted', 'seen', 'lastseen'],
+  };
+  const facts = Object.freeze({
     scores: true, availability: true, stages: true,
-    source: false, posted: false, seen: false, lastseen: false,
-    boldcompany: false, stacked: false, dividers: true, remote: true,
+    source: false, posted: false, seen: false, lastseen: false, remote: true,
+  });
+  const listDefaults = Object.freeze({
+    ...facts, titles: false, stripes: false, outline: false,
+    boldcompany: false, stacked: false, dividers: true,
     listingtools: false, formtools: false, copytools: false, duplicatetools: false,
   });
-  const indicators = Object.keys(listDefaults);
+  const indicators = [...Object.keys(menuDefaults), ...Object.keys(listDefaults)];
+  /** Return only visibility switches, never candidate data or job state. */
+  function listView(key) {
+    if (!Object.hasOwn(listViews, key)) return null;
+    return Object.fromEntries(Object.keys(facts).map(name => [name, listViews[key].includes(name)]));
+  }
   const displayDefaults = () => ({
     ...Object.fromEntries(Object.entries(choices).map(([key, values]) => [key, values[0]])),
-    ...listDefaults,
+    ...menuDefaults, ...listDefaults,
   });
   /**
    * Reads supported display preferences from the supplied storage adapter.
@@ -94,7 +109,7 @@
     const result = displayDefaults();
     try {
       const raw = storage.getItem(displayKey);
-      if (!raw || raw.length > 512) return result;
+      if (!raw || raw.length > 640) return result;
       const saved = JSON.parse(raw);
       for (const [key, values] of Object.entries(choices)) {
         if (values.includes(saved?.[key])) result[key] = saved[key];
@@ -266,7 +281,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports)
-    module.exports = { readSizes, splitSize, readDisplay, setupJobTools, matchesSetting };
+    module.exports = { readSizes, splitSize, readDisplay, setupJobTools, matchesSetting, listView };
   if (!root.document) return;
   const document = root.document;
   const notices = [...document.querySelectorAll('#layout-preferences-status, #list-preferences-status, #reading-preferences-status')]
@@ -507,15 +522,54 @@
   const radios = [...document.querySelectorAll('.display-choice input[type=radio]')]
     .map(control => [control.name.replace(/^display-/, ''), control]);
   const switches = indicators.map(key => [key, document.getElementById('display-' + key)]);
+  const views = [...document.querySelectorAll('[data-list-view]')];
+  const undo = document.getElementById('undo-view');
+  const feedback = document.getElementById('view-feedback');
+  let previousFacts;
+  function showView() {
+    for (const button of views) {
+      const values = listView(button.dataset.listView);
+      const selected = values && Object.entries(values).every(([key, value]) => display[key] === value);
+      button.setAttribute('aria-pressed', String(Boolean(selected)));
+    }
+    if (undo) undo.hidden = !previousFacts;
+  }
   const applyDisplay = (save = false) => {
     for (const [key, value] of Object.entries(display)) {
       document.documentElement.dataset[key] = String(value);
     }
     for (const [key, radio] of radios) radio.checked = display[key] === radio.value;
     for (const [key, control] of switches) if (control) control.checked = display[key];
+    showView();
     if (save) writePreference(displayKey, JSON.stringify(display));
     schedule();
   };
+  for (const button of views) {
+    button.addEventListener('click', () => {
+      const values = listView(button.dataset.listView);
+      if (!values || button.getAttribute('aria-pressed') === 'true') return;
+      previousFacts = Object.fromEntries(Object.keys(facts).map(key => [key, display[key]]));
+      Object.assign(display, values);
+      applyDisplay(true);
+      feedback.textContent = 'List view changed.';
+    });
+  }
+  undo?.addEventListener('click', () => {
+    if (!previousFacts) return;
+    const active = views.find(button => button.getAttribute('aria-pressed') === 'true');
+    Object.assign(display, previousFacts);
+    previousFacts = null;
+    applyDisplay(true);
+    feedback.textContent = 'Previous view restored.';
+    active?.focus({ preventScroll: true });
+  });
+  for (const shortcut of document.querySelectorAll('.list-jumps [data-jump]')) {
+    shortcut.addEventListener('click', () => {
+      const heading = document.getElementById(shortcut.dataset.jump);
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }
   for (const [key, radio] of radios) {
     radio.addEventListener('change', () => {
       if (!radio.checked || !choices[key]?.includes(radio.value)) return;
@@ -525,12 +579,21 @@
   }
   for (const [key, control] of switches) {
     control?.addEventListener('change', () => {
+      if (Object.hasOwn(facts, key)) {
+        previousFacts = null;
+        if (feedback) feedback.textContent = '';
+      }
       display[key] = control.checked;
       applyDisplay(true);
     });
   }
-  for (const [id, group] of Object.entries({display: appearance, reading, list: listDefaults})) {
+  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults };
+  for (const [id, group] of Object.entries(groups)) {
     document.getElementById('reset-' + id)?.addEventListener('click', () => {
+      if (id === 'list') {
+        previousFacts = null;
+        if (feedback) feedback.textContent = '';
+      }
       const defaults = displayDefaults();
       for (const key of Object.keys(group)) display[key] = defaults[key];
       applyDisplay(true);

@@ -123,7 +123,7 @@
 <p id="settings-matches" role="status" hidden></p>
 <div class="settings-group"><h3>Workspace</h3>
 <a href="#settings-interface" data-topics="appearance color colour theme accent text size font spacing motion animation panels reset"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4A2 2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8ZM7 12h.2M9 8h.2M14 7h.2M17 10h.2"/></svg>Appearance</a>
-<a href="#settings-list" data-topics="job list view scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work menu options shortcuts listing links application page duplicates copy snapshot prepare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
+<a href="#settings-list" data-topics="job list view overview compare check dates scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work menu options shortcuts listing links application page duplicates copy snapshot prepare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
 <a href="#settings-reading" data-topics="reading font typeface line spacing width column letters background paper text"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reading</a>
 </div>
 <div class="settings-group"><h3>Files &amp; email</h3>
@@ -164,13 +164,37 @@
 <label><input type="radio" name="display-motion" value="smooth"><span>Smooth</span></label>
 </div></div>
 </div>
+<label class="display-row display-toggle">
+  <span><strong id="display-icons-title">Menu icons</strong><small id="display-icons-note">Show icons next to workspace and settings labels.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-icons-title" aria-describedby="display-icons-note" id="display-icons" checked>
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-contrast-title">Darker borders</strong><small id="display-contrast-note">Make it easier to tell fields and sections apart.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-contrast-title" aria-describedby="display-contrast-note" id="display-contrast">
+</label>
 <div class="display-reset"><button id="reset-panel-sizes" type="button" class="button-secondary">Reset panel sizes</button><button type="button" class="button-secondary" id="reset-display">Restore appearance</button></div>
 <p class="footnote">Drag a divider to resize a panel. Double-click to reset it.</p></section>
 <section id="settings-list" tabindex="-1" hidden><h2>Job list</h2>
-<p id="list-preferences-status" class="footnote" role="status">Choose what appears in your list. Changes stay in this tab.</p>
-<h3>Layout</h3>
+<p id="list-preferences-status" class="footnote" role="status">Changes stay in this tab. Your filters and saved jobs won’t change.</p>
+<div class="list-views" role="group" aria-label="Job list views">
+<button type="button" class="button-secondary" data-list-view="overview"><strong>Overview</strong><small>Stage and remote work</small></button>
+<button type="button" class="button-secondary" data-list-view="compare"><strong>Compare jobs</strong><small>Scores, source and stage</small></button>
+<button type="button" class="button-secondary" data-list-view="dates"><strong>Check dates</strong><small>Posted, first and last seen</small></button>
+</div>
+<div class="view-feedback"><span role="status" id="view-feedback"></span><button type="button" class="button-secondary" id="undo-view" hidden>Undo</button></div>
+<nav class="list-jumps" aria-label="Job list settings">
+<button type="button" data-jump="list-layout">Layout</button>
+<button type="button" data-jump="list-details">Details</button>
+<button type="button" data-jump="list-dates">Dates</button>
+<button type="button" data-jump="list-menu">Job menu</button>
+</nav>
+<h3 id="list-layout" tabindex="-1">Layout</h3>
 <label class="display-row display-toggle">
-  <span><strong id="list-boldcompany-title">Bold company names</strong><small id="list-boldcompany-note">Highlight the employer under each title.</small></span>
+  <span><strong id="display-titles-title">Larger job titles</strong><small id="display-titles-note">Increase the title size without enlarging the rest of the list.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-titles-title" aria-describedby="display-titles-note" id="display-titles">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-boldcompany-title">Bold company names</strong><small id="list-boldcompany-note">Make employers easier to spot.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-boldcompany-title" aria-describedby="list-boldcompany-note" id="display-boldcompany">
 </label>
 <label class="display-row display-toggle">
@@ -181,7 +205,15 @@
   <span><strong id="list-dividers-title">Row dividers</strong><small id="list-dividers-note">Show a line between jobs.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-dividers-title" aria-describedby="list-dividers-note" id="display-dividers" checked>
 </label>
-<h3>Job details</h3>
+<label class="display-row display-toggle">
+  <span><strong id="display-stripes-title">Alternate row colors</strong><small id="display-stripes-note">Shade every other row to help you follow the list.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-stripes-title" aria-describedby="display-stripes-note" id="display-stripes">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-outline-title">Outline the open job</strong><small id="display-outline-note">Add a border around the job you’re reading.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-outline-title" aria-describedby="display-outline-note" id="display-outline">
+</label>
+<h3 id="list-details" tabindex="-1">Job details</h3>
 <label class="display-row display-toggle">
   <span><strong id="list-scores-title">Scores</strong><small id="list-scores-note">Match scores and text overlap.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-scores-title" aria-describedby="list-scores-note" id="display-scores" checked>
@@ -198,13 +230,13 @@
   <span><strong id="list-remote-title">Remote work</strong><small id="list-remote-note">Show the work arrangement when the listing specifies one.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-remote-title" aria-describedby="list-remote-note" id="display-remote" checked>
 </label>
-<h3>Source and dates</h3>
+<h3 id="list-dates" tabindex="-1">Source and dates</h3>
 <label class="display-row display-toggle">
   <span><strong id="list-source-title">Source</strong><small id="list-source-note">The job board or link you saved.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-source-title" aria-describedby="list-source-note" id="display-source">
 </label>
 <label class="display-row display-toggle">
-  <span><strong id="list-posted-title">Posting date</strong><small id="list-posted-note">The date supplied by the employer or job board.</small></span>
+  <span><strong id="list-posted-title">Posting date</strong><small id="list-posted-note">When the employer or job board published the job.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-posted-title" aria-describedby="list-posted-note" id="display-posted">
 </label>
 <label class="display-row display-toggle">
@@ -216,8 +248,8 @@
   <input type="checkbox" role="switch" aria-labelledby="list-lastseen-title" aria-describedby="list-lastseen-note" id="display-lastseen">
 </label>
 <p class="footnote">Dates are shown in UTC when available.</p>
-<h3>More options</h3>
-<p class="footnote">Choose what opens when you click the three dots on a job. We’ll always show shared links and checks in progress.</p>
+<h3 id="list-menu" tabindex="-1">Job menu</h3>
+<p class="footnote">Choose which sections start open in the three-dot menu. Shared links and checks in progress always appear.</p>
 <label class="display-row display-toggle">
   <span><strong id="list-listingtools-title">Job listing</strong><small id="list-listingtools-note">View the original post or check for changes.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-listingtools-title" aria-describedby="list-listingtools-note" id="display-listingtools">

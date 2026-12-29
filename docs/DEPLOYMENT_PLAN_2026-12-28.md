@@ -62,6 +62,10 @@ and new page copies use the individual job listing. Next, independently
 label reused forms and similar openings across providers. Measure missed
 copies, wrong suggestions and review time before expanding these rules.
 
+[Job list views](g6/LIST_VIEWS_2026-12-29.md) passed headless source
+checks through eight widths. Repeat on the built app and check whether
+people can distinguish changing a view from changing an application stage.
+
 ## What remains
 
 | Area | Verified progress | Missing before deployment |
