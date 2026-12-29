@@ -345,6 +345,43 @@ fn measure_requirement_reach() {
     assert_eq!(reachable, cases.len());
 }
 
+/// Check how often the last qualification can be kept without the next
+/// role. Both inputs contain the same words. Only the separator changes.
+/// This measures selectable source boundaries, not model accuracy.
+#[test]
+#[ignore = "requires a digest-bound public posting snapshot"]
+fn measure_adjacent_role_boundaries() {
+    let cases = requirement_sample();
+    let mut flat = 0;
+    let mut blocks = 0;
+    let mut lost = 0;
+    for (_, _, text, required) in &cases {
+        let fits = |separator| {
+            let input = format!("{text}{separator}Assistant Curator at Example Museum. Maintain the museum collection.");
+            let (segments, clipped) = super::listing_description_segments(&input);
+            assert!(!clipped);
+            let Some(last) = segments.iter().position(|&(_, end)| end == text.len()) else {
+                return false;
+            };
+            let quote = &input[..input.floor_char_boundary(100.min(text.len()))];
+            let choice = serde_json::json!({"start":0,"end":last});
+            let selected = super::resolve_role_passage(&input, &segments, quote, &choice);
+            selected.is_some_and(|s| s == text && s.ends_with(required))
+        };
+        let before = fits(' ');
+        let after = fits('\n');
+        flat += usize::from(before);
+        blocks += usize::from(after);
+        lost += usize::from(before && !after);
+    }
+    println!(
+        "flat={flat} blocks={blocks} lost={lost} total={}",
+        cases.len()
+    );
+    assert_eq!(lost, 0);
+    assert_eq!(blocks, cases.len());
+}
+
 /// Probe only the selector and association check. A neighboring role is
 /// appended as a negative control. No URL, browser or form action is involved.
 #[test]
@@ -421,6 +458,14 @@ fn native_requirement_reach() {
     assert_eq!(results, [true, true]);
 }
 
+fn has_warning(job: &serde_json::Value, prefix: &str) -> bool {
+    job["extraction_warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str().is_some_and(|s| s.starts_with(prefix)))
+}
+
 /// Check a normalized text-only posting against independently chosen source lines.
 /// The input is a public board snapshot or a fictional example, never a live form.
 fn grade_text_case(
@@ -430,14 +475,20 @@ fn grade_text_case(
     paragraphs: &[&str],
     expected: &[usize],
 ) {
+    let separator = match std::env::var("WAYPOINT_LISTING_LAYOUT").as_deref() {
+        Ok("blocks") => "\n",
+        Err(std::env::VarError::NotPresent) | Ok("flat") => " ",
+        _ => panic!("Expected blocks or flat layout"),
+    };
+    println!("block_breaks={}", separator == "\n");
     let source = format!(
-        "{employer} {title} {}",
+        "{employer}{separator}{title}{separator}{}",
         paragraphs
             .iter()
             .copied()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(separator)
     );
     assert!(source.len() <= super::TEXT_SAMPLE_BYTES && !expected.is_empty());
     assert!(expected.iter().all(|&i| !paragraphs[i].is_empty()));
@@ -452,13 +503,44 @@ fn grade_text_case(
             .as_str()
             .is_some_and(|s| same_identity_text(s, text))
     };
+    // Report independent comparisons and offsets without logging actual job text.
+    for (key, reference) in [("title", title), ("employer", employer)] {
+        let actual = job[key].as_str().unwrap();
+        println!(
+            "{key}_match={} offset={:?} bytes={}/{} prefix={} contains={}",
+            matched(key, reference),
+            source.find(actual),
+            actual.len(),
+            reference.len(),
+            reference.starts_with(actual),
+            actual.contains(reference)
+        );
+    }
     let identity = matched("title", title) && matched("employer", employer);
+    let rivals = job["other_open_roles"].as_array().unwrap();
+    println!(
+        "other_roles={} count={} rejected={} aliases={} removed={} expanded={} missing={} mixed={}",
+        job["other_roles_status"],
+        rivals.len(),
+        job["rejected_role_suggestions"],
+        rivals
+            .iter()
+            .filter(|v| v.as_str().is_some_and(|s| title.contains(s)))
+            .count(),
+        has_warning(&job, "Description was omitted because it mentions"),
+        has_warning(&job, "This model-selected"),
+        has_warning(&job, "description was missing"),
+        has_warning(&job, "Description was omitted because its association")
+    );
+    for &i in expected {
+        println!("line={i} kept={}", description.contains(paragraphs[i]));
+    }
     let retained = expected
         .iter()
         .filter(|&&i| description.contains(paragraphs[i]))
         .count();
     println!("identity={identity} kind={} audit={} source={} description={} paragraphs={retained}/{} warnings={} verified={} minimum_free_ram={} stopped={} closed={}",job["page_kind"],job["employer_audit"]["status"],source.len(),description.len(),expected.len(),job["extraction_warnings"].as_array().unwrap().len(),receipt["verified_completions"],receipt["minimum_free_ram"],receipt["stopped"],receipt["listener_closed"]);
-    assert!(identity && source.contains(description));
+    assert!(identity && !description.is_empty() && source.contains(description));
     let saved = crate::manual_job::add_inspected(&mut ws, &job, crate::now(), None).unwrap();
     let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
     drop(ws);

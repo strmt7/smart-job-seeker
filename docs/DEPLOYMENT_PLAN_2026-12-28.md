@@ -40,9 +40,11 @@ its board copy from another opening. On the [text-only board page](g6/TEXT_LISTI
 Muse retained 3,286 bytes of exact source text after the change, up from
 189. In the [requirements check](g6/LISTING_REQUIREMENTS_2026-12-29.md)
 all 1,115 labeled sections now fit when selected correctly. Muse retained
-the Greek example but failed on the French posting. Trace identity and
-range failures independently before extending the corpus. Grade unrelated
-text separately. Next, label similar but distinct
+the Greek example but failed on the French posting. [Preserving block
+boundaries](g6/LISTING_BOUNDARIES_2026-12-29.md) made 851 more endings
+selectable without a second job. A local French capture kept all 33 lines.
+Repeat the paired model check with separate title, employer and range
+diagnostics. Grade unrelated text separately. Next, label similar but distinct
 openings and changed links across providers. Trace text-only and structured
 listings through browser capture and rendered comparison.
 Measure false suggestions, migration time and the cost of crowded searches.

@@ -4,9 +4,8 @@ use std::path::PathBuf;
 use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
 use waypoint_domain::Sha256Digest;
 
-#[test]
-#[ignore = "requires an isolated fictional listing and the registered Strata profile"]
-fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
+/// Launch one digest-bound offline fixture. The caller must close the driver.
+fn offline_listing() -> (PathBuf, waypoint_browser::CdpDriver, String) {
     let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
         .canonicalize()
@@ -29,13 +28,59 @@ fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
         .unwrap()
         .starts_with(&target));
     let python = crate::pdf_extract::configured_python().unwrap();
-    let (mut browser, ready) =
-        waypoint_browser::CdpDriver::launch_rehearsal(&python, config).unwrap();
+    let (browser, ready) = waypoint_browser::CdpDriver::launch_rehearsal(&python, config).unwrap();
     assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url.starts_with("file:"));
+    (manifest, browser, ready.entry_url)
+}
+
+#[test]
+#[ignore = "requires an offline listing with an independently checked text digest"]
+fn listing_blocks_survive_browser_capture() {
+    let expected = std::env::var("WAYPOINT_LISTING_TEXT_SHA256").unwrap();
+    let (_, mut browser, url) = offline_listing();
+    browser.open(&url).unwrap();
+    let (sample, clipped) = browser.listing_text_bounded(TEXT_SAMPLE_BYTES).unwrap();
+    assert!(!clipped && sample.contains('\n'));
+    assert_eq!(waypoint_domain::sha256_hex(sample.as_bytes()), expected);
+    let (flat, truncated) = browser.page_text_bounded(TEXT_SAMPLE_BYTES).unwrap();
+    assert!(!truncated && sample.replace('\n', " ") == flat);
+    let (section, truncated) = browser
+        .page_section_text_bounded("job", TEXT_SAMPLE_BYTES)
+        .unwrap()
+        .unwrap();
+    assert!(!truncated && sample == section);
+    let (tail, truncated) = browser.page_text_tail_bounded(TEXT_SAMPLE_BYTES).unwrap();
+    assert!(!truncated && sample == tail);
+    let capture = super::capture_listing(&mut browser, &url, &url, &[]);
+    assert!(!capture.segments.is_empty());
+    super::require_same_text_sample(&capture.metadata, &sample, false).unwrap();
+    assert!(super::require_same_text_sample(&capture.metadata, &flat, false).is_err());
+    assert!(browser.trace.iter().all(|entry| ![
+        "typed",
+        "clicked",
+        "attached",
+        "selected",
+        "submitted"
+    ]
+    .iter()
+    .any(|action| entry.contains(action))));
+    browser.execute(&BrowserCommand::Close).unwrap();
+    println!(
+        "bytes={} lines={} tiles={} capture_matched=true",
+        sample.len(),
+        sample.lines().count(),
+        capture.segments.len()
+    );
+}
+
+#[test]
+#[ignore = "requires an isolated fictional listing and the registered Strata profile"]
+fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
+    let (manifest, mut browser, entry_url) = offline_listing();
 
     let structured = inspect_listing(
         &mut browser,
-        &ready.entry_url,
+        &entry_url,
         None,
         Err("Fictional invalid model settings".into()),
     )
@@ -53,7 +98,7 @@ fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
         json!({"extraction":structured.job["extraction"],"title":structured.job["title"],"segments":structured.capture.segments.len()})
     );
 
-    let url = url::Url::parse(&ready.entry_url)
+    let url = url::Url::parse(&entry_url)
         .unwrap()
         .join("partial.html")
         .unwrap();

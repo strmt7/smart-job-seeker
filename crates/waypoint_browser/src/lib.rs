@@ -847,7 +847,7 @@ struct NativeInputViewport {
 }
 
 impl CdpDriver {
-    /// Read a unique semantic section whose DOM id is the requested fragment.
+    /// Read a unique listing section with the same block breaks as listing_text_bounded.
     /// An absent, duplicated, or non-section id is left unclassified.
     pub fn page_section_text_bounded(
         &mut self,
@@ -873,7 +873,15 @@ impl CdpDriver {
         }
         Ok(leading_text(&self.document()?, limit))
     }
-    /// Extract the end of the current DOM text without retaining the preceding text.
+    /// Read listing text with single line breaks at semantic block boundaries.
+    /// The archive, section and tail use the same normalized source representation.
+    pub fn listing_text_bounded(&mut self, limit: usize) -> Result<(String, bool), DriverError> {
+        if limit == 0 || limit > 32_000 {
+            return Err(DriverError("Invalid listing-text limit".into()));
+        }
+        Ok(text_prefix(&self.document()?, limit, true))
+    }
+    /// Extract the end of the listing text without retaining the preceding text.
     pub fn page_text_tail_bounded(&mut self, limit: usize) -> Result<(String, bool), DriverError> {
         if limit == 0 || limit > 32_000 {
             return Err(DriverError("Invalid page-text limit".into()));
@@ -7298,39 +7306,82 @@ fn document_structured_scripts(root: &Value) -> Result<Vec<String>, DriverError>
 /// Visit the same normalized text for the page, its suffix and a selected
 /// section. Whitespace-only nodes consume no evidence budget. A false return
 /// stops emitting characters, including later nodes after a UTF-8 cutoff.
-fn visit_text(root: &Value, mut emit: impl FnMut(char) -> bool) {
-    let mut started = false;
-    let mut done = false;
-    walk(root, false, &mut |node, in_control| {
-        if done || in_control {
-            return false;
-        }
+fn visit_text(root: &Value, blocks: bool, mut emit: impl FnMut(char) -> bool) {
+    // Defer separators until there is text on both sides. A block closing
+    // before a bare text node matters just as much as the next opening tag.
+    let mut pending = vec![Some(root)];
+    let mut separator = None;
+    while let Some(next) = pending.pop() {
+        let Some(node) = next else {
+            if separator.is_some() {
+                separator = Some('\n');
+            }
+            continue;
+        };
         let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
-        if ["script", "style", "noscript", "template"]
-            .iter()
-            .any(|name| tag.eq_ignore_ascii_case(name))
+        if [
+            "input", "textarea", "select", "script", "style", "noscript", "template",
+        ]
+        .iter()
+        .any(|name| tag.eq_ignore_ascii_case(name))
         {
-            return false;
+            continue;
         }
         if tag == "#text" {
             if let Some(value) = node.get("nodeValue").and_then(Value::as_str) {
                 for word in value.split_whitespace() {
-                    if (started && !emit(' ')) || !word.chars().all(&mut emit) {
-                        done = true;
-                        break;
+                    if separator.is_some_and(|c| !emit(c)) || !word.chars().all(&mut emit) {
+                        return;
                     }
-                    started = true;
+                    separator = Some(' ');
                 }
             }
         }
-        !done
-    });
+        if blocks
+            && [
+                "article",
+                "section",
+                "header",
+                "footer",
+                "aside",
+                "nav",
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "h6",
+                "p",
+                "li",
+                "dt",
+                "dd",
+                "tr",
+                "br",
+                "hr",
+                "blockquote",
+            ]
+            .iter()
+            .any(|name| tag.eq_ignore_ascii_case(name))
+        {
+            if separator.is_some() {
+                separator = Some('\n');
+            }
+            pending.push(None);
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            pending.extend(children.iter().rev().map(Some));
+        }
+    }
 }
 
 fn leading_text(root: &Value, limit: usize) -> (String, bool) {
+    text_prefix(root, limit, false)
+}
+
+fn text_prefix(root: &Value, limit: usize, blocks: bool) -> (String, bool) {
     let mut text = String::new();
     let mut truncated = false;
-    visit_text(root, |c| {
+    visit_text(root, blocks, |c| {
         if text.len() + c.len_utf8() > limit {
             truncated = true;
             return false;
@@ -7338,7 +7389,7 @@ fn leading_text(root: &Value, limit: usize) -> (String, bool) {
         text.push(c);
         true
     });
-    if text.ends_with(' ') {
+    if text.ends_with([' ', '\n']) {
         text.pop();
     }
     (text, truncated)
@@ -7348,7 +7399,7 @@ fn tail_text(root: &Value, limit: usize) -> (String, bool) {
     let mut chars = std::collections::VecDeque::new();
     let mut bytes = 0usize;
     let mut truncated = false;
-    visit_text(root, |c| {
+    visit_text(root, true, |c| {
         bytes += c.len_utf8();
         chars.push_back(c);
         while bytes > limit {
@@ -7359,7 +7410,7 @@ fn tail_text(root: &Value, limit: usize) -> (String, bool) {
         }
         true
     });
-    if chars.front() == Some(&' ') {
+    if matches!(chars.front(), Some(' ' | '\n')) {
         chars.pop_front();
     }
     (chars.into_iter().collect(), truncated)
@@ -7375,7 +7426,7 @@ fn unique_section_text(root: &Value, id: &str, limit: usize) -> Option<(String, 
             if matches == 1
                 && (tag.eq_ignore_ascii_case("section") || tag.eq_ignore_ascii_case("article"))
             {
-                result = Some(leading_text(node, limit));
+                result = Some(text_prefix(node, limit, true));
             }
         }
         true
@@ -7874,6 +7925,49 @@ mod traversal_tests {
             assert_eq!(
                 tail_text(&root, limit),
                 (suffix.to_owned(), limit < full.len())
+            );
+        }
+    }
+
+    #[test]
+    fn listing_boundaries_preserve_inline_text_and_utf8_limits() {
+        let root = json!({"nodeName":"ARTICLE","attributes":["id","job"],"children":[
+            {"nodeName":"h1","children":[{"nodeName":"#text","nodeValue":" Développeur "},
+                {"nodeName":"strong","children":[{"nodeName":"#text","nodeValue":" web"}]}]},
+            {"nodeName":"#text","nodeValue":" Αθήνα "},
+            {"nodeName":"BR"},{"nodeName":"br"},
+            {"nodeName":"P","children":[{"nodeName":"#text","nodeValue":" SQL   nécessaire."}]},
+            {"nodeName":"SELECT","children":[{"nodeName":"#text","nodeValue":"secret"}]},
+            {"nodeName":"template","children":[{"nodeName":"#text","nodeValue":"hidden"}]},
+            {"nodeName":"ul","children":[
+                {"nodeName":"li","children":[{"nodeName":"#text","nodeValue":"経験"}]},
+                {"nodeName":"LI","children":[{"nodeName":"#text","nodeValue":"عربي"}]}]},
+            {"nodeName":"p","children":[{"nodeName":"#text","nodeValue":"   "}]}
+        ]});
+        let full = "Développeur web\nΑθήνα\nSQL nécessaire.\n経験\nعربي";
+        let flat = full.replace('\n', " ");
+        for limit in 1..=full.len() + 1 {
+            let prefix = full[..full.floor_char_boundary(limit.min(full.len()))].trim_end();
+            let suffix =
+                full[full.ceil_char_boundary(full.len().saturating_sub(limit))..].trim_start();
+            let truncated = limit < full.len();
+            assert_eq!(
+                text_prefix(&root, limit, true),
+                (prefix.to_owned(), truncated)
+            );
+            assert_eq!(
+                unique_section_text(&root, "job", limit),
+                Some((prefix.to_owned(), truncated))
+            );
+            assert_eq!(tail_text(&root, limit), (suffix.to_owned(), truncated));
+            assert_eq!(
+                leading_text(&root, limit),
+                (
+                    flat[..flat.floor_char_boundary(limit.min(flat.len()))]
+                        .trim_end()
+                        .to_owned(),
+                    truncated
+                )
             );
         }
     }
