@@ -31,7 +31,7 @@ review, packet preparation, inference, persistence and delivery boundaries.
 |---|---|---|
 | Find a relevant vacancy outside a single board | [6,567 distinct postings](g6/POSTING_REPLAY_2026-12-28.md) survived encrypted replay. [171 listing destinations](g6/APPLICATION_DESTINATIONS_2026-12-28.md) were reopened. | Imported data and matching titles cannot establish current availability, independent search recall or access to the correct application. |
 | Trust match scores and avoid duplicates | [Cross-source comparison](g6/COMPARING_LISTINGS_2026-12-29.md) recovered 27 linked copies in each order. [Title variants](g6/TITLE_ORDER_2026-12-29.md) exposed misses and tradeoffs. | False merges, different roles with similar text, reused forms and repeatability on unseen jobs need labels. |
-| Check several jobs and leave the tab | [Shortlist](../apps/web_app/src/job_mutation_routes.rs), [queue status](../apps/web_app/src/workspace_read.rs), task-specific recovery and browser tab state exist. | The review list depends on tab storage and the user advancing it. No durable end-to-end scheduler for the selected jobs was established. |
+| Check several jobs and leave the tab | The [review list](g6/REVIEW_LIST_2026-12-29.md) and [draft batches](g6/DOCUMENT_PREPARATION_2026-12-29.md) have workspace storage. Drafts advance while the workspace stays open. | Inspection, PDF export, form work and the attempt archive still need one recoverable job identity. |
 | Handle complex forms | [Matched development run](g1/MUSE_COMBINED_PANEL_2026-12-27.md) completed 12/13 eligible cases by default and 13/13 experimentally. Each correctly stopped on seven other cases. [Dependent changes](g1/COMPILED_ENTRY_PAIRS_2026-12-28.md) still stopped two journeys. | We need an adaptive next action with retained-value checks across pages and an independent completion estimate. |
 | Produce the right PDFs and archive | [Template edits](../apps/web_app/src/document_edit_routes.rs), [visual review](../apps/web_app/src/document_visual.rs), [packet preparation](../apps/web_app/src/draft_routes.rs) and [attempt records](../apps/web_app/src/attempt_record.rs) exist. | Prove every selected job uses the correct source, supported claims, question answers, final reviewed PDF bytes and recoverable record. |
 | Apply via the right channel | Lower-level approval, submission and mail code exists. The web app offers mail approval and rehearsal. | The installed app has no qualified end-to-end delivery channel. Prove exact authorization, duplicate exclusion, receipt matching and uncertain recovery with owned receivers. |
@@ -61,9 +61,12 @@ alone cannot close a journey.
 
 **Progress on 29 December.** The [saved review list](g6/REVIEW_LIST_2026-12-29.md)
 now survives a new browser session and checks the opening revision at
-inspection start. The next test must distinguish two URLs for one vacancy
-from a separate job with the same title. Keep this milestone open until
-a complete preparation run can be interrupted and resumed.
+inspection start. [Document preparation](g6/DOCUMENT_PREPARATION_2026-12-29.md)
+now survives a disconnected client. The store distinguishes two linked
+listings from a separate same-title job. A merge invalidates pending work.
+Next, qualify both documents on the updated runtime, then carry the exact
+selected job through PDF review and an offline form. Keep this milestone
+open until that journey survives interruption and recovery.
 
 1. Retain the [two development cases](g6/MULTI_EMPLOYER_RANKING_2026-12-29.md).
    Muse found the correct link after ownership filtering, including a

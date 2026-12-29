@@ -19,13 +19,11 @@ pub(crate) fn reply(
     body: &Value,
 ) -> Option<Result<(), RequestError>> {
     let response = match path {
+        "/api/preparation/start" => crate::preparation::start(ws, body),
+        "/api/preparation/status" => crate::preparation::status(ws, body),
+        "/api/preparation/control" => crate::preparation::control(ws, body),
         "/api/draft/start" => draft_start::start(ws, body),
-        "/api/draft/pending" => draft_task::pending()
-            .map(|task| match task {
-                Some((task_id, job_id)) => json!({"task_id":task_id,"job_id":job_id}),
-                None => json!({"task_id":null}),
-            })
-            .map_err(RequestError::from),
+        "/api/draft/pending" => pending(ws),
         "/api/draft/status" => draft_review::status(ws, body),
         "/api/draft/list" => draft_review::list(ws, body),
         "/api/draft/read" => draft_review::read(ws, body),
@@ -105,4 +103,20 @@ fn prepare_packet(ws: &mut Workspace, body: &Value) -> Result<(&'static str, Val
             )
         }
     })
+}
+
+/// Keep a batch child out of single-document recovery. The workspace owns
+/// collection even if a different tab is opened while the draft is running.
+fn pending(ws: &Workspace) -> Result<Value, RequestError> {
+    let Some((task_id, job_id)) = draft_task::pending()? else {
+        return Ok(json!({"task_id":null}));
+    };
+    let managed = ws.preparation_batch(None)?.is_some_and(|(_, batch)| {
+        batch.documents.iter().any(|d| {
+            d.outcome == waypoint_store::preparation::Outcome::Drafting
+                && d.task == task_id
+                && d.job.as_str() == job_id
+        })
+    });
+    Ok(json!({"task_id":task_id,"job_id":job_id,"managed":managed}))
 }

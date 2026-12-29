@@ -20,11 +20,11 @@ fn coverage_flags(tx: &rusqlite::Transaction<'_>) -> Result<(bool, bool), String
 
 // Confirmed duplicate links form a graph, not necessarily a star. Fail closed
 // if its size or an unresolved edge prevents a complete bounded check.
-fn check_related_jobs(
+pub(super) fn related_jobs(
     conn: &Connection,
     target: &str,
     target_state: ApplicationState,
-) -> Result<(), String> {
+) -> Result<std::collections::HashSet<String>, String> {
     let mut seen = std::collections::HashSet::new();
     let mut queue = std::collections::VecDeque::from([target.to_owned()]);
     seen.insert(target.to_owned());
@@ -87,7 +87,7 @@ fn check_related_jobs(
             }
         }
     }
-    Ok(())
+    Ok(seen)
 }
 
 pub struct EmailHandoffReservation<'a> {
@@ -151,7 +151,7 @@ impl Store {
     /// Check resolved aliases and both delivery journals. Repeat the check
     /// inside the transaction that reserves a browser attempt.
     pub fn check_browser_delivery_conflicts(&self, job: &JobIdentityId) -> Result<(), String> {
-        check_related_jobs(&self.conn, job.as_str(), ApplicationState::Approved)
+        related_jobs(&self.conn, job.as_str(), ApplicationState::Approved).map(|_| ())
     }
 
     /// Record a user's mailbox check; this is a user report, not independent
@@ -309,7 +309,7 @@ impl Store {
         if held {
             return Err("Review duplicate jobs or an existing email handoff first".into());
         }
-        check_related_jobs(&tx, reservation.job_id.as_str(), state)?;
+        related_jobs(&tx, reservation.job_id.as_str(), state)?;
         let (pending, incomplete) = coverage_flags(&tx)?;
         if pending {
             return Err("Duplicate indexing is still pending; review after it finishes".into());

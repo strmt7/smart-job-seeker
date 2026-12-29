@@ -26,6 +26,8 @@ fn allowed_document_mutation(path: &str) -> bool {
             | "/api/draft/list"
             | "/api/draft/read"
             | "/api/draft/pending"
+            | "/api/jobs/review-list"
+            | "/api/preparation/status"
             | "/api/letter/export-start"
             | "/api/letter/export-status"
             | "/api/letter/export-pending"

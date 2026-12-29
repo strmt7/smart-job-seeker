@@ -433,12 +433,12 @@ def main():
             receipt['preflight_sha256'] = digest(panel_result)
         elif args.review_list:
             if (result['exits'] != [0, 0] or [case['width'] for case in result['cases']] != [1440, 390]
-                    or any(case['settled'] is not True or case['detailsMatched'] is not True
+                    or any(case['settled'] is not True or case['detailsMatched'] is not True or case['batchReceipt'] is not True
                            for case in result['cases'])
-                    or not {'index.html', 'app.js', 'review-list.js', 'workspace-theme.css'} <= result['assets'].keys()
-                    or not {'POST /api/jobs/review-list', 'POST /api/jobs/review-list/save'} <= set(result['routes'])):
+                    or not {'index.html', 'app.js', 'review-list.js', 'preparation.js', 'workspace-theme.css'} <= result['assets'].keys()
+                    or not {'POST /api/jobs/review-list', 'POST /api/jobs/review-list/save', 'POST /api/preparation/start', 'POST /api/preparation/status'} <= set(result['routes'])):
                 raise RuntimeError('Incomplete saved review list evidence')
-            receipt['screenshots'] = {name: digest(folder / name) for name in ('1440-list.png', '390-list.png')}
+            receipt['screenshots'] = {name: digest(folder / name) for name in ('1440-list.png', '390-list.png', '1440-drafts.png', '390-drafts.png')}
         elif args.comparison_order:
             widths = [1440, 1120, 920, 851, 768, 390, 320, 246]
             if (result['exits'] != [0] or result['routes'] or result['cases'] != widths):

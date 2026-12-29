@@ -22,7 +22,11 @@ function row(id, archived = false) {
 
 function setup(handler, {ranked = false, reconciled = !ranked, batch, kind = 'cv'} = {}) {
   const nodes = new Map(), storage = new Map(), calls = [];
-  if (batch) storage.set('waypoint-draft-batch', JSON.stringify(batch));
+  // These are pre-migration tab receipts. New batches run through the
+  // workspace and are covered by preparation-ui.test.js.
+  storage.set('waypoint-draft-batch', JSON.stringify(batch ?? {
+    ids: ['a','b'], kind, index:0, events:[], task:null, starting:false, stop:false,
+  }));
   const context = {
     crypto:webcrypto,
     rankedRecovery:ranked,

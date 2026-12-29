@@ -247,14 +247,22 @@ fn review(
     job: &JobIdentityId,
     kind: &str,
     result: &Value,
+    batch: Option<(&Value, &str)>,
 ) -> Result<(bool, Value), RequestError> {
     ws.read_snapshot(|ws| {
+        let eligible = match batch {
+            Some((request, task)) => {
+                crate::preparation::current_result(ws, request, job, task, kind)?
+            }
+            None => true,
+        };
         let Some(row) = ws.job(job)? else {
             return Ok((false, Value::Null));
         };
-        let current = result["digest"].as_str().is_some_and(|expected| {
-            context_for_job(ws, &row, kind).is_ok_and(|(actual, _)| actual == expected)
-        });
+        let current = eligible
+            && result["digest"].as_str().is_some_and(|expected| {
+                context_for_job(ws, &row, kind).is_ok_and(|(actual, _)| actual == expected)
+            });
         Ok((
             current,
             json!({"id":row.id,"title":row.title,"employer":row.employer}),
@@ -283,7 +291,7 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError
     if result["status"] == "complete" {
         let job = selected_job(&result["job_id"])?;
         let kind = result["kind"].as_str().ok_or("missing draft type")?;
-        let (current, header) = review(ws, &job, kind, &result)?;
+        let (current, header) = review(ws, &job, kind, &result, None)?;
         let saved = if saved {
             true
         } else {
@@ -353,7 +361,13 @@ pub(crate) fn read(ws: &Workspace, body: &Value) -> Result<Value, RequestError> 
     let id = body["draft_id"].as_str().ok_or("missing draft id")?;
     let value = stored(ws, &job, id)?.ok_or("Saved draft not found")?;
     let kind = value["kind"].as_str().ok_or("Saved draft is invalid")?;
-    let (current, header) = review(ws, &job, kind, &value)?;
+    let (current, header) = review(
+        ws,
+        &job,
+        kind,
+        &value,
+        body.get("batch_id").map(|batch| (batch, id)),
+    )?;
     Ok(json!({"current":current,"job":header,"result":value}))
 }
 
@@ -427,7 +441,7 @@ mod tests {
         assert_eq!(earlier["draft"], current["draft"]);
         let mut unversioned = current;
         unversioned.as_object_mut().unwrap().remove("digest");
-        assert!(!review(&ws, &job, "cv", &unversioned).unwrap().0);
+        assert!(!review(&ws, &job, "cv", &unversioned, None).unwrap().0);
         #[cfg(windows)]
         {
             draft_task::set_completed_fixture("different-task", json!({}));

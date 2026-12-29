@@ -1360,3 +1360,12 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
   box-shadow: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
 }
 #review-queue .review-job-link:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+
+#preparation { margin-block: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow-wrap: anywhere; }
+#preparation h3 { margin: 0; }
+#preparation-summary { margin: 6px 0 12px; }
+#preparation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#preparation-items { list-style: none; padding: 0; margin: 0; }
+#preparation-items li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 12px; border-block-start: 1px solid var(--line); }
+#preparation-items li > div { flex: 1 1 16rem; min-width: 0; }
+#preparation-items .footnote { margin: 4px 0 0; padding: 0; font-size: .875rem; }

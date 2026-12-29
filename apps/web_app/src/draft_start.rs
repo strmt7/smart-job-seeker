@@ -9,7 +9,10 @@ use crate::{
 };
 use serde_json::{json, Value};
 use waypoint_domain::{ApplicationState, JobIdentityId};
-use waypoint_store::StoredJob;
+use waypoint_store::{
+    preparation::{Batch, DocumentWork},
+    StoredJob,
+};
 use waypoint_workspace::Workspace;
 
 /// Validates the requested saved role and draft kind from `body`, then starts
@@ -25,6 +28,33 @@ use waypoint_workspace::Workspace;
 /// A batch eligibility refusal returns `draft_batch_job_unavailable` before
 /// any drafting work is admitted.
 pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    if ws.preparation_batch(None)?.is_some() {
+        return Err("Finish or stop the document batch before starting another draft.".into());
+    }
+    start_inner(ws, body, None)
+}
+
+pub(crate) fn start_reserved(
+    ws: &Workspace,
+    body: &Value,
+    batch: &Batch,
+    doc: &DocumentWork,
+) -> Result<Value, RequestError> {
+    if body["request_id"] != doc.task
+        || body["id"] != doc.job.as_str()
+        || body["kind"] != doc.kind
+        || body["batch"] != true
+    {
+        return Err("The document selection changed.".into());
+    }
+    start_inner(ws, body, Some((batch, doc)))
+}
+
+fn start_inner(
+    ws: &Workspace,
+    body: &Value,
+    claim: Option<(&Batch, &DocumentWork)>,
+) -> Result<Value, RequestError> {
     let kind = body["kind"].as_str().unwrap_or("cover_letter");
     if !matches!(kind, "cover_letter" | "cv") {
         return Err("Unknown draft type".into());
@@ -40,7 +70,7 @@ pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError>
         priority_facts,
         history_sources,
         template,
-    } = read_source(ws, &id, kind, body)?;
+    } = read_source(ws, &id, kind, body, claim)?;
     let contact_facts = if kind == "cv" {
         draft_history::contact_facts(&profile)
     } else {
@@ -192,8 +222,12 @@ fn read_source(
     job_id: &JobIdentityId,
     kind: &str,
     body: &Value,
+    claim: Option<(&Batch, &DocumentWork)>,
 ) -> Result<DraftSource, RequestError> {
     ws.read_snapshot(|ws| {
+        if let Some((batch, doc)) = claim {
+            crate::preparation::verify_claim(ws, batch, doc)?;
+        }
         let batch = body["batch"] == true;
         let job = ws.job(job_id)?.ok_or_else(|| {
             if batch {
@@ -215,6 +249,17 @@ fn read_source(
             };
             if let Some(reason) = blocked {
                 return Err(RequestError::DraftBatchJobUnavailable(reason));
+            }
+            if claim.is_none()
+                && ws
+                    .preparation_owner(job_id)?
+                    .as_ref()
+                    .map(|(owner, _)| owner)
+                    != Some(job_id)
+            {
+                return Err(RequestError::DraftBatchJobUnavailable(
+                    "Check duplicate listings and prior applications first.",
+                ));
             }
         } else if !matches!(
             job.state,
@@ -379,7 +424,7 @@ mod tests {
             r#"{"cv_template_id":"cv-original","document_instructions":"Use the original record"}"#,
         )
         .unwrap();
-        let source = read_source(&ws, &job, "cv", &json!({"priority_ids":[fact]})).unwrap();
+        let source = read_source(&ws, &job, "cv", &json!({"priority_ids":[fact]}), None).unwrap();
         let (_, template) = source.template.as_ref().unwrap();
         let template_hash = waypoint_domain::sha256_hex(template);
         let digest = draft_review::digest(

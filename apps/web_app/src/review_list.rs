@@ -16,7 +16,7 @@ use waypoint_workspace::Workspace;
 const STALE: &str = "The review list changed. Refresh it before continuing.";
 const CHANGED: &str = "The listing or application link changed. Check the job and add it again.";
 
-fn binding(ws: &Workspace, job: &StoredJob) -> Result<Sha256Digest, RequestError> {
+pub(crate) fn binding(ws: &Workspace, job: &StoredJob) -> Result<Sha256Digest, RequestError> {
     let revision = listing_revision(job, ws.job_description(&job.id)?.as_deref());
     let destination = ws.job_application_route(&job.id)?;
     Ok(Sha256Digest::of(

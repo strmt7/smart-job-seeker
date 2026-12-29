@@ -30,6 +30,11 @@ SUITES = {
         'History advice evidence',
         'Checked employment and education suggestions through isolated browser and application routes',
     ),
+    'preparation': (
+        'shared_muse_preparation_survives_disconnected_client',
+        'Shared preparation',
+        'Two confirmed listings, one shared CV and letter order, disconnected client and encrypted reopen',
+    ),
     'history-drafts': (
         'resource_gated_history_backed_document_drafts',
         'History document evidence',
@@ -75,12 +80,15 @@ SUITES = {
 
 def strata_profile(args, parser):
     """Bind the explicit Strata task to the isolated browser suite."""
-    if (args.suite not in ('rendered-form-vision', 'history-advice')
+    if (args.suite not in ('rendered-form-vision', 'history-advice', 'preparation')
             or args.rocm_candidate or args.vulkan_device_local or args.embedded_mtp):
-        parser.error('--strata requires rendered-form-vision or history-advice without GGUF profile options')
+        parser.error('--strata requires rendered-form-vision, history-advice or preparation without GGUF profile options')
     history = args.suite == 'history-advice'
     env = {'WAYPOINT_PDF_PYTHON': sys.executable}
-    env['SJS_STRATA_HISTORY' if history else 'SJS_STRATA_VISION'] = '1'
+    if args.suite == 'preparation':
+        env.update(WAYPOINT_FIT_TEST_ISOLATED='1', WAYPOINT_STRATA_SHARED_ONLY='1')
+    else:
+        env['SJS_STRATA_HISTORY' if history else 'SJS_STRATA_VISION'] = '1'
     try:
         env['SJS_STRATA_INSTALL'] = installed_directory()
     except ValueError as error:
@@ -89,7 +97,7 @@ def strata_profile(args, parser):
         'engine': 'Strata', 'backend': 'HIP', 'context_tokens': CONTEXT, 'model': MODEL, 'admission_limit': 3,
         'reasoning_effort': 'xhigh', 'stopped': True,
     }
-    if not history and not args.cancel_rescan:
+    if args.suite == 'rendered-form-vision' and not args.cancel_rescan:
         expected['vision_device'] = 'cpu'
     return NativeQualificationProfile(env, expected, None)
 
@@ -926,6 +934,9 @@ def main():
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
         parser.error('Windows and PowerShell are required')
+    preparation = args.suite == 'preparation'
+    if preparation and not args.strata:
+        parser.error('preparation requires --strata and a running shared Muse instance')
     if args.strata:
         if args.native_appdata:
             parser.error('Strata uses a fresh private APPDATA directory')
@@ -1136,7 +1147,11 @@ def main():
             env['WAYPOINT_PROGRESSIVE_ADDRESS'] = '1'
         if args.cancel_rescan:
             env['WAYPOINT_CANCEL_RESCAN'] = '1'
-        if device_only:
+        if preparation:
+            local = folder / 'local'
+            local.mkdir()
+            env.update(LOCALAPPDATA=str(local), CARGO_INCREMENTAL='0')
+        if device_only or preparation:
             env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
             frames = folder / 'frame-vision-input.private.json'
@@ -1195,9 +1210,9 @@ def main():
         run_with_private_scratch(launch, env, log, receipt, seconds, budget, reserve)
         text = log.read_text(encoding='utf-8')
         matches = re.findall(rf'{re.escape(evidence)}: (.+)', text)
-        if len(matches) != 1:
+        if len(matches) != (2 if preparation else 1):
             raise RuntimeError('Missing or ambiguous native evidence. Inspect ' + str(log))
-        if not device_only:
+        if not device_only and not preparation:
             native = Path(matches[0].strip()).resolve(strict=True)
             if history_mode:
                 # Rust canonicalizes Windows paths to the extended form.
@@ -1239,7 +1254,17 @@ def main():
         if receipt['run']['exit_code']:
             raise RuntimeError('Local-model qualification failed; inspect ' + str(log))
         receipt['tests'] = test_denominator(text, 'rust', 1)
-        if device_only:
+        if preparation:
+            documents = [json.loads(line) for line in matches]
+            if len({(row['version'], row['control_version'], row['engine_sha256'])
+                    for row in documents}) != 1:
+                raise RuntimeError('The engine changed between documents')
+            if ([row['kind'] for row in documents] != ['cv', 'cover_letter']
+                    or any(row['model'] != MODEL or row['completions'] < 1 or row['paragraphs'] < 1
+                           or row['minimum_free_ram'] < reserve for row in documents)):
+                raise RuntimeError('Incomplete shared document evidence')
+            receipt['documents'] = documents
+        elif device_only:
             device = json.loads(matches[0])
             receipt['device_probe'] = device
             expected = profile.expected

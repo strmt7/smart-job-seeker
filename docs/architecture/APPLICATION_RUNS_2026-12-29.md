@@ -76,6 +76,46 @@ sequenceDiagram
   end
 ```
 
+### Document preparation in the open workspace
+
+The [document batch](../g6/DOCUMENT_PREPARATION_2026-12-29.md) runs
+independently of tab polling. Selection for inspection and selection
+for drafting remain separate. The following path ends at review.
+
+```mermaid
+flowchart TD
+  Select["Create drafts for checked jobs"] --> Start{"Existing request ID?"}
+  Start -->|Yes| Replay["Return same receipt or reject a changed command"]
+  Start -->|No| Admit["Require one active batch at most"]
+  Admit --> Bind["Bind candidate, listing, destination and confirmed duplicate group"]
+  Bind --> DB[("Encrypted batch and document IDs")]
+  DB --> Owner["Open workspace advances one document"]
+  Owner --> Verify{"Preferred, eligible and unchanged?"}
+  Verify -->|No| Hold["Skip with reason"]
+  Verify -->|Yes| Claim["Commit child claim before launching"]
+  Claim --> Worker["Existing draft worker"]
+  Worker --> Vault[("Sealed results by job, task and kind")]
+  Vault --> Collect["Check inputs and record saved or historical"]
+  Hold --> Next{"More work and still running?"}
+  Collect --> Next
+  Next -->|Yes| Owner
+  Next -->|No| Receipt["Finished, stopped or paused"]
+  Reopen["Restart with unfinished work"] --> Reconcile{"Exact saved result?"}
+  Vault -.-> Reconcile
+  Reconcile -->|Yes| Recover["Recover without another generation"]
+  Reconcile -->|No| Missing["Mark lost in-flight work interrupted"]
+  Recover --> Pause["Pause remaining documents"]
+  Missing --> Pause
+  Pause -->|Explicit resume| Owner
+  DB -.-> Tab["Any tab reads progress"]
+  Tab --> Review["Open exact draft after freshness checks"]
+  Vault -.-> Review
+```
+
+A stop lets the active document settle and cancels the rest. The
+workspace retains the original request identity after completion.
+Completion of a draft does not advance a job to submitted or approved.
+
 ### Adjacent capabilities
 
 The [saved browser controller](../../apps/web_app/src/recorded_preview.rs)

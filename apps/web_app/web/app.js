@@ -6464,9 +6464,10 @@ function showHistoricalDraft(panel,draft){panel.replaceChildren(element('h3','Ea
 /**
  * Opens the saved AI draft archive for one job with cursor paging and current-context checks.
  * @param {object} job - Saved job identity and display details.
- * @returns {Promise<void>} Displays the first saved-draft page or read failure.
+ * @param {object} [selection] - Exact result from a document batch.
+ * @returns {Promise<void>} Displays one batch result, the saved list or a read failure.
  */
-async function showStoredDrafts(job) {
+async function showStoredDrafts(job, selection) {
   setWorkspaceView('applications');
   const panel = document.querySelector('#packet');
   const output = element('div');
@@ -6489,8 +6490,14 @@ async function showStoredDrafts(job) {
     ++requestedPage;
     button.disabled = true;
     try {
-      const response = await api('/api/draft/read', { id: job.id, draft_id: entry.id });
+      const body = {id:job.id, draft_id:entry.id};
+      if (entry.batch_id) body.batch_id = entry.batch_id;
+      const response = await api('/api/draft/read', body);
       if (!button.isConnected || request !== requestedDraft) return;
+      if (entry.batch_id && (response.result?.job_id !== job.id || response.result.kind !== entry.kind
+          || typeof response.current !== 'boolean')) {
+        throw new Error('The saved draft does not match your selection.');
+      }
       if (response.current) {
         if (response.job?.id !== job.id) throw new Error('The saved draft belongs to a different job.');
         showLetter(response.job, response.result.draft, response.result.digest, entry.id);
@@ -6563,7 +6570,16 @@ async function showStoredDrafts(job) {
       else output.replaceChildren(element('p', `Could not load saved drafts: ${error.message}`, 'review-label'));
     }
   }
-  await loadPage(null, 0, false);
+  if (selection) {
+    const retry = element('button', 'Open draft');
+    retry.type = 'button';
+    retry.addEventListener('click', () => openDraft(selection, retry, 0));
+    output.replaceChildren(retry);
+    heading.focus();
+    await openDraft(selection, retry, 0);
+  } else {
+    await loadPage(null, 0, false);
+  }
 }
 /**
  * Collects a pending draft bound to its saved job and retains unsaved output recovery when needed.
@@ -6664,6 +6680,7 @@ async function recoverPendingDraft() {
   if (!pending) {
     const active = await api('/api/draft/pending', {});
     if (draftFollowing || pendingDraft() || pendingDraft(unsavedDraftKey) || sessionStorage.getItem('waypoint-draft-batch')) return false;
+    if (active?.managed === true) return false;
     if (typeof active?.task_id === 'string' && typeof active.job_id === 'string') {
       pending = {task: active.task_id, job: active.job_id};
       sessionStorage.setItem('waypoint-draft', JSON.stringify(pending));
@@ -10662,6 +10679,9 @@ async function openSavedWorkspace() {
 }
 void openSavedWorkspace();
 
+let preparationPanel;
+// Existing tab receipts can still collect their exact tasks. All new batches
+// are admitted, advanced and recovered by the workspace.
 let draftBatch=null,draftBatchRunning=false;
 /**
  * Persists or clears the retained document drafting batch in session storage.
@@ -10842,7 +10862,12 @@ function draftBatchLabel(job, kind) {
  const role = job?.title === undefined ? 'Selected job' : `${job.title} · ${job.employer}`;
  return `${role} · ${kind === 'cv' ? 'CV' : 'Cover letter'}`;
 }
-document.querySelector('#batch-draft').addEventListener('click',()=>{if(draftBatch){void runDraftBatch();return;}if(!reviewSelectedJobs.size||reviewSelectedJobs.size>10)return;draftBatch={ids:[...reviewSelectedJobs],kind:document.querySelector('#batch-draft-kind').value,index:0,task:null,starting:false,stop:false,events:[]};saveDraftBatch();void runDraftBatch();});
+document.querySelector('#batch-draft').addEventListener('click', () => {
+  if (draftBatch) return runDraftBatch();
+  if (preparationPanel?.active()) return preparationPanel.open();
+  if (!reviewSelectedJobs.size || reviewSelectedJobs.size > 10) return;
+  return preparationPanel.begin([...reviewSelectedJobs], document.querySelector('#batch-draft-kind').value);
+});
 document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{if(!draftBatch?.starting||draftBatchRunning)return;draftBatchRunning=true;let failure='';renderDraftBatch();try{const batch=draftBatch,{id,kind}=draftBatchItem(batch),pending=await api('/api/draft/pending',{});if(pending.task_id)throw new Error('A draft is pending. Resume or finish it before skipping.');if(!batch.task)throw new Error('This older batch has no request identifier to check. Stop the batch and inspect saved drafts.');try{await api('/api/draft/read',{id,draft_id:batch.task});throw new Error('A matching saved draft exists. Resume the batch to collect it.');}catch(error){if(error.message!=='Saved draft not found')throw error;}const job=state.jobs.find(row=>row.job.id===id)?.job,label=job?`${job.title} · ${job.employer}`:'Selected job';batch.events.push(`${label} · ${kind==='cv'?'CV':'Cover letter'}: Skipped after the start could not be confirmed.`);batch.index++;batch.task=null;batch.starting=false;saveDraftBatch();}catch(error){failure=error.message;}finally{draftBatchRunning=false;renderDraftBatch();}if(failure){document.querySelector('#batch-draft-status').textContent=`Cannot skip: ${failure}`;return;}void runDraftBatch();});
 document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!draftBatch)return;if(draftBatch.starting&&!draftBatchRunning){draftBatch=null;saveDraftBatch();renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Batch stopped. Check pending and saved drafts before starting another.';return;}draftBatch.stop=true;saveDraftBatch();renderDraftBatch();if(!draftBatchRunning)void runDraftBatch();});
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
@@ -10937,7 +10962,10 @@ function updateReviewSelection() {
   const count = reviewSelectedJobs.size;
   document.querySelector('#review-selected-count').textContent = `${count} selected for review`;
   document.querySelector('#queue-reviews').disabled = browseOnly || reviewQueueBusy || !reviewQueueSaved || count === 0 || count > 20 || reviewQueue.length > 0;
-  document.querySelector('#batch-draft').disabled = draftBatchRunning || (!draftBatch && (browseOnly || count === 0 || count > 10));
+  const create = document.querySelector('#batch-draft');
+  const preparing = !draftBatch && preparationPanel?.active();
+  create.disabled = draftBatchRunning || (!draftBatch && !preparing && (browseOnly || count === 0 || count > 10));
+  if (!draftBatch) create.textContent = preparing ? 'View draft progress' : 'Create drafts';
   document.querySelector('#clear-review-selection').disabled = count === 0;
   document.querySelector('#select-visible-review').disabled = count >= 20
     || !document.querySelector('#jobs .job-review-select input:enabled:not(:checked)');
@@ -16381,6 +16409,11 @@ async function restorePendingReviewWork() {
   }
 }
 void restorePendingReviewWork();
+preparationPanel = createPreparationPanel({
+  api, element, newDraftRequestId, setWorkspaceView, updateReviewSelection, notify,
+  openConfirmedSavedJob, showStoredDrafts,
+});
+void preparationPanel.refresh();
 
 /** @returns {Promise<void>} Restores a saved answer for reference and offers a status retry. */
 async function recoverFormAnswer() {

@@ -3,7 +3,7 @@
 use super::{Store, Workspace, WorkspaceError};
 use serde::Serialize;
 use waypoint_domain::{ApplicationState, JobIdentityId, ObservationStatus};
-use waypoint_store::review_list::ReviewList;
+use waypoint_store::{preparation::Batch, review_list::ReviewList};
 
 pub enum ListingActivity {
     Active,
@@ -49,6 +49,32 @@ pub(super) fn listing_activity(
 }
 
 impl Workspace {
+    /// Return the preferred job if duplicate and delivery evidence is clear.
+    pub fn preparation_owner(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<(JobIdentityId, waypoint_domain::Sha256Digest)>, WorkspaceError> {
+        Ok(self.store.preparation_owner(id)?)
+    }
+
+    /// Locate the most recent batch even when its original tab has closed.
+    pub fn latest_preparation_id(&self) -> Result<Option<String>, WorkspaceError> {
+        Ok(self.store.latest_preparation_id()?)
+    }
+
+    /// Load one command receipt or the unfinished document batch.
+    pub fn preparation_batch(
+        &self,
+        request: Option<&str>,
+    ) -> Result<Option<(i64, Batch)>, WorkspaceError> {
+        Ok(self.store.preparation_batch(request)?)
+    }
+
+    /// Admit or advance a batch at the expected revision.
+    pub fn save_preparation(&self, expected: i64, batch: &Batch) -> Result<bool, WorkspaceError> {
+        Ok(self.store.save_preparation(expected, batch)?)
+    }
+
     /// Read the private inspection list and the revision needed to edit it.
     pub fn review_list(&self) -> Result<(i64, ReviewList), WorkspaceError> {
         Ok(self.store.review_list()?)

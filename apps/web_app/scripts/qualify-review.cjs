@@ -182,7 +182,7 @@ async function check(browser, server, width, height) {
         'POST /api/job-source/pending', 'POST /api/job-source/status',
       ].includes(routeKey);
       const listRoute = reviewList && [
-        'POST /api/jobs/add', 'POST /api/jobs/review-list/save', 'POST /api/form/session-status',
+        'POST /api/jobs/add', 'POST /api/jobs/review-list/save', 'POST /api/preparation/start', 'POST /api/form/session-status',
         'POST /api/fit/batch', 'POST /api/listing-description', 'POST /api/review/reasons',
         'POST /api/job-source/pending', 'POST /api/job-source/status',
       ].includes(routeKey);
@@ -276,6 +276,24 @@ async function check(browser, server, width, height) {
       await list.scrollIntoViewIfNeeded();
       assert.ok(await list.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       await screenshot('list');
+      // Both roles are unshortlisted, so this must create a durable
+      // receipt with no worker or inference. A fresh tab only reads it.
+      if (width === 1440) {
+        await page.evaluate(ids => {
+          for (const id of ids) reviewSelectedJobs.add(id);
+          updateReviewSelection();
+          document.querySelector('#batch-draft-kind').value = 'both';
+          document.querySelector('#batch-draft').click();
+        }, selected.jobs.map(job => job.id));
+      }
+      const drafts = page.locator('#preparation');
+      await drafts.getByText('Drafting finished · 0 of 4 saved for review').waitFor();
+      assert.equal(await drafts.locator('li').count(), 4);
+      assert.equal(await drafts.getByText('Check that the job is available and shortlisted.').count(), 4);
+      assert.equal(await drafts.locator('li strong').first().textContent(), 'Μηχανικός · Fictional employer · CV');
+      assert.ok(await drafts.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await drafts.screenshot({path:file(width + '-drafts.png')});
+      current.batchReceipt = true;
       if (width === 390) {
         await action('clear').click();
         await page.waitForFunction(() => reviewQueueSaved && reviewQueue.length === 0);

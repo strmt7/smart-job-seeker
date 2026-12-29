@@ -656,6 +656,16 @@ const MIGRATIONS: &[&str] = &[
        contents BLOB NOT NULL CHECK(length(contents) BETWEEN 1 AND 65536)
      ) STRICT;
      UPDATE meta SET value='82' WHERE key='schema_version';",
+    // v83. One active document batch per workspace. Keep completed request
+    // identities so a delayed retry cannot recreate work after another batch.
+    "CREATE TABLE preparation_batches(
+       request_id TEXT PRIMARY KEY NOT NULL,
+       revision INTEGER NOT NULL CHECK(revision>0),
+       active INTEGER NOT NULL CHECK(active IN (0,1)),
+       contents BLOB NOT NULL CHECK(length(contents) BETWEEN 1 AND 131072)
+     ) STRICT;
+     CREATE UNIQUE INDEX preparation_active ON preparation_batches(active) WHERE active=1;
+     UPDATE meta SET value='83' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -677,6 +687,7 @@ pub mod jobicy_observations;
 pub mod mail_credentials;
 pub mod model_preferences;
 pub mod prefill_grants;
+pub mod preparation;
 pub mod profile;
 pub mod published_salary;
 pub mod ranked_pages;

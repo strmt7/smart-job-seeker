@@ -58,6 +58,8 @@ fn workspace_read(request: &Request) -> bool {
                 | "/api/listing-inspect/pending"
                 | "/api/documents/edit-template-pending"
                 | "/api/draft/pending"
+                | "/api/jobs/review-list"
+                | "/api/preparation/status"
                 | "/api/tools-setup/pending"
                 | "/api/pdf-setup/pending"
                 | "/api/pdf-probe/pending"

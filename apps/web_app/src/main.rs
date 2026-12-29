@@ -147,6 +147,7 @@ mod pdf_probe_task;
 mod pdf_runtime;
 mod pdf_setup;
 mod pdf_transcribe;
+mod preparation;
 mod private_inference;
 mod public_check;
 #[cfg(windows)]
@@ -1511,6 +1512,10 @@ fn public_asset(path: &str) -> Option<(&'static str, &'static str)> {
             include_str!("../web/history-mapping.js"),
         )),
         "/style.css" => Some(("text/css; charset=utf-8", include_str!("../web/style.css"))),
+        "/preparation.js" => Some((
+            "text/javascript; charset=utf-8",
+            include_str!("../web/preparation.js"),
+        )),
         "/review-list.js" => Some((
             "text/javascript; charset=utf-8",
             include_str!("../web/review-list.js"),
@@ -2145,6 +2150,7 @@ fn serve_open_workspace(
     let mut next_duplicate_index = Instant::now();
     let mut next_email_collect = Instant::now();
     let mut next_draft_save = Instant::now();
+    let mut reopening_preparation = true;
     let mut next_discovery_collect = Instant::now();
     while !stop.load(std::sync::atomic::Ordering::Acquire) {
         if Instant::now() >= next_discovery_collect {
@@ -2195,11 +2201,16 @@ fn serve_open_workspace(
             }
         }
         if Instant::now() >= next_draft_save {
+            let saved = save_completed_draft(&ws).and_then(|_| {
+                preparation::step(&ws, reopening_preparation).map_err(String::from)?;
+                reopening_preparation = false;
+                Ok(())
+            });
             next_draft_save = Instant::now()
-                + match save_completed_draft(&ws) {
+                + match saved {
                     Ok(_) => Duration::from_secs(1),
                     Err(error) => {
-                        eprintln!("Completed draft could not be saved securely: {error}");
+                        eprintln!("Document preparation could not advance: {error}");
                         Duration::from_secs(30)
                     }
                 };
