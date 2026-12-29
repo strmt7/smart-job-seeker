@@ -4167,7 +4167,16 @@ function linkCheckSummary(check) {
       if (item.sign_in) notes.push('Sign-in may be required.');
       if (item.obstructed && !item.sign_in && !item.verification) notes.push('Part of the page needs review.');
       if (!item.fields) notes.push('No fields detected.');
-      else notes.push(`${item.fields} ${item.fields === 1 ? 'field' : 'fields'} found${item.upload ? ', including a file upload' : ''}.`);
+      else notes.push(`${item.fields} ${item.fields === 1 ? 'field' : 'fields'} found${item.upload && item.email_upload == null ? ', including a file upload' : ''}.`);
+      if (item.email_upload != null) {
+        if (!item.upload || item.fields < 2) return incomplete;
+        switch (item.email_upload) {
+          case 'same_form': notes.push('One form includes both email and file upload.'); break;
+          case 'separate_forms': notes.push('Email and file upload are on separate forms.'); break;
+          case 'unknown': notes.push('Couldn’t tell whether email and file upload are on the same form.'); break;
+          default: return incomplete;
+        }
+      }
       return notes.join(' ');
     }
     default: return incomplete;

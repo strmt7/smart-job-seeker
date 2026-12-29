@@ -10,6 +10,15 @@ pub struct LinkCheck {
     pub finding: LinkFinding,
 }
 
+/// Association of visible email and file inputs. Native identifiers never leave the browser check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailUploadRelation {
+    SameForm,
+    SeparateForms,
+    Unknown,
+}
+
 /// A point-in-time observation cannot decide whether a vacancy is open.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -24,6 +33,8 @@ pub enum LinkFinding {
     Inspected {
         fields: usize,
         upload: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email_upload: Option<EmailUploadRelation>,
         followed: bool,
         redirected: bool,
         obstructed: bool,
@@ -312,6 +323,23 @@ mod tests {
     use waypoint_domain::{ApplicationState, JobIdentityId};
 
     #[test]
+    fn older_inspections_do_not_imply_that_fields_share_a_form() {
+        let saved = serde_json::json!({
+            "kind":"inspected","fields":7,"upload":true,"followed":true,
+            "redirected":false,"obstructed":false,"sign_in":false,"verification":false
+        });
+        let result: LinkFinding = serde_json::from_value(saved.clone()).unwrap();
+        assert!(matches!(
+            result,
+            LinkFinding::Inspected {
+                email_upload: None,
+                ..
+            }
+        ));
+        assert_eq!(serde_json::to_value(result).unwrap(), saved);
+    }
+
+    #[test]
     fn link_checks_keep_each_entry_point_and_rollback_with_review() {
         let store = Store::in_memory().unwrap();
         store
@@ -355,6 +383,7 @@ mod tests {
         let fields = LinkFinding::Inspected {
             fields: 7,
             upload: true,
+            email_upload: Some(EmailUploadRelation::SeparateForms),
             followed: true,
             redirected: false,
             obstructed: false,

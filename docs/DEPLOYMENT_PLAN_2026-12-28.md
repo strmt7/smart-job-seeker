@@ -26,7 +26,9 @@ review](g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the updated workspace.
 120 distinct Greenhouse listings and 51 Lever listings across both regions.
 All titles matched. The revised static check found contact and upload
 controls together on 20 fresh Greenhouse pages and all 51 Lever pages.
-Rendered behavior remains unverified. [Dated link checks](g6/LINK_CHECK_HISTORY_2026-12-29.md)
+The [rendered ownership study](g6/LINK_FORM_OWNERS_2026-12-29.md) distinguished
+four fictional cases with identical screenshots. Verify actual employer
+pages separately. [Dated link checks](g6/LINK_CHECK_HISTORY_2026-12-29.md)
 now survive restart for each entry point. The encrypted route test used
 a fictional result. A v79 upgrade through v81 preserved 7,079 rows
 and requeued the 256 intended prefix controls. Verify interrupted

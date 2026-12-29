@@ -86,7 +86,7 @@ async function checkOrder(browser, file, result) {
         {source_route:false,checked_at:1700000000,matches_saved:true,
           finding:{kind:'http',status:410,followed:true}},
         {source_route:true,checked_at:1700000060,matches_saved:true,
-          finding:{kind:'inspected',fields:8,upload:true,followed:false,redirected:false,
+          finding:{kind:'inspected',fields:8,upload:true,email_upload:'separate_forms',followed:false,redirected:false,
             sign_in:false,verification:false,obstructed:false}}
       ]);
     });

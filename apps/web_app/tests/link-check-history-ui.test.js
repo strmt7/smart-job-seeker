@@ -36,6 +36,11 @@ assert.match(summary({kind:'redirected'}),/another site/);
 assert.match(summary({kind:'changed_posting'}),/different page/);
 assert.match(summary({...observed.finding,verification:true,sign_in:true}),/Verification.*Sign-in/);
 assert.match(summary({...observed.finding,obstructed:true,fields:0}),/needs review.*No fields/);
+assert.match(summary({...observed.finding,email_upload:'same_form'}),/One form includes both/);
+assert.match(summary({...observed.finding,email_upload:'separate_forms'}),/separate forms/);
+assert.match(summary({...observed.finding,email_upload:'unknown'}),/Couldn’t tell/);
+for (const extra of [{email_upload:'same_form',upload:false},{email_upload:'same_form',fields:1},{email_upload:'accepted'}])
+  assert.match(summary({...observed.finding,...extra}),/finish the check/);
 assert.match(summary(observed.finding),/2 fields found, including a file upload/);
 assert.doesNotMatch(app.linkCheckSummary({...observed,matches_saved:false}),/upload/);
 const panel = node('section');

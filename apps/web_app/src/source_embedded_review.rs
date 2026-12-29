@@ -580,3 +580,48 @@ fn expire_during_index(
         assert_eq!(read(&archive), before);
     });
 }
+
+/// The first three screenshots must match, even though form= reverses ownership.
+#[test]
+#[ignore = "use tools/qualify_review_ui.py --native-link-checks with the isolated browser"]
+fn rendered_link_checks_use_native_form_owners() {
+    use crate::application_check::{email_upload_relation, ensure_inspected_form};
+    use waypoint_store::review::EmailUploadRelation::*;
+    let cases = [
+        ("together", "contact", "email", Some(SameForm)),
+        ("apart", "support", "email", Some(SeparateForms)),
+        ("unowned", "missing", "email", Some(Unknown)),
+        ("file_only", "contact", "off", None),
+    ];
+    let mut results = Vec::new();
+    for (phase, owner, purpose, expected) in cases {
+        let html = format!(
+            r#"<!doctype html><meta charset="utf-8">
+        <style>body{{font:20px sans-serif}}input{{display:block;font:inherit;margin:8px}}</style>
+        <form id="contact"><label>Επικοινωνία<input id="address" autocomplete="{purpose}"></label></form>
+        <form id="support"><label>Αρχείο<input id="file" type="file" form="{owner}"></label></form>"#
+        );
+        let (root, mut driver) = native_fixture(phase, &html);
+        let page = driver.open(ENTRY).unwrap();
+        let image = driver.screenshot_tile(0., 0., 560., 220.).unwrap();
+        super::save_image(&root.join(format!("{phase}.png")), &image).unwrap();
+        let checked = ensure_inspected_form(&mut driver, ENTRY, &page);
+        let writes = driver.observed_non_read_requests().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(checked, Ok(false), "{phase}");
+        assert_eq!(writes, 0);
+        assert!(page.walls.is_empty(), "{phase} {:?}", page.walls);
+        let fields = page.schema.fields.len();
+        assert_eq!(fields, 2);
+        let relation = email_upload_relation(&page);
+        assert_eq!(relation, expected, "{phase}");
+        results.push(json!({"phase":phase,"fields":fields,"relation":relation,"writes":writes}));
+        if results.len() == cases.len() {
+            fs::write(
+                root.join("results.private.json"),
+                serde_json::to_vec(&results).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+}

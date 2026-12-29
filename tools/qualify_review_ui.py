@@ -43,7 +43,7 @@ def recorded_rescan(directory, engine_sha256):
     return {**stop['workspace'], 'result': stop['result']}, trial['result_sha256']
 
 
-def native_review(engine, *, embedded=False, origin=False):
+def native_review(engine, *, embedded=False, origin=False, links=False):
     """Run the offline native replacement probe without a model or a UI listener."""
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell or sys.platform != 'win32':
@@ -66,6 +66,8 @@ def native_review(engine, *, embedded=False, origin=False):
             'career_group_replacement_retires_review_before_entry')
     if origin:
         test = 'separate_origin_review_classifies_widgets'
+    if links:
+        test = 'rendered_link_checks_use_native_form_owners'
     command = [shell, '-NoProfile', '-NonInteractive', '-File',
                str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
                test, '-Ignored', '-NoCapture']
@@ -76,7 +78,12 @@ def native_review(engine, *, embedded=False, origin=False):
             raise RuntimeError('Native review probe failed. See the retained log.')
         receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
         rows = json.loads((folder / 'results.private.json').read_bytes())
-        if origin:
+        if links:
+            expected = [dict(phase=phase, fields=2, relation=relation, writes=0) for phase, relation in (
+                ('together', 'same_form'), ('apart', 'separate_forms'), ('unowned', 'unknown'), ('file_only', None))]
+            if len({digest(folder / f"{case['phase']}.png") for case in expected[:3]}) != 1:
+                raise RuntimeError('Form ownership cases differ visually')
+        elif origin:
             expected = [dict(phase='external', child_verified=1, parent_untouched=True,
                              foreign_refusals=2, writes=0)]
             expected.extend(dict(phase=p, detected=p != 'info', manual=True, parent_fields=1, writes=0)
@@ -100,8 +107,8 @@ def native_review(engine, *, embedded=False, origin=False):
             expected.append(dict(phase='destinations', late_change_refused=True, conflict_excluded=True))
         if rows != expected:
             raise RuntimeError('Missing native replacement checks')
-        for row in rows if origin else rows[:4 if embedded else 2]:
-            if origin:
+        for row in rows if origin or links else rows[:4 if embedded else 2]:
+            if origin or links:
                 row['image_sha256'] = digest(folder / f"{row['phase']}.png")
                 continue
             before, after = [digest(folder / f"{row['phase']}-{state}.png") for state in ('before', 'after')]
@@ -155,6 +162,7 @@ def main():
     scenario.add_argument('--form-panel', type=Path, help='Preflight the frozen fictional form panel offline')
     scenario.add_argument('--saved-handoff', action='store_true', help='Render saved frame stops and final review offline')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
+    scenario.add_argument('--native-link-checks', action='store_true', help='Compare native form owners on identical pages')
     scenario.add_argument('--native-origin-review', action='store_true', help='Check separate-origin frame classification offline')
     scenario.add_argument('--native-embedded-review', action='store_true', help='Verify inline frame replacement and shadow-root guidance offline')
     scenario.add_argument('--native-career-redraw', action='store_true', help='Remount an employment row in an isolated native replay')
@@ -165,9 +173,9 @@ def main():
     args = parser.parse_args()
     if args.observation and not args.restart:
         parser.error('--observation requires --restart')
-    if args.native_career_redraw or args.native_embedded_review or args.native_origin_review:
+    if args.native_career_redraw or args.native_embedded_review or args.native_origin_review or args.native_link_checks:
         return native_review(args.browser_bundle.absolute(), embedded=args.native_embedded_review,
-                             origin=args.native_origin_review)
+                             origin=args.native_origin_review, links=args.native_link_checks)
     node = shutil.which('node')
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')
