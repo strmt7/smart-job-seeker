@@ -709,6 +709,41 @@ fn installed_budget_gib(task: &str, available: u64, total: u64) -> u64 {
     }
 }
 
+/// Between isolated page cases Windows can take time to reclaim a stopped
+/// worker's memory. Wait before launching the next browser, never retry a
+/// model call. A shared listener has no cold-start requirement here.
+#[cfg(test)]
+pub(crate) fn wait_after_owned_page_worker(previous_owned: bool) {
+    if !previous_owned {
+        return;
+    }
+    let start = Instant::now();
+    let mut system = sysinfo::System::new().expect("Cannot sample host memory");
+    system.refresh_memory();
+    let total = system.total_memory();
+    loop {
+        let current = system.total_memory();
+        assert_eq!(current, total, "Total memory changed");
+        let available = system.available_memory();
+        let room =
+            crate::runtime_memory::headroom(available, current).expect("Host memory pressure");
+        // Include the browser and wrapper allowance in qualify_review_ui.py.
+        if room >= (installed_budget_gib("workspace", available, current) + 1) * GIB {
+            println!(
+                "Host ready for next cold page case after {} ms",
+                start.elapsed().as_millis()
+            );
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "Cold page case deferred with {available} bytes available"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+        system.refresh_memory();
+    }
+}
+
 fn rehearsal_budget_gib(available: u64, total: u64, job_cap: u64) -> u64 {
     let room = available
         .saturating_sub(crate::runtime_memory::reserve_bytes(total))
@@ -956,6 +991,10 @@ fn run_session<T>(
         config["task"] = json!(task);
         config["reserve_mib"] = json!(reserve);
         config["ram_budget_gib"] = json!(ram_gib);
+        #[cfg(test)]
+        if std::env::var_os("WAYPOINT_STRATA_SHARED_ONLY").is_some() {
+            config["shared_only"] = json!(true);
+        }
         config["vision_seed"] = json!(vision_seed);
         runtime
             .block_on(input.write_line(&config.to_string()))

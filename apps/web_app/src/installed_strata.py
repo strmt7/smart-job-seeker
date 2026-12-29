@@ -650,6 +650,8 @@ def preflight(api, psutil, request, port, images):
     shared = shared_owner(psutil, port, request['installed'])
     budget = request['ram_budget_gib']
     if shared is None:
+        if request.get('shared_only'):
+            raise ValueError('This client requires the registered shared Strata server')
         api.check_headroom(api.available(), budget)
         check_private_start(psutil)
     else:

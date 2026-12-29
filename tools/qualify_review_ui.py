@@ -8,9 +8,10 @@ import shutil
 import sys
 import tempfile
 
-from owned_process import physical_reserve_bytes
+from muse_profile import WORKER_GIB
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_rehearsal import REPO, digest, inventory, run, run_with_private_scratch, test_denominator
-from qualify_private_rehearsal import source_snapshot
+from qualify_private_rehearsal import source_snapshot, verify_worker_memory
 
 
 def recorded_rescan(directory, engine_sha256):
@@ -48,12 +49,16 @@ PAGE_CASES = ('form.html', 'listing.html', 'closed.html')
 
 
 REGIONAL_CASES = ('locations.html', 'branches.html')
+RANKING_CASES = ('partnership.html', 'workshops.html')
 
 
-def stage_page_cases(folder, engine, engine_files, *, regional=False):
+def stage_page_cases(folder, engine, engine_files, *, regional=False, ranking=False):
     """Stage only the selected fictional pages. Bind all files before starting the offline browser."""
     cases = REGIONAL_CASES if regional else PAGE_CASES
     source = REPO / 'apps/web_app/tests' / ('regional-pages' if regional else 'page-advice')
+    if ranking:
+        cases = RANKING_CASES
+        source = REPO / 'apps/web_app/tests/link-ranking'
     if source.resolve(strict=True) != source or {path.name for path in source.iterdir()} != set(cases):
         raise ValueError('Unexpected page advice fixtures')
     files = {}
@@ -72,6 +77,18 @@ def stage_page_cases(folder, engine, engine_files, *, regional=False):
                                         content_root=str(content), content_files=files,
                                         entry=cases[0], seconds=480)), encoding='utf-8')
     return manifest
+
+
+def page_job_budget(env, available, reserve):
+    """Reserve the engine only when it fits. Otherwise forbid private startup before loading."""
+    gib = 1024**3
+    cold = (WORKER_GIB + 1) * gib
+    if available >= reserve + cold:
+        return cold
+    env['WAYPOINT_STRATA_SHARED_ONLY'] = '1'
+    # Same isolated build and browser as an ordinary review. The verified
+    # listener is outside the Job and checks cold load or warm pressure itself.
+    return 8 * gib
 
 
 def page_receipts(log):
@@ -108,6 +125,25 @@ def regional_receipts(log):
     return rows
 
 
+def ranking_receipts(log):
+    """Keep distinct grades for whole-page status, ranked labels and native identity."""
+    rows = []
+    for line in log.splitlines():
+        _, marker, raw = line.partition('Link advice {')
+        if marker:
+            row = json.loads('{' + raw)
+            if (not re.fullmatch(r'[0-9a-f]{64}', row['image_sha256']) or row['writes'] != 0
+                    or any(row[key] is not True for key in ('visual', 'ranked', 'unchanged', 'replaced'))):
+                raise RuntimeError('Unverified employer ranking')
+            rows.append({key: row[key] for key in ('fixture', 'image_sha256', 'eligible', 'writes',
+                                                    'visual', 'ranked', 'unchanged', 'replaced')})
+    if (tuple(row['fixture'] for row in rows) != RANKING_CASES
+            or [row['eligible'] for row in rows] != [12, 3]
+            or len({row['image_sha256'] for row in rows}) != len(rows)):
+        raise RuntimeError('Missing or repeated employer pages')
+    return rows
+
+
 def native_review(engine, scenario):
     """Run a single named offline check. Only page advice uses installed Muse inference."""
     tests = {
@@ -117,11 +153,12 @@ def native_review(engine, scenario):
         'owners': 'rendered_job_links_belong_to_the_selected_opening',
         'links': 'rendered_link_checks_use_native_form_owners',
         'regional': 'regional_page_advice_matches_the_selected_city',
+        'ranking': 'native_link_ranking_checks_employers_and_reloads',
         'advice': 'native_page_advice_checks_form_listing_and_closure',
     }
     test = tests[scenario]
     embedded, origin, links = scenario == 'embedded', scenario == 'origin', scenario == 'links'
-    advice = scenario in ('regional', 'advice')
+    advice = scenario in ('regional', 'advice', 'ranking')
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell or sys.platform != 'win32':
         raise RuntimeError('The native rehearsal requires Windows PowerShell or pwsh')
@@ -145,16 +182,20 @@ def native_review(engine, scenario):
     receipt = {'complete': False, 'sources': source_snapshot(REPO), 'engine': inventory(engine)}
     try:
         if advice:
-            manifest = stage_page_cases(folder, engine, receipt['engine'], regional=scenario == 'regional')
+            manifest = stage_page_cases(folder, engine, receipt['engine'], regional=scenario == 'regional',
+                                        ranking=scenario == 'ranking')
             receipt['fixture_sha256'] = digest(manifest)
             env.update(WAYPOINT_NATIVE_PAGE_FIXTURE=str(manifest),
                        WAYPOINT_NATIVE_PAGE_FIXTURE_SHA256=receipt['fixture_sha256'],
                        SJS_STRATA_PROFILE='1', CARGO_BUILD_JOBS='1')
             if 'SJS_STRATA_INSTALL' in os.environ:
                 env['SJS_STRATA_INSTALL'] = os.environ['SJS_STRATA_INSTALL']
-        # The installed vision worker has a 22 GiB Job. Allow for the browser and wrapper too.
+        reserve = physical_reserve_bytes()
+        budget = page_job_budget(env, available_physical_bytes(), reserve) if advice else 8 * 1024**3
+        receipt.update(job_budget_bytes=budget, host_reserve_bytes=reserve,
+                       shared_only='WAYPOINT_STRATA_SHARED_ONLY' in env)
         run_with_private_scratch(command, env, log, receipt, 3 * 960 if advice else 900,
-                                 (23 if advice else 8) * 1024**3, physical_reserve_bytes())
+                                 budget, reserve)
         if receipt['run']['exit_code']:
             raise RuntimeError('Native review probe failed. See the retained log.')
         output = log.read_text(encoding='utf-8')
@@ -164,7 +205,12 @@ def native_review(engine, scenario):
         if advice:
             if digest(manifest) != receipt['fixture_sha256']:
                 raise RuntimeError('Page manifest changed during the check')
-            results = regional_receipts(output) if scenario == 'regional' else page_receipts(output)
+            results = {'ranking': ranking_receipts, 'regional': regional_receipts, 'advice': page_receipts}[scenario](output)
+            marker = {'ranking': 'Link advice {', 'regional': 'Regional advice {', 'advice': 'Page advice {'}[scenario]
+            for line in output.splitlines():
+                _, found, data = line.partition(marker)
+                if found:
+                    verify_worker_memory(json.loads('{' + data)['inference'], budget)
             receipt.update(complete=True, cases=results)
             return
         rows = json.loads((folder / 'results.private.json').read_bytes())
@@ -275,6 +321,8 @@ def main():
     scenario.add_argument('--native-page-advice', dest='native', action='store_const', const='advice',
                           help='Check Muse on fictional pages in an isolated offline browser')
     scenario.add_argument('--native-link-owners', dest='native', action='store_const', const='owners', help='Check repeated application links offline')
+    scenario.add_argument('--native-link-ranking', dest='native', action='store_const', const='ranking',
+                          help='Check Muse on two isolated multi-employer pages and reject stale suggestions')
     scenario.add_argument('--native-link-checks', dest='native', action='store_const', const='links', help='Compare native form owners on identical pages')
     scenario.add_argument('--native-origin-review', dest='native', action='store_const', const='origin', help='Check separate-origin frame classification offline')
     scenario.add_argument('--native-embedded-review', dest='native', action='store_const', const='embedded', help='Verify inline frame replacement and shadow-root guidance offline')

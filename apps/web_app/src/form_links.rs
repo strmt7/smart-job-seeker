@@ -357,7 +357,7 @@ pub fn candidates(driver: &mut dyn BrowserDriver) -> Result<Vec<String>, String>
 
 const LINK_SCAN_LIMIT: &str = "The page link-inspection limit was reached";
 const LIKELY_LIMIT: usize = 10;
-const OTHER_LIMIT: usize = 30;
+pub(crate) const OTHER_LIMIT: usize = 30;
 
 /// Both lists come from the same observation. The ranking input excludes
 /// destinations already presented as application links.
@@ -400,9 +400,14 @@ pub fn links_for_review(
     }
 }
 
+pub(crate) struct LinkInventory {
+    pub page: String,
+    pub observed: Vec<(PageLink, bool)>,
+}
+
 /// Resolve links against a stable page address. Reject a partial list because
 /// an unseen anchor may carry a final-action label for the same destination.
-pub(crate) fn link_choices(driver: &mut dyn BrowserDriver) -> Result<LinkChoices, String> {
+pub(crate) fn link_inventory(driver: &mut dyn BrowserDriver) -> Result<LinkInventory, String> {
     let page = driver.current_url().map_err(|e| e.to_string())?;
     let current = url::Url::parse(&page).map_err(|_| "Invalid current URL")?;
     let inventory = driver.review_links().map_err(|e| e.to_string())?;
@@ -413,6 +418,12 @@ pub(crate) fn link_choices(driver: &mut dyn BrowserDriver) -> Result<LinkChoices
         return Err("The page changed while reading its links. Inspect again.".into());
     }
     let observed = vetted_page_links(&current, inventory);
+    Ok(LinkInventory { page, observed })
+}
+
+/// Bound the generic form menu after every destination has been checked.
+pub(crate) fn link_choices(driver: &mut dyn BrowserDriver) -> Result<LinkChoices, String> {
+    let LinkInventory { page, observed } = link_inventory(driver)?;
     let mut choices = LinkChoices {
         page,
         likely: vec![],

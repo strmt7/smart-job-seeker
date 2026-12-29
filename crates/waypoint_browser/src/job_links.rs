@@ -36,6 +36,7 @@ struct Entry {
     details: u8,
     unbound_location: bool,
     has_action: bool,
+    prose: Vec<u64>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -62,6 +63,28 @@ impl Entry {
         target: OpeningIdentity<'_>,
     ) {
         let prop = |token| has_token(attrs, "itemprop", token);
+        // Keep only native references. Read the visible prose after resolving
+        // the owner, never the text of an input, anchor or unrelated card.
+        if tag == "p"
+            && !context.excluded
+            && !self.has_action
+            && !self.competing
+            && self.heading.as_ref().is_some_and(|h| h.matches)
+            && !prop("jobLocation")
+            && !prop("hiringOrganization")
+            && self.prose.len() < 4
+            && node["children"].as_array().is_some_and(|children| {
+                children.len() == 1
+                    && children[0]["nodeName"] == "#text"
+                    && children[0]["nodeValue"]
+                        .as_str()
+                        .is_some_and(suitable_prose)
+            })
+        {
+            if let Some(id) = backend {
+                self.prose.push(id);
+            }
+        }
         let level = match tag.as_bytes() {
             [b'h', n @ b'1'..=b'6'] => Some(n - b'0'),
             _ if attrs.get("role").is_some_and(|r| r == "heading") => Some(
@@ -169,6 +192,16 @@ pub struct JobLinkSnapshot {
     entries: Vec<Entry>,
     occurrences: Vec<Occurrence>,
     scope: Scope,
+    visible_prose: Vec<String>,
+}
+
+fn suitable_prose(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.len() <= 384
+        && !text.contains(['@', '?', '#', '/', '\\', '='])
+        && !text.contains("<|")
+        && !text.contains("|>")
+        && !text.chars().any(char::is_control)
 }
 
 impl CdpDriver {
@@ -200,18 +233,22 @@ impl CdpDriver {
         candidates: &[PageLink],
     ) -> Result<(JobLinkSnapshot, Vec<PageLink>), DriverError> {
         let root = self.document()?;
-        let snapshot = scan(&root, Some(role), false);
+        let mut snapshot = scan(&root, Some(role), false);
         let nodes = node_ids(&root);
         if !snapshot.verify_rendered(&nodes, self)? {
             return Err(DriverError(
                 "Check which opening these links belong to.".into(),
             ));
         }
+        let eligible = snapshot.suggestion_nodes(base);
         let mut verified = Vec::new();
         for candidate in candidates {
-            if let Some(id) = snapshot
-                .candidate_node(base, candidate)
-                .and_then(|key| nodes.get(&key))
+            if let Some(id) = eligible
+                .get(&candidate.url)
+                .copied()
+                .flatten()
+                .filter(|item| item.link.label == candidate.label)
+                .and_then(|item| nodes.get(&item.backend?))
             {
                 if self
                     .rendered_link_text(*id)?
@@ -221,7 +258,45 @@ impl CdpDriver {
                 }
             }
         }
+        if !verified.is_empty() {
+            if let Some(entry) = snapshot.prose_owner() {
+                snapshot.visible_prose = self.opening_prose(entry, &nodes, role.title)?;
+            }
+        }
         Ok((snapshot, verified))
+    }
+
+    fn opening_prose(
+        &mut self,
+        entry: &Entry,
+        nodes: &HashMap<u64, u64>,
+        title: &str,
+    ) -> Result<Vec<String>, DriverError> {
+        let Some(id) = entry
+            .heading
+            .as_ref()
+            .and_then(|h| h.backend)
+            .and_then(|id| nodes.get(&id))
+        else {
+            return Ok(vec![]);
+        };
+        if entry.prose.is_empty()
+            || !self
+                .rendered_link_text(*id)?
+                .is_some_and(|s| same_identity_text(&s, title))
+        {
+            return Ok(vec![]);
+        }
+        let mut visible = Vec::new();
+        for node in entry.prose.iter().filter_map(|id| nodes.get(id)) {
+            if let Some(text) = self
+                .rendered_link_text(*node)?
+                .filter(|s| suitable_prose(s))
+            {
+                visible.push(text);
+            }
+        }
+        Ok(visible)
     }
 }
 
@@ -241,29 +316,45 @@ fn node_ids(root: &Value) -> HashMap<u64, u64> {
 }
 
 impl JobLinkSnapshot {
-    fn candidate_node(&self, base: &Url, candidate: &PageLink) -> Option<u64> {
-        let mut found = None;
+    /// Advisory context for this opening only. Included in snapshot equality.
+    pub fn visible_prose(&self) -> &[String] {
+        &self.visible_prose
+    }
+
+    fn prose_owner(&self) -> Option<&Entry> {
+        let entry = match self.scope {
+            Scope::Page if self.entries.iter().skip(1).all(|e| e.heading.is_none()) => {
+                self.entries.first()?
+            }
+            Scope::Entry(index) => self.entries.get(index)?,
+            _ => return None,
+        };
+        (!entry.competing
+            && entry.heading.as_ref()?.matches
+            && entry.location.as_ref().is_none_or(|v| v.matches)
+            && entry.employer.as_ref().is_none_or(|v| v.matches))
+        .then_some(entry)
+    }
+    // Index once. Every occurrence reserves its canonical URL, including
+    // other openings and recognized actions. A second occurrence disqualifies it.
+    fn suggestion_nodes(&self, base: &Url) -> HashMap<String, Option<&Occurrence>> {
+        let mut by_url = HashMap::new();
         for item in &self.occurrences {
-            if !base
-                .join(&item.link.url)
-                .is_ok_and(|url| url.as_str() == candidate.url)
-            {
+            let Ok(url) = base.join(&item.link.url) else {
                 continue;
-            }
-            if item.recognized
-                || self.scope == Scope::Unclear
-                || (self.scope == Scope::Page
-                    && item.entry != 0
-                    && self.entries[item.entry].heading.is_some())
-                || matches!(self.scope, Scope::Entry(owner) if item.entry!=owner)
-                || item.link.label != candidate.label
-                || found.is_some()
-            {
-                return None;
-            }
-            found = Some(item.backend?);
+            };
+            let eligible = !item.recognized
+                && match self.scope {
+                    Scope::Unclear => false,
+                    Scope::Page => item.entry == 0 || self.entries[item.entry].heading.is_none(),
+                    Scope::Entry(owner) => item.entry == owner,
+                };
+            by_url
+                .entry(url.to_string())
+                .and_modify(|slot| *slot = None)
+                .or_insert(eligible.then_some(item));
         }
-        found
+        by_url
     }
 
     // CDP node IDs are session-local and can change on each getDocument.
@@ -463,6 +554,7 @@ fn scan(root: &Value, role: Option<OpeningIdentity<'_>>, unique: bool) -> JobLin
         entries,
         occurrences,
         scope,
+        visible_prose: Vec::new(),
     }
 }
 
@@ -556,6 +648,34 @@ mod tests {
             false,
         )
     }
+    #[test]
+    fn opening_context_excludes_other_employers_and_sensitive_link_text() {
+        let mut selected = card(8, "Paris", "/start");
+        let children = selected["children"].as_array_mut().unwrap();
+        for (id, value) in [
+            (21, "Details of this position"),
+            (22, "https://example.org/?id=123"),
+            (23, "person@example.org"),
+        ] {
+            children.insert(
+                2,
+                json!({"nodeName":"P","backendNodeId":id,
+                "children":[{"nodeName":"#text","nodeValue":value}]}),
+            );
+        }
+        let mut other = card(3, "Berlin", "/elsewhere");
+        other["children"][1]["backendNodeId"] = json!(77);
+        let mut snapshot = observe(other.clone(), selected.clone());
+        assert_eq!(snapshot.prose_owner().unwrap().prose, [21]);
+        let fresh = observe(other, selected.clone());
+        assert_eq!(snapshot, fresh);
+        snapshot.visible_prose.push("Updated terms".into());
+        assert_ne!(snapshot, fresh);
+        assert!(observe(card(3, "Paris", "/elsewhere"), selected)
+            .prose_owner()
+            .is_none());
+    }
+
     #[test]
     fn keep_aliases_until_ownership_is_established() {
         let base = Url::parse("https://example.org/jobs").unwrap();

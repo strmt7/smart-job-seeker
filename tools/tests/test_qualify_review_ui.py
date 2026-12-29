@@ -11,6 +11,16 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 
 class ReviewReplayTests(unittest.TestCase):
+    def test_smaller_page_job_requires_existing_shared_server(self):
+        gib = 1024**3
+        reserve = 7*gib + 1
+        cold = (ui.WORKER_GIB + 1)*gib
+        env = {}
+        self.assertEqual(ui.page_job_budget(env, cold+reserve, reserve), cold)
+        self.assertEqual(env, {})
+        self.assertEqual(ui.page_job_budget(env, cold+reserve-1, reserve), 8*gib)
+        self.assertEqual(env, {'WAYPOINT_STRATA_SHARED_ONLY': '1'})
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -59,6 +69,36 @@ class ReviewReplayTests(unittest.TestCase):
 
 
 class NativePageCasesTests(unittest.TestCase):
+    def test_ranking_requires_complete_and_distinct_evidence(self):
+        cases = [dict(fixture=name, image_sha256=digit * 64, visual=True, ranked=True, writes=0,
+                      unchanged=True, replaced=True, eligible=count, message='private')
+                 for name, digit, count in zip(ui.RANKING_CASES, 'ab', [12, 3], strict=True)]
+
+        def verify(rows):
+            return ui.ranking_receipts('\n'.join('test ... Link advice ' + json.dumps(row) for row in rows))
+
+        self.assertEqual([row['eligible'] for row in verify(cases)], [12, 3])
+        self.assertNotIn('private', json.dumps(verify(cases)))
+        for key, value in [('writes', 1), ('visual', False), ('ranked', False), ('unchanged', False),
+                           ('replaced', False), ('eligible', 10), ('image_sha256', 'b' * 64)]:
+            with self.subTest(key=key), patch.dict(cases[0], {key: value}), self.assertRaises(RuntimeError):
+                verify(cases)
+        for rows in (cases[:1], cases[::-1], cases * 2):
+            with self.assertRaises(RuntimeError):
+                verify(rows)
+
+    def test_only_employer_fixtures_are_staged_for_ranking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            manifest = ui.stage_page_cases(folder, folder / 'browser', {}, ranking=True)
+            config = json.loads(manifest.read_bytes())
+            self.assertEqual(config['entry'], ui.RANKING_CASES[0])
+            self.assertEqual(set(config['content_files']), set(ui.RANKING_CASES))
+            for name in ui.RANKING_CASES:
+                page = folder / 'content' / name
+                self.assertEqual(ui.digest(page), config['content_files'][name])
+                self.assertNotIn('<script', page.read_text(encoding='utf-8').lower())
+
     def test_only_the_frozen_fictional_pages_are_staged(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp).resolve()

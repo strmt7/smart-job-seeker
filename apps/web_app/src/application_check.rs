@@ -483,7 +483,7 @@ fn rank_page_link_labels(
     links: &[waypoint_applications::driver::PageLink],
     context: &crate::link_rank::PageContext,
 ) -> Result<String, String> {
-    let bounded = &links[..links.len().min(10)];
+    let bounded = &links[..links.len().min(crate::form_links::OTHER_LIMIT)];
     let report = crate::link_rank::rank_batched(model, bounded, context)?;
     let labels: Vec<String> = report
         .links
@@ -745,7 +745,11 @@ fn assess_page(
             .as_array_mut()
             .expect("fixed schema")
             .push(json!("role_location"));
-        "For repeated job titles, identify the selected location first. In role_location quote the exact location line. Quote evidence about its status from that same opening. If the selected opening is not visible, use uncertain and empty quotes."
+        "For repeated job titles, locate the selected opening by title, location and employer where shown. \
+         Copy its standalone location line into role_location. Quote its status from one line in that same section. \
+         Preserve the original language, spelling, accents and punctuation in all quotes. \
+         A link to an application is not a form. Require visible application fields for application_form. \
+         If the selected opening is not visible, use uncertain and empty quotes."
     } else {
         ""
     };
@@ -777,6 +781,20 @@ fn assess_page(
     } else {
         None
     };
+    #[cfg(test)]
+    if page.url.starts_with("file:") && std::env::var_os("WAYPOINT_NATIVE_PAGE_FIXTURE").is_some() {
+        // Distinguish model disagreement from failed grounding without logging page content.
+        let grade = |answer: &Value| {
+            json!({"category":answer["category"],
+                "quote":quoted_page_evidence(answer,&page.text).is_some(),
+                "selected":role.is_some_and(|target| cites_selected_role(answer,&page.text,target)),
+                "regional":role.is_some_and(|target| cites_regional_opening(answer,&page.text,target))})
+        };
+        println!(
+            "Page checks {}",
+            json!({"visual":grade(&visual),"text":text_check.as_ref().map(grade)})
+        );
+    }
     let mut advice = selected_page_advice(
         &visual,
         &page.text,
@@ -799,30 +817,66 @@ struct AdvisoryLinks {
 }
 
 #[cfg(windows)]
+impl AdvisoryLinks {
+    fn still_current(
+        &self,
+        browser: &mut waypoint_browser::CdpDriver,
+        role: Option<&ReviewRole>,
+        observation: Option<&PageObservation>,
+    ) -> bool {
+        advisory_links(browser, role, observation).is_ok_and(|after| {
+            after.digest == self.digest && after.owner == self.owner && after.links == self.links
+        })
+    }
+}
+
+#[cfg(windows)]
 fn advisory_links(
     browser: &mut waypoint_browser::CdpDriver,
     role: Option<&ReviewRole>,
     observation: Option<&PageObservation>,
 ) -> Result<AdvisoryLinks, String> {
-    let (context, mut links, digest) = crate::link_rank::snapshot(browser)?;
-    let owner = if let Some(role) = role {
-        let page = observation.ok_or("Check the job page again.")?;
-        ensure_inspected_page(browser, &page.url)?;
-        let base = Url::parse(&page.url).map_err(|error| error.to_string())?;
-        let (binding, verified) = browser
-            .job_link_suggestions(role.identity(), &base, &links)
-            .map_err(|error| error.to_string())?;
-        ensure_inspected_page(browser, &page.url)?;
-        links = verified;
-        Some(binding)
-    } else {
-        None
+    let Some(role) = role else {
+        let (context, links, digest) = crate::link_rank::snapshot(browser)?;
+        return Ok(AdvisoryLinks {
+            context,
+            links,
+            digest,
+            owner: None,
+        });
     };
+    // Never let earlier cards or the site footer exhaust the selected
+    // opening's ranking budget. Keep aliases until ownership is resolved.
+    let page = observation.ok_or("Check the job page again.")?;
+    let live = browser
+        .inspect_current()
+        .map_err(|error| error.to_string())?;
+    if !live.walls.is_empty() {
+        return Err("The current page requires manual review".into());
+    }
+    let inventory = crate::form_links::link_inventory(browser)?;
+    if inventory.page != page.url {
+        return Err("The job page changed. Check the link again.".into());
+    }
+    let base = Url::parse(&page.url).map_err(|error| error.to_string())?;
+    let candidates: Vec<_> = inventory
+        .observed
+        .into_iter()
+        .filter_map(|(link, known)| (!known).then_some(link))
+        .collect();
+    let (binding, links) = browser
+        .job_link_suggestions(role.identity(), &base, &candidates)
+        .map_err(|error| error.to_string())?;
+    ensure_inspected_page(browser, &page.url)?;
+    let mut context = crate::link_rank::page_context(&live.origin, &live.schema);
+    if live.schema.fields.is_empty() {
+        context.opening_text = binding.visible_prose().to_vec();
+    }
     Ok(AdvisoryLinks {
         context,
+        digest: crate::link_rank::snapshot_digest(&page.url, &live.schema, &links),
         links,
-        digest,
-        owner,
+        owner: Some(binding),
     })
 }
 
@@ -881,13 +935,7 @@ fn append_page_advice(
                         if let Some(before) = &link_snapshot {
                             // The empty-list note also depends on a current snapshot.
                             links = link_note.or(links).filter(|_| {
-                                advisory_links(browser, role, observation.as_ref()).is_ok_and(
-                                    |after| {
-                                        after.digest == before.digest
-                                            && after.owner == before.owner
-                                            && after.links == before.links
-                                    },
-                                )
+                                before.still_current(browser, role, observation.as_ref())
                             });
                         }
                         receipt = Some(evidence);
@@ -2664,6 +2712,15 @@ mod tests {
         claim["role_location"] = serde_json::json!("Bristol");
         claim["evidence"] = serde_json::json!("Join us");
         assert!(result(page, &claim).contains("may be a job listing"));
+        let mut conflicting = claim.clone();
+        conflicting["category"] = serde_json::json!("application_form");
+        for check in [None, Some(&conflicting)] {
+            assert!(
+                selected_page_advice(&claim, page, false, check, Some(&role))
+                    .unwrap()
+                    .contains("Several openings")
+            );
+        }
         claim["applies_to_selected_role"] = serde_json::json!(false);
         assert!(!result("Designer\nBristol\nJoin us", &claim).contains("may be a job listing"));
     }
@@ -2865,6 +2922,127 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    #[ignore = "requires installed Muse and isolated fictional employer pages"]
+    fn native_link_ranking_checks_employers_and_reloads() {
+        use super::{PageObservation, ReviewRole};
+        use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+        let mut config = page_fixture();
+        let python = crate::pdf_extract::configured_python().unwrap();
+        let mut failures = Vec::new();
+        let mut previous_owned = false;
+        for (entry, title, employer, location, count, label, quote) in [
+            (
+                "partnership.html",
+                "Service Designer",
+                "Amber Quay",
+                "Exeter",
+                12,
+                "Begin your candidacy",
+                "accepting applications",
+            ),
+            (
+                "workshops.html",
+                "Τεχνικός Φωτισμού",
+                "Σκηνή Άλφα",
+                "Λάρισα",
+                3,
+                "Έναρξη αίτησης για τη θέση",
+                "Δεχόμαστε αιτήσεις",
+            ),
+        ] {
+            crate::strata_runtime::wait_after_owned_page_worker(previous_owned);
+            config.entry = entry.into();
+            let (mut driver, ready) =
+                waypoint_browser::CdpDriver::launch_rehearsal(&python, config.clone()).unwrap();
+            assert!(
+                ready.appcontainer
+                    && ready.capabilities == 0
+                    && !ready.network_isolation.loopback_exempt
+                    && ready.entry_url.starts_with("file:")
+            );
+            let live = driver.open(&ready.entry_url).unwrap();
+            assert!(live.walls.is_empty() && live.schema.fields.is_empty());
+            let selected = ReviewRole {
+                title: title.into(),
+                employer: employer.into(),
+                location: location.into(),
+            };
+            let role = Some(&selected);
+            let page = PageObservation::capture(&mut driver).unwrap();
+            assert!(page.document && !page.truncated);
+            let before = super::advisory_links(&mut driver, role, Some(&page)).unwrap();
+            assert_eq!(before.links.len(), count, "{entry} {:?}", before.links);
+            let expected = if count == 12 { "abcdefghijkl" } else { "rst" };
+            for (link, key) in before.links.iter().zip(expected.chars()) {
+                assert_eq!(link.url, format!("https://example.org/{key}"));
+            }
+            let mut message = String::new();
+            let evidence = super::append_page_advice(&mut driver, None, true, role, &mut message)
+                .unwrap()
+                .unwrap();
+            let unchanged = before.still_current(&mut driver, role, Some(&page));
+            driver.open(&ready.entry_url).unwrap();
+            let replaced = !before.still_current(&mut driver, role, Some(&page));
+            let writes = driver.observed_non_read_requests().unwrap();
+            driver.execute(&BrowserCommand::Close).unwrap();
+            let image = waypoint_domain::sha256_hex(page.image.as_bytes());
+            let visual = message.contains("may be a job listing") && message.contains(quote);
+            let ranked = message.contains(&format!("Look for “{label}”."))
+                && message.contains(&format!("Checked {count} of {count} candidate links."));
+            println!(
+                "Link advice {}",
+                serde_json::json!({"fixture":entry,"image_sha256":image,
+                "message":message,"inference":evidence,"writes":writes,"unchanged":unchanged,"replaced":replaced,
+                "visual":visual,"ranked":ranked,"eligible":count})
+            );
+            assert!(unchanged && replaced && writes == 0);
+            assert_eq!(evidence["engine"], "Strata");
+            assert_eq!(
+                evidence["model"],
+                crate::strata_profile::family().unwrap().name()
+            );
+            assert_eq!(
+                evidence["context_tokens"],
+                crate::strata_runtime::CONTEXT_TOKENS
+            );
+            assert_eq!(evidence["reasoning_effort"], "xhigh");
+            assert_eq!(evidence["reasoning_present"], true);
+            assert_eq!(evidence["stopped"], true);
+            assert_eq!(evidence["invalid_completions"], 0);
+            assert_eq!(evidence["admission_limit"], 3);
+            assert!(matches!(
+                (
+                    evidence["connection"].as_str(),
+                    evidence["listener_closed"].as_bool()
+                ),
+                (Some("owned"), Some(true)) | (Some("shared"), Some(false))
+            ));
+            previous_owned = evidence["connection"] == "owned";
+            let frames = evidence["frames"].as_array().unwrap();
+            assert_eq!(evidence["verified_completions"], frames.len());
+            assert_eq!(frames[0]["image_base64_sha256"], image);
+            assert!(frames[0]["image_tokens"].as_u64().unwrap() > 0);
+            assert!(
+                frames
+                    .iter()
+                    .filter(|frame| frame["task"] == "application_link_ranking")
+                    .count()
+                    >= count.div_ceil(5)
+            );
+            if !visual
+                || !ranked
+                || !frames
+                    .iter()
+                    .any(|frame| frame["task"] == "application_page_text_check")
+            {
+                failures.push(entry);
+            }
+        }
+        assert!(failures.is_empty(), "Unconfirmed link advice: {failures:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[ignore = "requires installed Muse and isolated fictional regional pages"]
     fn regional_page_advice_matches_the_selected_city() {
         use waypoint_applications::driver::BrowserDriver;
@@ -2873,6 +3051,7 @@ mod tests {
         let mut config = page_fixture();
         let python = crate::pdf_extract::configured_python().unwrap();
         let mut failed = Vec::new();
+        let mut previous_owned = false;
         for (entry, title, city, expected, quote) in [
             (
                 "locations.html",
@@ -2889,6 +3068,7 @@ mod tests {
                 "Δεχόμαστε αιτήσεις",
             ),
         ] {
+            crate::strata_runtime::wait_after_owned_page_worker(previous_owned);
             config.entry = entry.into();
             let (mut driver, ready) =
                 waypoint_browser::CdpDriver::launch_rehearsal(&python, config.clone()).unwrap();
@@ -2970,6 +3150,7 @@ mod tests {
                 ),
                 (Some("owned"), Some(true)) | (Some("shared"), Some(false))
             ));
+            previous_owned = receipt["connection"] == "owned";
             let frames = receipt["frames"].as_array().unwrap();
             assert_eq!(receipt["verified_completions"], frames.len());
             let images = frames
@@ -3000,6 +3181,7 @@ mod tests {
         use waypoint_domain::Sha256Digest;
         let config = page_fixture();
         let python = crate::pdf_extract::configured_python().unwrap();
+        let mut previous_owned = false;
         for (entry, title, signal, corroborated) in [
             (
                 "form.html",
@@ -3021,6 +3203,7 @@ mod tests {
             ),
         ] {
             let mut config = config.clone();
+            crate::strata_runtime::wait_after_owned_page_worker(previous_owned);
             config.entry = entry.into();
             let (mut browser, ready) =
                 waypoint_browser::CdpDriver::launch_rehearsal(&python, config).unwrap();
@@ -3047,6 +3230,16 @@ mod tests {
                 location: String::new(),
             };
             let observation = super::PageObservation::capture(&mut browser).unwrap();
+            if entry == "listing.html" {
+                let context =
+                    super::advisory_links(&mut browser, Some(&target_role), Some(&observation))
+                        .unwrap()
+                        .context;
+                assert!(context
+                    .opening_text
+                    .iter()
+                    .any(|text| text.contains("recruitment portal")));
+            }
             let mut message = String::new();
             let evidence = super::append_page_advice(
                 &mut browser,
@@ -3080,6 +3273,7 @@ mod tests {
                 ),
                 (Some("owned"), Some(true)) | (Some("shared"), Some(false))
             ));
+            previous_owned = evidence["connection"] == "owned";
             let frames = evidence["frames"].as_array().unwrap();
             assert_eq!(frames.len(), 2);
             assert_eq!(
@@ -3296,13 +3490,14 @@ mod tests {
         let context = crate::link_rank::PageContext {
             origin: "https://example.org".into(),
             field_labels: vec![],
+            opening_text: vec![],
             multi_step: false,
         };
         let result = super::rank_page_link_labels(&mut Fake, &links, &context).unwrap();
-        assert!(result.contains("Checked 10 of 12"));
+        assert!(result.contains("Checked 12 of 12"));
         assert!(result.contains("Candidate path 0 Review"));
         assert!(result.contains("Some link details were omitted"));
-        assert!(result.contains("Some links weren’t checked."));
+        assert!(!result.contains("Some links weren’t checked."));
         assert!(result.contains("Verify the address first."));
         assert!(result.contains("No suggested link was opened"));
         assert!(!result.contains("private-token"));

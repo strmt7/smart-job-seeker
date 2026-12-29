@@ -336,6 +336,16 @@ class InstalledControlTests(unittest.TestCase):
             self.assertEqual([call.args[-1] for call in post.call_args_list], ['/v1/telemetry'])
             assets.assert_not_called()
 
+    def test_shared_only_cannot_start_a_private_worker_if_listener_disappears(self):
+        request = dict(installed='profile.json', ram_budget_gib=22, shared_only=True)
+        with (patch.object(control, 'shared_owner', return_value=None),
+              patch.object(control, 'check_private_start') as startup,
+              patch.object(strata, 'available') as memory):
+            with self.assertRaisesRegex(ValueError, 'requires the registered shared'):
+                control.preflight(strata, None, request, 9001, True)
+            startup.assert_not_called()
+            memory.assert_not_called()
+
     def test_warm_capacity_needs_real_headroom_and_is_rechecked_before_generation(self):
         work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
         status = dict(model=control.MUSE, cache_max_tokens=524288, vision=dict(available=True), loaded=True)

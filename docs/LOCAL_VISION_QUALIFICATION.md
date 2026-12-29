@@ -11,6 +11,7 @@ the full release matrix. Run GPU checks separately from builds.
 | Changed behavior | First check | Evidence to keep |
 | --- | --- | --- |
 | Visual prompt, worker or comparison | [Frozen frames](#frozen-strata-review) | Transcription, incorrect acceptances and abstentions |
+| Application link suggestions | [Multiple employers](#multiple-employers) | Eligible URLs, exact labels, page status, stale suggestions and non-read requests |
 | Contact proposals | [Isolated contact form](#mapping-before-entry) | Model decisions separate from exact matches |
 | Reviewed career entry and archive | [Mixed employment rows](#mixed-employment-rows) | Selection, source links, field values, visual differences, reopened evidence |
 | Career records and repeated employers | [History suggestions](#career-history-suggestions) | Checked record, component, exact value, stale results and interruption |
@@ -37,6 +38,38 @@ record selection, section interpretation, whole-form suggestions and answer
 checks through the application handlers. It also checks a reload with
 identical pixels and fresh document identity, a profile edit and cancellation. The test stops at
 suggestions. Measure field entry and visual verification separately.
+
+## Multiple employers
+
+Run each command separately against the verified Windows headless bundle.
+The first tests native ownership without loading a model. The second uses
+the registered Muse profile through Strata. The browser has no network
+capabilities. No suggested link is opened.
+
+```powershell
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-link-owners
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-link-ranking
+```
+
+The ranking check uses the application's saved-role advice on fictional
+English and Greek pages. It checks the complete eligible inventory, a
+whole-document image, an independent text check, the single expected
+suggestion, coverage and rejection after a reload at the same URL. Keep
+the image hashes and worker receipts under the private run directory.
+The tests for `--native-page-advice` (single opening) and
+`--native-regional-pages` (viewport and document) remain separate controls.
+These are development comparisons. Measure unfamiliar employers, closed
+openings and downstream form completion independently.
+
+The three page checks sample available physical RAM before starting the
+isolated browser. With space for the installed worker and wrapper they
+can use a verified listener or start privately. With less headroom they
+admit only the existing client and browser budget and require a verified
+shared listener. A missing listener stops this run. The server still
+checks queue availability, active model, context, vision and memory.
+After a private worker exits, the next case can wait up to one minute
+for measured headroom before opening its browser. This test-only wait
+does not retry a model request. The worker's live checks remain in force.
 
 ## Embedded form review
 

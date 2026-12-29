@@ -107,6 +107,15 @@ three total reservations. Strata handles competing arrivals. A shared
 server remains available when the workspace closes. The tested profile
 unloads idle weights after 900 seconds and can reload on demand.
 
+Count all clients, including other projects, using the live
+`work.admission_reserved` value from `/v1/telemetry`. The workspace sends
+one generation at a time. Two reservations leave room for one more.
+Three leave none. Strata makes the final admission decision because
+another client may arrive between the check and the request. A full
+queue is a reason to defer work. It never authorizes a second server,
+a different port, an unload or another queue. Only clients connected
+to that same server share its queue.
+
 When the registered port is free and no engine is active, the workspace
 can run its own isolated offline session. It uses a temporary authenticated
 loopback listener under its Windows Job and verifies shutdown. Before reading
