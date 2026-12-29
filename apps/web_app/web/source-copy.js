@@ -1803,7 +1803,7 @@
   /**
    * Creates a job-scoped page-copy panel attached to the shared capture and recovery state.
    * @param {object} job Saved job containing its exact ID.
-   * @param {object} dependencies API, element factory, optional disclosure, document reader and completion callback.
+   * @param {object} dependencies API, element factory, optional outer disclosure, copy target, progress callback, document reader and completion callback.
    * @returns {HTMLElement} Page-copy controls and saved-result status.
    */
   function create(job, dependencies) {
@@ -1811,7 +1811,9 @@
     const disclosure = dependencies.disclosure;
     const el = dependencies.element;
     const root = el('section', '', 'source-copy'); root.setAttribute('aria-label', 'Saved source page');
-    const title = el('h4', 'Page copy'), hint = el('p', 'Save the application page when a direct link is available. The job posting stays in the same record.', 'footnote');
+    const hint = el('p', dependencies.copyApplication
+      ? 'Save the linked application page with this job.'
+      : 'Save a snapshot of this listing with the job.', 'footnote');
     const actions = el('div', '', 'source-copy-actions'), save = el('button', 'Save page copy'), stop = el('button', 'Stop current copy');
     save.type = stop.type = 'button'; stop.className = 'button-secondary';
     const progress = document.createElement('progress'); progress.setAttribute('aria-label', 'Page-copy stages'); progress.max=4;progress.value=0;
@@ -1819,7 +1821,7 @@
     const details = el('details', '', 'source-copy-result'), summary = el('summary', 'Capture details'), findings = el('div');
     const preparation = preparationView(job.id, dependencies);
     const runDetails = el('div');
-    details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, runDetails, preparation, details);
+    details.append(summary, findings); actions.append(save, stop); root.append(hint, actions, progress, status, runDetails, preparation, details);
     let activeCopy = null;
     let saved = null, renderedResult = null, lookupError = null, watching = false;
     let lookup = 0;
@@ -1877,18 +1879,23 @@
       }
       if (state.error && (state.active || own || state.job === null)) messages.push(state.error);
       if (recoveryError) messages.push(recoveryError);
+      let needsReview = false;
       if (saved && !(own && state.active)) {
         messages.push(description(saved));
         const preview = saved.result?.preview;
         const issues = reviewInputIssues(preview, reviewOptions(saved));
         const pending = issues.length > 0 || Boolean(preparationArchiveIssue(preview))
           || needsManualReview(preview?.rehearsal) && verifiedReviewIndex(preview, issues) < 0;
-        if (saved.status !== 'complete' || saved.result?.needs_review || pending || saved.record_saved === false) {
-          status.classList.add('review-label');
-        }
+        needsReview = saved.status !== 'complete' || saved.result?.needs_review || pending || saved.record_saved === false;
+        if (needsReview) status.classList.add('review-label');
       }
-      if (lookupError) messages.push(lookupError);
-      const message = messages.join(' ');
+      if (lookupError) {
+        messages.push(lookupError, 'Close and reopen More options to try again.');
+      }
+      const message = [...new Set(messages)].join(' ');
+      if ((own && (state.active || state.error)) || recoveryError || lookupError || needsReview) {
+        dependencies.showProgress?.();
+      }
       if (status.textContent !== message) status.textContent = message;
       if (showResult && renderedResult !== saved) {
         renderedResult = saved;
@@ -1933,7 +1940,7 @@
         lookupError = null;
       } catch (error) {
         if (!current()) return;
-        lookupError = `${error.message} Reopen this job to retry.`;
+        lookupError = error.message || 'Couldn’t load the saved page.';
       }
       render();
     }

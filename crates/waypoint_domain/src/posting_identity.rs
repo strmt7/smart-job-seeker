@@ -116,6 +116,91 @@ pub fn bound_application_url(listing: &str, application: &str) -> Option<Url> {
     Some(application)
 }
 
+const GLOBAL_GREENHOUSE: [&str; 2] = ["boards.greenhouse.io", "job-boards.greenhouse.io"];
+const EU_GREENHOUSE: &str = "job-boards.eu.greenhouse.io";
+
+fn greenhouse_id(url: &Url) -> Option<(&str, u64)> {
+    let host = url.host_str()?;
+    if !GLOBAL_GREENHOUSE.contains(&host) && host != EU_GREENHOUSE {
+        return None;
+    }
+    let (board, resource) = url.path().strip_prefix('/')?.split_once('/')?;
+    let id = resource.strip_prefix("jobs/")?.trim_end_matches('/');
+    if !is_board_name(board)
+        || url
+            .query_pairs()
+            .any(|(key, value)| key == "gh_jid" && value != id)
+    {
+        return None;
+    }
+    Some((board, positive_posting_number(id)?))
+}
+
+/// Extracts a hosted Greenhouse board and public posting ID. A conflicting
+/// gh_jid invalidates the association. This does not verify availability.
+pub fn greenhouse_posting(address: &str) -> Option<(String, u64)> {
+    let url = public_listing_url(address)?;
+    let (board, posting) = greenhouse_id(&url)?;
+    Some((board.to_owned(), posting))
+}
+
+/// Recognize a single literal source token without interpreting it as a job ID.
+pub fn greenhouse_source_token(token: &str) -> bool {
+    !token.is_empty()
+        && token
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+/// Local review identity only. Never use an alternate host to fetch, open,
+/// or rewrite an address. Distinguish regions, tenants and exact post paths.
+#[derive(Debug, PartialEq, Eq)]
+pub struct GreenhouseReviewPost {
+    hosts: &'static [&'static str],
+    path: String,
+}
+
+impl GreenhouseReviewPost {
+    /// Accept only an unambiguous hosted post with optional matching gh_jid
+    /// and one source tag. Unknown query keys and fragments can change roles.
+    pub fn from_address(address: &str) -> Option<Self> {
+        let url = public_listing_url(address)?;
+        let (board, id) = greenhouse_id(&url)?;
+        if url.as_str() != address
+            || url.fragment().is_some()
+            || url.path() != format!("/{board}/jobs/{id}")
+        {
+            return None;
+        }
+        let (mut source, mut posting) = (false, false);
+        if let Some(query) = url.query() {
+            for field in query.split('&') {
+                match field.split_once('=')? {
+                    ("gh_src", token) if !source && greenhouse_source_token(token) => source = true,
+                    ("gh_jid", value) if !posting && value == id.to_string() => posting = true,
+                    _ => return None,
+                }
+            }
+        }
+        let hosts: &'static [&str] = if url.host_str()? == EU_GREENHOUSE {
+            &[EU_GREENHOUSE]
+        } else {
+            &GLOBAL_GREENHOUSE
+        };
+        Some(Self {
+            hosts,
+            path: url.path().to_owned(),
+        })
+    }
+
+    /// Base addresses for the saved-URL index, with no trailing query.
+    pub fn lookup_paths(&self) -> impl Iterator<Item = String> + '_ {
+        self.hosts
+            .iter()
+            .map(|host| format!("https://{host}{}", self.path))
+    }
+}
+
 /// Returns the board and UUID-shaped posting segments of an Ashby jobs URL,
 /// or None for a different host/path shape. Does not independently check
 /// URL scheme or board-name validity.
@@ -202,7 +287,7 @@ pub fn posting_namespace(raw: &str, source: &str, identifier: &str) -> Option<Po
 
 #[cfg(test)]
 mod tests {
-    use super::{bound_application_url, same_identity_text};
+    use super::{bound_application_url, same_identity_text, GreenhouseReviewPost};
 
     #[test]
     fn shared_application_hosts_bind_both_path_segments() {
@@ -222,6 +307,47 @@ mod tests {
                     bound_application_url(&listing, &format!("https://{host}/{path}")).is_none()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn greenhouse_review_post_preserves_region_board_and_post() {
+        let base = "https://boards.greenhouse.io/team/jobs/42";
+        let parse = GreenhouseReviewPost::from_address;
+        let post = parse(base).unwrap();
+        let new = "https://job-boards.greenhouse.io/team/jobs/42";
+        assert_eq!(post.lookup_paths().collect::<Vec<_>>(), [base, new]);
+        for suffix in [
+            "",
+            "?gh_jid=42",
+            "?gh_src=AbC-1_2",
+            "?gh_src=x&gh_jid=42",
+            "?gh_jid=42&gh_src=y",
+        ] {
+            assert_eq!(parse(&format!("{new}{suffix}")).as_ref(), Some(&post));
+        }
+        for suffix in [
+            "1",
+            "?gh_jid=43",
+            "?gh_jid=42&gh_jid=42",
+            "?gh_src=x&gh_src=x",
+            "?gh_src=",
+            "?gh_src=abc%26x",
+            "?role=2",
+            "#apply",
+            "/apply",
+            "?",
+        ] {
+            assert_ne!(parse(&format!("{new}{suffix}")).as_ref(), Some(&post));
+        }
+        for candidate in [
+            base.replace("team", "Team"),
+            base.replace("42", "042"),
+            base.replace("boards.", "job-boards.eu."),
+            base.replace("boards.", "other."),
+            base.replace("https:", "http:"),
+        ] {
+            assert_ne!(parse(&candidate).as_ref(), Some(&post));
         }
     }
 

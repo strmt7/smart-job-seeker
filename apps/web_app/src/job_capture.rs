@@ -262,7 +262,8 @@ pub fn busy() -> bool {
     TASK.lock().map(|t| t.is_some()).unwrap_or(true)
 }
 
-/// Prefer the current application link for a new copy. An existing copy can
+/// Prefer the application link for a new copy unless multiple saved listings
+/// use it. A shared form can lose the selected role. An existing copy can
 /// still refer to either the current listing or its current application link.
 pub(crate) fn capture_url(
     ws: &Workspace,
@@ -276,6 +277,14 @@ pub(crate) fn capture_url(
         .job_application_route(&job.id)
         .map_err(|e| e.to_string())?;
     let Some(digest) = saved_digest else {
+        if let Some(route) = &application {
+            if ws
+                .shared_application_route(route)
+                .map_err(|e| e.to_string())?
+            {
+                return Ok(Some(listing.to_owned()));
+            }
+        }
         return Ok(Some(application.unwrap_or_else(|| listing.to_owned())));
     };
     Ok(application

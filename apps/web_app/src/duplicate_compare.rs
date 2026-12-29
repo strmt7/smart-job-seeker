@@ -236,6 +236,8 @@ pub fn complete(id: &str, result: Value) -> Result<Value, String> {
 
 fn comparison_prompt(input: &Inputs) -> String {
     let link = match input.publisher_relationship {
+        Some(PublisherRelationship::SamePosting) => "Both hosted links identify the same board and public posting number. Compare the saved versions for changes in role, location and timing before suggesting a decision.",
+        Some(PublisherRelationship::SharedApplicationLink) => "Multiple saved publisher listings use this application URL. The address alone cannot distinguish the positions. Compare their responsibilities, references and locations independently.",
         Some(PublisherRelationship::ApplicationLink) => "One listing URL is the exact application link published for the other. Check whether a shared form serves more than one opening.",
         Some(PublisherRelationship::SharedJob) => "The board links these distinct postings to one job record. Check for regional differences or separate application requirements.",
         Some(PublisherRelationship::DistinctJobs) => "The board links these postings to different job records. Look for meaningful differences even if titles match. Reposting is possible.",

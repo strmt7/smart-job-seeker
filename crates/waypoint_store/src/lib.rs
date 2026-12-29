@@ -611,6 +611,8 @@ const MIGRATIONS: &[&str] = &[
     // v78. Find saved application links without scanning every board route.
     "CREATE INDEX application_route_lookup ON job_application_routes(application_url,job_id);
      UPDATE meta SET value='78' WHERE key='schema_version';",
+    // v79. Recheck existing hosted posting addresses using the saved URL index.
+    "UPDATE meta SET value='79' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -1222,6 +1224,8 @@ impl Store {
                     duplicates::backfill_role_keys(&tx)?;
                 } else if i + 1 == 78 {
                     duplicates::backfill_application_pairs(&tx)?;
+                } else if i + 1 == 79 {
+                    duplicates::backfill_post_pairs(&tx)?;
                 }
                 tx.commit()?;
             }
@@ -1407,6 +1411,29 @@ impl Store {
     ) -> Result<Option<String>, rusqlite::Error> {
         use rusqlite::OptionalExtension;
         self.conn.query_row("SELECT r.listing_url,r.application_url FROM job_application_routes r JOIN jobs j ON j.id=r.job_id AND j.source=r.source AND j.canonical_url=r.listing_url WHERE r.job_id=?1", [id.as_str()], Self::bound_route).optional().map(Option::flatten)
+    }
+
+    /// Are at least two current publisher records bound to this exact destination?
+    /// A shared link does not imply the jobs have the same title or application.
+    /// # Errors
+    /// Reports query or stored-row decoding failures.
+    pub fn shared_application_route(&self, destination: &str) -> rusqlite::Result<bool> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT r.listing_url,r.application_url FROM job_application_routes r
+             JOIN jobs j ON j.id=r.job_id AND j.source=r.source AND j.canonical_url=r.listing_url
+             WHERE r.application_url=?1",
+        )?;
+        let mut rows = query.query([destination])?;
+        let mut found = false;
+        while let Some(row) = rows.next()? {
+            if Self::bound_route(row)?.as_deref() == Some(destination) {
+                if found {
+                    return Ok(true);
+                }
+                found = true;
+            }
+        }
+        Ok(false)
     }
 
     /// Read one job back by identity. Additive read API used by the pipeline

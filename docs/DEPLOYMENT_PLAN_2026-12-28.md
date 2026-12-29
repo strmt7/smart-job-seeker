@@ -52,9 +52,12 @@ Muse. Verdicts stayed the same in a two-pair comparison. Retain the
 separate cross-provider labeling and end-to-end gates.
 
 The [application link replay](g6/APPLICATION_LINK_REVIEW_2026-12-29.md)
-matched all 1,195 exact links in both import orders. Next, separate
-reused application forms from one-opening links and measure the review
-burden on independent cross-provider samples.
+matched all 1,195 exact links in both import orders. The [redirect replay
+and job menu review](g6/POSTING_REDIRECTS_2026-12-29.md) recovered 20
+previously missed postings in both orders. Shared forms now carry a warning
+and new page copies use the individual job listing. Next, independently
+label reused forms and similar openings across providers. Measure missed
+copies, wrong suggestions and review time before expanding these rules.
 
 ## What remains
 

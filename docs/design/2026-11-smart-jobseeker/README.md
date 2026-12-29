@@ -3,6 +3,7 @@
 The [28 December workspace review](../../g6/WORKSPACE_LANGUAGE_2026-12-28.md)
 updates the job entry, navigation, document checks and settings interactions.
 The [appearance comparison](../../g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the next round of job list and settings changes.
+The [29 December job menu review](../../g6/POSTING_REDIRECTS_2026-12-29.md#job-menu-and-settings) covers job actions and direct settings search.
 Earlier screenshots below show the design history.
 
 The December workspace redesign adds a dedicated Job details destination,

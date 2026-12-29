@@ -573,6 +573,8 @@ struct SavedJob<E> {
     #[serde(skip_serializing_if = "Option::is_none")]
     source_application_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    source_application_shared: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     archived: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     archive_revision: Option<u64>,
@@ -638,12 +640,25 @@ fn project<E>(
     let constraints = crate::campaign_constraints(&profile)?;
     let observed_now = crate::now();
     let mut routes = ws.job_application_routes()?;
+    // The full snapshot already has validated links. Count their use in one
+    // pass instead of issuing a query for every saved job.
+    let shared = {
+        let mut seen = HashSet::new();
+        let mut shared = HashSet::new();
+        for url in routes.values() {
+            if !seen.insert(url) {
+                shared.insert(url.clone());
+            }
+        }
+        shared
+    };
     let visibility = ws.job_visibility_overrides()?;
     let jobicy = ws.jobicy_observations()?;
     let mut jobs = Vec::new();
     ws.visit_ranked(&constraints, &skills, observed_now, |entry| {
         let id = entry.job().id.as_str();
         let metadata = JobRowMetadata {
+            shared_route: routes.get(id).is_some_and(|url| shared.contains(url)),
             route: routes.remove(id),
             visibility: visibility.get(id).copied(),
             jobicy: jobicy.get(id).copied(),
@@ -679,6 +694,7 @@ fn project<E>(
 }
 
 struct JobRowMetadata {
+    shared_route: bool,
     route: Option<String>,
     visibility: Option<JobVisibility>,
     jobicy: Option<JobicyObservation>,
@@ -731,6 +747,7 @@ fn project_job<E>(
         jobicy_status_supported: waypoint_workspace::jobicy_status::supported(&job).then_some(true),
         jobicy_status: metadata.jobicy,
         source_application_url: metadata.route,
+        source_application_shared: metadata.shared_route.then_some(true),
         archived: metadata.visibility.map(|value| value.archived),
         archive_revision: metadata.visibility.map(|value| value.archive_revision),
         job,
@@ -777,8 +794,13 @@ fn selected_job(ws: &Workspace, job: &JobIdentityId) -> Result<Value, RequestErr
     let Some(entry) = ws.ranked_job(job, &constraints, &skills, observed_now)? else {
         return Ok(json!({"row":null,"review":null}));
     };
+    let route = ws.job_application_route(job)?;
     let metadata = JobRowMetadata {
-        route: ws.job_application_route(job)?,
+        shared_route: match &route {
+            Some(url) => ws.shared_application_route(url)?,
+            None => false,
+        },
+        route,
         visibility: ws.job_visibility(job)?,
         jobicy: ws.jobicy_observation(job)?,
     };
@@ -895,6 +917,82 @@ mod tests {
     use super::*;
     use std::io::Read as _;
     use waypoint_domain::ObservationStatus;
+
+    #[test]
+    fn shared_application_link_follows_current_jobs_without_losing_saved_copies() {
+        use waypoint_store::duplicates::PublisherRelationship;
+        use waypoint_workspace::StaticFetcher;
+
+        let mut ws = Workspace::in_memory().unwrap();
+        let form = "https://careers.example.org/apply";
+        let listing = "https://careers.example.org/jobs/a";
+        let other = "https://careers.example.org/jobs/b";
+        let add = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":form,"title":"Saved form","employer":"Independent"}),
+            1,
+        )
+        .unwrap();
+        let manual = JobIdentityId::new(add["id"].as_str().unwrap()).unwrap();
+        let import = |ws: &mut Workspace, second: Option<&str>, time| {
+            let payload = json!({"jobs":[
+                {"id":"a","title":"Designer","jobUrl":listing,"applyUrl":form},
+                {"id":"b","title":"Scientist","jobUrl":other,"applyUrl":second}
+            ]});
+            let fetcher = StaticFetcher::default().route(
+                "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+                &payload.to_string(),
+            );
+            ws.discover(&[DiscoveryTarget::new("ashby", "ashby")], &fetcher, time)
+        };
+        assert_eq!(import(&mut ws, None, 2).inserted, 2);
+        let id = JobIdentityId::new(ws.job_id_by_canonical_url(listing).unwrap().unwrap()).unwrap();
+        let job = ws.job(&id).unwrap().unwrap();
+        let digest = waypoint_domain::sha256_hex(form.as_bytes());
+        for (time, second, shared) in [
+            (3, Some(form), true),
+            (4, Some("https://careers.example.org/different"), false),
+            (5, Some(form), true),
+            (6, None, false),
+        ] {
+            assert_eq!(import(&mut ws, second, time).unchanged, 2);
+            let all = project(&ws, "fixture".into(), |list| list).unwrap();
+            let row = all.jobs.iter().find(|row| row.job.id == id).unwrap();
+            assert_eq!(row.source_application_shared, shared.then_some(true));
+            let selected = selected_job(&ws, &id).unwrap();
+            assert_eq!(
+                selected["row"]["source_application_shared"],
+                json!(shared.then_some(true))
+            );
+            assert_eq!(selected["row"]["source_application_url"], form);
+            assert_eq!(
+                crate::job_capture::capture_url(&ws, &job, None)
+                    .unwrap()
+                    .as_deref(),
+                Some(if shared { listing } else { form })
+            );
+            assert_eq!(
+                crate::job_capture::capture_url(&ws, &job, Some(&digest))
+                    .unwrap()
+                    .as_deref(),
+                Some(form)
+            );
+            let page = ws.duplicate_review_page(&manual, "").unwrap();
+            let pair = page
+                .pairs
+                .iter()
+                .find(|pair| pair.job_a == id.as_str() || pair.job_b == id.as_str())
+                .unwrap();
+            assert_eq!(
+                pair.publisher_relationship,
+                Some(if shared {
+                    PublisherRelationship::SharedApplicationLink
+                } else {
+                    PublisherRelationship::ApplicationLink
+                })
+            );
+        }
+    }
 
     #[test]
     fn tracker_export_preserves_exact_job_identity_and_archive_state() {

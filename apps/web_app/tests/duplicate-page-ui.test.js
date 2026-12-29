@@ -1,6 +1,24 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-assert.ok(source.includes('applicationChecks.has(job.id) || duplicateBatch?.job===job.id'), 'active scan keeps its stop control exposed after refresh');
+// Exercise the real menu and its scan disclosure after rebuilding the card.
+{
+  const element = () => ({ dataset:{}, children:[], append(...nodes) { this.children.push(...nodes); }, addEventListener() {} });
+  const menu = source.match(/^function jobOptions\([^]*?^}/m)?.[0];
+  const context = {
+    element, pendingApplicationCheck:() => null, applicationChecks:new Map(), unclaimedApplicationCheck:null,
+    duplicateBatch:{job:'running'}, sourceApplicationLink:() => null, document:{documentElement:{dataset:{}}},
+  };
+  const make = vm.runInNewContext(`(${menu})`, context);
+  for (const id of ['running','other']) {
+    const details = element();
+    const {more,duplicateTools} = make({job:{id}},details);
+    const group = details.children[0];
+    assert.equal(more.open, id === 'running');
+    assert.equal(group.open, id === 'running');
+    assert.equal(group.dataset.section, 'duplicatetools');
+    assert.equal(group.children[1], duplicateTools);
+  }
+}
 const start=source.indexOf(' async function runDuplicateSearch(paged,allJobs=false,fromBatch=false){'),end=source.indexOf("\n findDuplicates.addEventListener",start);
 assert.ok(start>=0 && end>start);
 const helpers=source.slice(source.indexOf('const duplicateSearchKey='),source.indexOf('const { show: setWorkspaceView'));

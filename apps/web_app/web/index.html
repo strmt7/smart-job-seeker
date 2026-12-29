@@ -123,7 +123,7 @@
 <p id="settings-matches" role="status" hidden></p>
 <div class="settings-group"><h3>Workspace</h3>
 <a href="#settings-interface" data-topics="appearance color colour theme accent text size font spacing motion animation panels reset"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4A2 2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8ZM7 12h.2M9 8h.2M14 7h.2M17 10h.2"/></svg>Appearance</a>
-<a href="#settings-list" data-topics="job list view scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
+<a href="#settings-list" data-topics="job list view scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work menu options shortcuts listing links application page duplicates copy snapshot prepare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
 <a href="#settings-reading" data-topics="reading font typeface line spacing width column letters background paper text"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reading</a>
 </div>
 <div class="settings-group"><h3>Files &amp; email</h3>
@@ -215,8 +215,26 @@
   <span><strong id="list-lastseen-title">Last seen</strong><small id="list-lastseen-note">When Smart Jobseeker last found the job.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-lastseen-title" aria-describedby="list-lastseen-note" id="display-lastseen">
 </label>
-<div class="display-reset"><button type="button" class="button-secondary" id="reset-list">Restore job list defaults</button></div>
 <p class="footnote">Dates are shown in UTC when available.</p>
+<h3>More options</h3>
+<p class="footnote">Choose what opens when you click the three dots on a job. We’ll always show shared links and checks in progress.</p>
+<label class="display-row display-toggle">
+  <span><strong id="list-listingtools-title">Job listing</strong><small id="list-listingtools-note">View the original post or check for changes.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-listingtools-title" aria-describedby="list-listingtools-note" id="display-listingtools">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-formtools-title">Application page</strong><small id="list-formtools-note">Check the link or look for a form.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-formtools-title" aria-describedby="list-formtools-note" id="display-formtools">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-copytools-title">Page copy</strong><small id="list-copytools-note">Save a page or prepare an application from a copy.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-copytools-title" aria-describedby="list-copytools-note" id="display-copytools">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-duplicatetools-title">Duplicate search</strong><small id="list-duplicatetools-note">Compare this job with others you’ve saved.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-duplicatetools-title" aria-describedby="list-duplicatetools-note" id="display-duplicatetools">
+</label>
+<div class="display-reset"><button type="button" class="button-secondary" id="reset-list">Restore job list defaults</button></div>
 </section>
 <section id="settings-reading" hidden>
 <h2>Reading</h2>

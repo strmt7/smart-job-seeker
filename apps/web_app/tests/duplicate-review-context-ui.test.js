@@ -35,6 +35,11 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
  assert.match(panel.children[0].textContent,/Are these the same job/);
  const related = value => row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',
    publisher_relationship:value,revision:17,other:second});
+ const posted=related('same_posting');
+ assert.equal(posted.children[1].children[0].textContent,'Two links to the same posting');
+ assert.match(posted.children[1].children[1].textContent,/role, location or dates/);
+ const reused=related('shared_application_link');
+ assert.equal(reused.children[1].children[0].textContent,'Several listings use this page');
  const link=related('application_link');
  assert.match(link.children[1].children[1].textContent,/application link.*other saved address/);
  const shared=related('shared_job'),distinct=related('distinct_jobs');

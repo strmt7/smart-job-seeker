@@ -198,6 +198,111 @@ pub(crate) fn frozen_board(provider: &str, board: &str) -> (PathBuf, String, Val
     (root, digest, raw)
 }
 
+/// Replay an independently recorded redirect. The expected pair comes from
+/// the two HTTP responses, never from the application's URL comparison.
+#[test]
+#[ignore = "requires frozen board and redirect receipts, no network requests"]
+fn replay_redirected_copies() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let board = std::env::var("WAYPOINT_BOARD").unwrap();
+    let (root, digest, raw) = frozen_board("greenhouse", &board);
+    let path = root.join(format!("{board}.destinations.private.jsonl"));
+    assert!(fs::symlink_metadata(&path).unwrap().is_file());
+    let mut bytes = vec![];
+    fs::File::open(path)
+        .unwrap()
+        .take(waypoint_net::DEFAULT_MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert!(bytes.len() <= waypoint_net::DEFAULT_MAX_BYTES);
+    assert_eq!(
+        sha256_hex(&bytes),
+        std::env::var("WAYPOINT_REDIRECT_SHA256").unwrap()
+    );
+    let mut expected = BTreeMap::new();
+    let mut rows = vec![];
+    for line in std::str::from_utf8(&bytes).unwrap().lines() {
+        let receipt: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(receipt["source_sha256"], digest);
+        let [first, last] = receipt["responses"].as_array().unwrap().as_slice() else {
+            panic!("expected exactly two recorded responses");
+        };
+        assert_eq!(first["status"], 301);
+        assert_eq!(last["status"], 200);
+        assert_eq!(receipt["signals"]["title_match"], true);
+        let original = first["url"].as_str().unwrap();
+        let final_url = last["url"].as_str().unwrap();
+        assert_ne!(original, final_url);
+        assert_eq!(sha256_hex(original.as_bytes()), receipt["url_sha256"]);
+        let row = raw["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|job| job["id"] == receipt["posting"] && job["absolute_url"] == original)
+            .unwrap();
+        rows.push(row);
+        assert!(expected
+            .insert(final_url.to_owned(), original.to_owned())
+            .is_none());
+    }
+    let count = rows.len();
+    assert!(count > 0);
+    assert_eq!(expected.values().collect::<BTreeSet<_>>().len(), count);
+    let plan =
+        waypoint_connectors::discovery_plan(&default_registry(), "greenhouse", &board).unwrap();
+    let fixture = StaticFetcher::default().route(&plan.url, &json!({"jobs":rows}).to_string());
+    let targets = [DiscoveryTarget::new("greenhouse", &board)];
+    let mut matched = [0; 2];
+    for (run, links_first) in [false, true].into_iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open_encrypted(dir.path()).unwrap();
+        if !links_first {
+            assert_eq!(ws.discover(&targets, &fixture, 1).inserted, count);
+        }
+        for (index, address) in expected.keys().enumerate() {
+            let input = json!({"url":address, "title":format!("Title{index}"),"employer":format!("Masked{index}")});
+            assert_eq!(
+                crate::manual_job::add(&mut ws, &input, 2).unwrap()["existing"],
+                false
+            );
+        }
+        if links_first {
+            assert_eq!(ws.discover(&targets, &fixture, 3).inserted, count);
+        }
+        drop(ws);
+        let mut ws = Workspace::open_encrypted(dir.path()).unwrap();
+        assert_eq!(ws.discover(&targets, &fixture, 4).unchanged, count);
+        let saved: BTreeMap<_, _> = ws
+            .jobs()
+            .unwrap()
+            .into_iter()
+            .map(|job| (job.canonical_url.unwrap(), job.id))
+            .collect();
+        assert_eq!(saved.len(), 2 * count);
+        for (address, original) in &expected {
+            let page = ws.duplicate_review_page(&saved[address], "").unwrap();
+            assert!(page.next_cursor.is_none());
+            assert!(page.pairs.len() <= 1);
+            if let Some(pair) = page.pairs.first() {
+                let other = saved[original].as_str();
+                assert!(pair.job_a == other || pair.job_b == other);
+                assert_eq!(pair.status, "pending");
+                assert_eq!(
+                    serde_json::to_value(pair.publisher_relationship).unwrap(),
+                    "same_posting"
+                );
+                matched[run] += 1;
+            }
+        }
+        println!(
+            "links_first={links_first} matched={} expected={count}",
+            matched[run]
+        );
+    }
+    assert_eq!(matched, [count, count]);
+}
+
 #[test]
 #[ignore = "anonymous GETs for a preselected public posting sample, no application actions"]
 fn observe_saved_destinations() {

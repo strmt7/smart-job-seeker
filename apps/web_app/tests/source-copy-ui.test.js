@@ -33,7 +33,7 @@ function harness(api, onFinished, latest = () => null) {
   return {
     actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api:sourceApi, documents:typeof documents === 'function' ? documents : () => documents, element, onFinished}),
     preview: (preview, options) => window.WaypointSourceCopies.previewView(preview, element, options),
-    create: (id, disclosure, documents=[]) => window.WaypointSourceCopies.create({ id }, { api:sourceApi, element, onFinished, disclosure, documents:()=>documents }),
+    create: (id, disclosure, documents=[], showProgress) => window.WaypointSourceCopies.create({ id }, { api:sourceApi, element, onFinished, disclosure, showProgress, documents:()=>documents }),
     saved: (id, attempt) => window.WaypointSourceCopies.savedPageDetails(id, attempt, {api, element, onFinished}),
     tick: async () => { assert(timers.length, 'Expected a scheduled status poll'); timers.shift()(); await settle(); },
   };
@@ -1669,11 +1669,14 @@ function harness(api, onFinished, latest = () => null) {
     if (route.endsWith('/status')) return { task_id: 'copy-a', job_id: 'a', status: 'complete', attempt_id: 'record-a', result: {} };
     throw Error('Unexpected route');
   }, () => new Promise(resolve => { finish = resolve; }));
-  const first = h.create('a'), second = h.create('b');
+  let progressShown = false;
+  const first = h.create('a', null, [], () => { progressShown = true; }), second = h.create('b');
   await settle(); assert.equal(pending, 1, 'Concurrent mounts share recovery');
+  assert.equal(progressShown, false, 'Empty copies respect the closed section preference');
   const click = button(first, 'Save page copy').listeners.click();
   await settle();
   assert.equal(starts, 1); assert(finish);
+  assert.ok(progressShown, 'The running copy remains discoverable');
   assert.equal(button(first, 'Save another copy').disabled, true, 'Completion refresh keeps start disabled');
   assert.equal(button(second, 'Save page copy').disabled, true);
   await button(second, 'Save page copy').listeners.click(); assert.equal(starts, 1);

@@ -78,6 +78,7 @@
     scores: true, availability: true, stages: true,
     source: false, posted: false, seen: false, lastseen: false,
     boldcompany: false, stacked: false, dividers: true, remote: true,
+    listingtools: false, formtools: false, copytools: false, duplicatetools: false,
   });
   const indicators = Object.keys(listDefaults);
   const displayDefaults = () => ({
@@ -190,19 +191,46 @@
     return normalize(query).split(/\s+/).every(term => words.includes(term));
   }
 
-  /** Filter just the menu so a search cannot switch pages or discard an unfinished edit. */
+  /** Focus an existing control without firing its click or change handler. */
+  function focusSetting(row) {
+    const control = row.querySelector('input:checked, input[role="switch"]');
+    if (!control || !control.getClientRects().length) return;
+    control.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+
+  /** Filter menu terms and static display headings. Never index form values. */
   function setupSettingsSearch(document) {
     const search = document.getElementById('settings-filter');
     const message = document.getElementById('settings-matches');
     const groups = [...document.querySelectorAll('.settings-group')];
     if (!search || !message) return () => {};
+    const menu = document.getElementById('settings-links');
+    const entries = new Map();
+    for (const link of menu.querySelectorAll('a[data-topics]')) {
+      const section = document.getElementById(link.hash.slice(1));
+      if (!section) continue;
+      const headings = [...section.querySelectorAll('.display-row strong[id^="list-"], .display-row strong[id^="display-"]')];
+      if (!headings.length) continue;
+      const caption = document.createElement('small');
+      caption.hidden = true;
+      link.append(caption);
+      entries.set(link, { headings, caption });
+    }
     const update = () => {
       const query = search.value.trim();
       let total = 0;
       for (const group of groups) {
         let visible = 0;
         for (const item of group.querySelectorAll('[data-topics]')) {
-          item.hidden = !matchesSetting(item.dataset.topics, query);
+          const entry = entries.get(item);
+          const matches = entry && query ? entry.headings.filter(heading => matchesSetting(heading.textContent, query)) : [];
+          if (entry) {
+            entry.target = matches.length === 1 ? matches[0].closest('.display-row') : null;
+            entry.caption.textContent = entry.target ? matches[0].textContent : '';
+            entry.caption.hidden = !entry.target;
+          }
+          item.hidden = !matches.length && !matchesSetting(item.dataset.topics, query);
           if (!item.hidden) visible++;
         }
         group.hidden = !visible;
@@ -217,8 +245,21 @@
       update();
     };
     search.addEventListener('input', update);
-    document.getElementById('settings-links').addEventListener('click', event => {
-      if (event.target.closest('[data-topics]')) clear();
+    menu.addEventListener('click', event => {
+      const link = event.target.closest('[data-topics]');
+      if (!link || event.defaultPrevented || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+      const row = entries.get(link)?.target;
+      clear();
+      if (!row) return;
+      // Hash navigation first reveals the destination. Already there? No hashchange will fire.
+      if (root.location.hash === link.hash) {
+        event.preventDefault();
+        focusSetting(row);
+      } else {
+        root.addEventListener('hashchange', () => {
+          if (root.location.hash === link.hash) root.requestAnimationFrame(() => focusSetting(row));
+        }, { once: true });
+      }
     });
     update();
     return clear;

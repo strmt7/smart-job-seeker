@@ -42,7 +42,9 @@ async function expand(page) {
   const detail = page.locator('#jobs .job-more').first();
   await detail.waitFor();
   await detail.evaluate(node => { node.open = true; });
-  return detail.locator('.source-copy');
+  const copy = detail.locator('.job-tool[data-section="copytools"]');
+  if (!(await copy.evaluate(node => node.open))) await copy.locator(':scope > summary').click();
+  return copy.locator('.source-copy');
 }
 (async () => {
   try {

@@ -843,24 +843,7 @@ pub fn board_for_listing(source: &str, listing: &str) -> Option<(&'static str, S
     board_for_url(source, &url)
 }
 
-/// Extracts the board and positive public post ID from a hosted Greenhouse
-/// URL. Rejects conflicting gh_jid values. Does not verify availability.
-pub fn greenhouse_posting(address: &str) -> Option<(String, u64)> {
-    let url = public_listing_url(address)?;
-    let (_, board) = board_for_url("greenhouse", &url)?;
-    let (_, resource) = url.path().strip_prefix('/')?.split_once('/')?;
-    let id = resource.strip_prefix("jobs/")?.trim_end_matches('/');
-    if id.is_empty()
-        || !id.bytes().all(|byte| byte.is_ascii_digit())
-        || url
-            .query_pairs()
-            .any(|(key, value)| key == "gh_jid" && value != id)
-    {
-        return None;
-    }
-    let posting = id.parse::<u64>().ok().filter(|id| *id > 0)?;
-    Some((board, posting))
-}
+pub use waypoint_domain::posting_identity::greenhouse_posting;
 
 fn board_for_url(source: &str, url: &url::Url) -> Option<(&'static str, String)> {
     let mut parts = url.path_segments()?;

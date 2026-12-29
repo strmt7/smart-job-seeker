@@ -73,7 +73,9 @@ be transmitted. [Browser runtime and scope](../../docs/RUNTIME_SETUP.md#browser-
 
 ## Review activity and resume work
 
-Under **Details and records**, **Save page copy** keeps the public page and
+Open the three dots on a job and choose **Page copy**. If several jobs
+share an application page, Smart Jobseeker starts from the individual listing.
+**Save page copy** keeps the public page and
 available resources in a separate application record. It runs in the
 background, supports stopping and can resume review after reload. Missing
 resources and unopened sections remain review gaps. Document and form images

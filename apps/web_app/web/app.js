@@ -2369,13 +2369,14 @@ function sourceApplicationLink(row, job) {
   if (source.protocol !== 'https:' || route.protocol !== 'https:' || route.origin !== source.origin
       || source.username || source.password || route.username || route.password || route.search || route.hash) return null;
 
-  const box = element('div');
-  const link = element('a', 'View source-reported application');
+  const box = element('div', '', 'application-source');
+  const link = element('a', 'Open application page');
   link.href = route.href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   const pendingCheck=pendingApplicationCheck();
-  const check = element('button',pendingCheck?.job===job.id&&pendingCheck.sourceRoute===true?'Resume source application check':'Check source application page');
+  const check = element('button', 'Check application link');
+  check.disabled = Boolean(pendingCheck);
   check.type = 'button';
   check.addEventListener('click', async () => {
     try {
@@ -2388,7 +2389,7 @@ function sourceApplicationLink(row, job) {
   box.append(link, check);
 
   if (activeWorkspaceJob(row) && ['shortlisted', 'prepared'].includes(job.state)) {
-    const inspect = element('button', 'Inspect source application form');
+    const inspect = element('button', 'Review application form');
     inspect.type = 'button';
     inspect.addEventListener('click', async () => {
       inspect.disabled = true;
@@ -2407,7 +2408,11 @@ function sourceApplicationLink(row, job) {
     });
     box.append(inspect);
   }
-  box.append(element('p', 'The source supplied this application link. Check its current status before using it.', 'footnote'));
+  if (row.source_application_shared === true) {
+    box.append(element('p', 'Several saved jobs use this link. New page copies start from the individual listing.', 'review-label'));
+  } else {
+    box.append(element('p', 'The job board provided this link. Check that the page still opens.', 'footnote'));
+  }
   return box;
 }
 /**
@@ -3119,6 +3124,14 @@ function jobListDate(day, label, className) {
  */
 function duplicateBoardEvidence(relationship) {
  switch (relationship) {
+  case 'same_posting': return {
+   label: 'Same posting number', heading: 'Two links to the same posting',
+   detail: 'The job board and posting number match. Check whether the employer changed the role, location or dates.'
+  };
+  case 'shared_application_link': return {
+   label: 'Shared application page', heading: 'Several listings use this page',
+   detail: 'The link alone can’t tell you which job it’s for. Compare the duties, locations and job IDs.'
+  };
   case 'application_link': return {
    label: 'Matching application link', heading: 'One listing links to the other',
    detail: 'The application link for one job matches the other saved address. Check whether the form covers more than one opening.'
@@ -4035,6 +4048,9 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const fitDetails = matchDetails(row, fitBadge);
   fitDetails.classList.add('selected-match');
   panel.append(head, signals, scores);
+  if (row.source_application_shared === true) {
+    panel.append(element('p', 'Several saved jobs use this application page. Check the role before filling in the form.', 'selected-review-notice'));
+  }
   const availabilityNote = jobicyAvailabilityNote(job);
   if (availabilityNote) panel.append(availabilityNote);
   if (row.remote_location_matches === true) {
@@ -4687,7 +4703,10 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
   const generation = ++fitRenderGeneration;
   const container = document.querySelector('#jobs');
   const context = {
-    expandedRecords: new Set([...container.querySelectorAll('.job-more[open]')].map(node => node.dataset.jobId)),
+    expandedRecords: new Map([...container.querySelectorAll('.job-more[open]')].map(node => [
+      node.dataset.jobId,
+      new Set([...node.querySelectorAll('.job-tool[open]')].map(tool => tool.dataset.section)),
+    ])),
     expandedDuplicateReviews: new Set([...container.querySelectorAll('.duplicate-review[open]')].map(node => node.dataset.jobId)),
     reviewById: new Map(state.reviews.map(review => [review.job_id, review])),
     observationElapsed,
@@ -5399,6 +5418,88 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
 }
 
 /**
+ * Build the job menu, retaining expanded groups on refresh and revealing unfinished work.
+ * @param {object} row Saved listing and current link evidence.
+ * @param {HTMLElement} details Card body staging the controls until the summary is ready.
+ * @param {Set<string>|undefined} previous Open groups for this job before the refresh.
+ * @returns {object} Menu and the group that holds duplicate search and stop controls.
+ */
+function jobOptions(row, details, previous) {
+ const job = row.job;
+ const more = element('details', '', 'job-more');
+ more.dataset.jobId = job.id;
+ const pending = pendingApplicationCheck();
+ const checking = pending?.job === job.id;
+ const recovering = checking || applicationChecks.has(job.id) || unclaimedApplicationCheck?.job === job.id;
+ const scanning = duplicateBatch?.job === job.id;
+ more.open = Boolean(previous || recovering || scanning);
+ // Preserve manual choices on refresh. Each new opening reads the current tab preferences.
+ const groups = [];
+ /** Add a disclosure and keep its controls separate from the summary. */
+ function toolSection(key, name, reveal = false) {
+   const group = element('details', '', 'job-tool');
+   group.dataset.section = key;
+   const body = element('div', '', 'job-tool-body');
+   group.append(element('summary', name), body);
+   const reset = () => { group.open = reveal || document.documentElement.dataset[key] === 'true'; };
+   if (previous) group.open = reveal || previous.has(key);
+   else reset();
+   groups.push(reset);
+   details.append(group);
+   return body;
+ }
+ let wasOpen = more.open;
+ more.addEventListener('toggle', () => {
+   if (more.open && !wasOpen) for (const reset of groups) reset();
+   wasOpen = more.open;
+ });
+ const sourceRoute = job.source === 'jobicy' ? null : sourceApplicationLink(row, job);
+ if (job.canonical_url) {
+   const listing = toolSection('listingtools', 'Job listing');
+   const original = element('a', job.source === 'jobicy' ? 'View Jobicy listing' : 'View original job');
+   original.href = job.canonical_url;
+   original.target = '_blank';
+   original.rel = 'noopener noreferrer';
+   listing.append(original, savedListingReinspection(job));
+ }
+ if (job.canonical_url && job.source !== 'jobicy') {
+   const pages = toolSection('formtools', 'Application page', recovering || row.source_application_shared === true);
+   if (sourceRoute) pages.append(sourceRoute);
+   const check = element('button', checking ? 'Resume application check' : 'Look for a form');
+   check.type = 'button';
+   const externalLabel = element('label', '', 'external-check');
+   const external = document.createElement('input');
+   external.type = 'checkbox';
+   externalLabel.append(external, element('span', 'Follow one link to another site'));
+   check.disabled = Boolean(pending && !checking);
+   if (!checking) {
+     pages.append(externalLabel, element('p', 'We’ll check the listing for a form. Opening a public page can trigger site actions. This check won’t fill or send a form.', 'footnote'));
+   }
+   check.addEventListener('click', async () => {
+     check.disabled = true;
+     try {
+       await runStandaloneApplicationCheck(job.id, {allowExternal:external.checked});
+     } catch (error) {
+       notify(`${error.message}${pendingApplicationCheck() ? ' · Use Resume application check to retry.' : ''}`);
+       renderJobs();
+     } finally {
+       check.disabled = false;
+     }
+   });
+   pages.append(check);
+ }
+ if (job.canonical_url && window.WaypointSourceCopies) {
+   const copies = toolSection('copytools', 'Page copy');
+   copies.append(window.WaypointSourceCopies.create(job, {
+     api, element, disclosure:more, onFinished:refresh, documents:() => state.documents,
+     renderEvidence:showAnswerEvidence, copyApplication:Boolean(sourceRoute && !row.source_application_shared),
+     showProgress:() => { copies.parentElement.open = true; },
+   }));
+ }
+ return {more, duplicateTools:toolSection('duplicatetools', 'Duplicate search', scanning)};
+}
+
+/**
  * Builds the saved-job card with review markers and context-bound controls.
  * @param {object} row - Saved job row.
  * @param {object} context - Expanded disclosures, review entries, elapsed observation time and fit bindings.
@@ -5469,9 +5570,10 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  }
  for (const reason of row.excluded_reasons || []) details.append(element('p', `Outside your preferences · ${reason}`, 'review-label'));
  for (const reason of row.unknown_constraints || []) details.append(element('p', `Check this requirement · ${reason}`, 'review-label'));
- const compactCount=details.childNodes.length;const more=document.createElement('details');more.className='job-more';more.dataset.jobId=job.id;more.open=expandedRecords.has(job.id) || pendingApplicationCheck()?.job===job.id || applicationChecks.has(job.id) || duplicateBatch?.job===job.id;if(job.canonical_url){const a=element('a',job.source==='jobicy'?'View Jobicy listing':'View original job');a.href=job.canonical_url;a.target='_blank';a.rel='noopener noreferrer';details.append(a,savedListingReinspection(job));if(window.WaypointSourceCopies)details.append(window.WaypointSourceCopies.create(job,{api,element,disclosure:more,onFinished:refresh,documents:()=>state.documents,renderEvidence:showAnswerEvidence}));}
- const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
- const availabilityNote=jobicyAvailabilityNote(job);if(availabilityNote)details.append(availabilityNote);
+ const compactCount = details.childNodes.length;
+ const {more, duplicateTools} = jobOptions(row, details, expandedRecords.get(job.id));
+ const availabilityNote = jobicyAvailabilityNote(job);
+ if (availabilityNote) details.append(availabilityNote);
  if(applicationChecks.has(job.id)){const check=applicationChecks.get(job.id);details.append(element('p',applicationCheckMessage(check,job,row),'footnote'));}
  if(unclaimedApplicationCheck?.job===job.id){
   const receipt=unclaimedApplicationCheck,recover=element('button','Get previous result');
@@ -5481,7 +5583,6 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
   });
   details.append(recover,element('p','This won’t start another check or advance checks in other tabs.','footnote'));
  }
- if(job.canonical_url && job.source!=='jobicy'){const pending=pendingApplicationCheck(),check=element('button',pending?.job===job.id?'Resume application check':'Check application page'),externalLabel=element('label','','review-label'),external=document.createElement('input');external.type='checkbox';externalLabel.append(external,document.createTextNode(' Allow one external public application destination'));check.disabled=Boolean(pending && pending.job!==job.id);check.addEventListener('click',async()=>{check.disabled=true;try{await runStandaloneApplicationCheck(job.id,{allowExternal:external.checked});}catch(error){notify(`${error.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();}finally{check.disabled=false;}});details.append(externalLabel,element('p','External checks inspect a policy-permitted destination without query, including simple fragment routes, or follow one unambiguous qualifying link. Opening it may trigger site actions; Smart Jobseeker does not fill or submit the form.','footnote'),check);}
  if (Number.isFinite(row.score) && row.score >= 0 && row.score <= 1) {
    side.append(element('span', literalOverlapLabel(row.score), 'score'));
  }
@@ -5560,7 +5661,8 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  );
  search.append(findDuplicates, stopScan,
    element('p', 'Local AI checks similar listings. It can miss duplicates.', 'footnote'), scopes);
- details.append(search, attemptHistory(job));
+ duplicateTools.append(search);
+ details.append(attemptHistory(job));
 const reviewEntry = reviewById.get(job.id);
  const needsReview = Boolean(reviewEntry);
 if(needsReview)details.append(element('p',`Needs review · ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`,'review-label'));
@@ -14131,7 +14233,7 @@ function prepareObservedRole(title,target,employer){const form=document.querySel
  * @returns {HTMLButtonElement} Reinspection control with stale identity checks.
  */
 function savedListingReinspection(job) {
-  const button = element('button', 'Reinspect listing');
+  const button = element('button', 'Check for changes');
   button.type = 'button';
   button.addEventListener('click', async () => {
     button.disabled = true;

@@ -1528,6 +1528,13 @@ impl Workspace {
         Ok(self.store.job_application_route(id)?)
     }
 
+    /// Reports whether multiple saved publisher records use this exact application link.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
+    pub fn shared_application_route(&self, destination: &str) -> Result<bool, WorkspaceError> {
+        Ok(self.store.shared_application_route(destination)?)
+    }
+
     /// Returns the retained published salary observation only while the job’s source, listing URL
     /// and content hash match; None means no matching observation.
     /// # Errors

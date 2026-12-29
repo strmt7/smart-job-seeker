@@ -5,7 +5,9 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use unicode_normalization::UnicodeNormalization;
 use waypoint_domain::{
-    posting_identity::{is_requisition_reference_label, GreenhousePostingIds},
+    posting_identity::{
+        is_requisition_reference_label, GreenhousePostingIds, GreenhouseReviewPost,
+    },
     JobIdentityId,
 };
 
@@ -26,7 +28,7 @@ const GREENHOUSE_RELATED_POSTINGS: &str = "FROM greenhouse_posting_ids focus
     JOIN jobs j ON j.id=related.job_id AND j.source='greenhouse' AND j.canonical_url=related.listing_url
     WHERE focus.job_id=?1";
 
-/// How the publisher groups two distinct postings on one verified board.
+/// Relationship between two saved listings supported by board or URL evidence.
 /// This describes publisher records, not whether one application covers both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +36,8 @@ pub enum PublisherRelationship {
     SharedJob,
     DistinctJobs,
     ApplicationLink,
+    SharedApplicationLink,
+    SamePosting,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -726,6 +730,9 @@ impl Store {
         // The exact saved URL is a candidate signal, not proof of identity:
         // some sites reuse a generic application URL for multiple positions.
         if let Some(url) = canonical_url {
+            if job.source == "greenhouse" {
+                record_post_pairs(&self.conn, job.id.as_str(), url)?;
+            }
             record_link_pairs(
                 &self.conn,
                 "WHERE r.application_url=?1 AND copy.id=?2",
@@ -1636,6 +1643,40 @@ impl Store {
             let b_id: Option<String> = row.get(10)?;
             let b_source: Option<String> = row.get(11)?;
             let b_url: Option<String> = row.get(12)?;
+            let shared_job = row.get::<_, Option<bool>>(13)?;
+            let relationship = match shared_job {
+                Some(true) => Some(PublisherRelationship::SharedJob),
+                Some(false) => Some(PublisherRelationship::DistinctJobs),
+                None if a_source.as_deref() == Some("greenhouse")
+                    && b_source.as_deref() == Some("greenhouse")
+                    && a_url
+                        .as_deref()
+                        .zip(b_url.as_deref())
+                        .is_some_and(|(a, b)| same_post(a, b)) =>
+                {
+                    Some(PublisherRelationship::SamePosting)
+                }
+                None => {
+                    let from_a: Option<String> = row.get(14)?;
+                    let from_b: Option<String> = row.get(15)?;
+                    let linked = [
+                        (a_url.as_deref(), from_a.as_deref()),
+                        (b_url.as_deref(), from_b.as_deref()),
+                    ]
+                    .into_iter()
+                    .find_map(|(listing, route)| {
+                        let (listing, route) = (listing?, route?);
+                        application_copy(listing, route).then_some(route)
+                    });
+                    match linked {
+                        Some(route) if self.shared_application_route(route)? => {
+                            Some(PublisherRelationship::SharedApplicationLink)
+                        }
+                        Some(_) => Some(PublisherRelationship::ApplicationLink),
+                        None => None,
+                    }
+                }
+            };
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -1656,15 +1697,7 @@ impl Store {
                         url: b_url.as_deref(),
                     },
                 ),
-                row.get::<_, Option<bool>>(13)?,
-                a_url
-                    .as_deref()
-                    .zip(row.get::<_, Option<String>>(14)?.as_deref())
-                    .is_some_and(|(l, r)| application_copy(l, r))
-                    || b_url
-                        .as_deref()
-                        .zip(row.get::<_, Option<String>>(15)?.as_deref())
-                        .is_some_and(|(l, r)| application_copy(l, r)),
+                relationship,
             ))
         })?;
         let mut result = Vec::new();
@@ -1678,8 +1711,7 @@ impl Store {
                 preferred_job,
                 revision,
                 requisitions,
-                shared_job,
-                linked,
+                relationship,
             ) = row?;
             let previous_decision = if status == "pending"
                 && reason.starts_with("Listing changed after duplicate review;")
@@ -1696,25 +1728,19 @@ impl Store {
                 reason,
                 status,
                 preferred_job,
-                publisher_relationship: shared_job
-                    .map(|shared| {
-                        if shared {
-                            PublisherRelationship::SharedJob
-                        } else {
-                            PublisherRelationship::DistinctJobs
-                        }
-                    })
-                    .or(linked.then_some(PublisherRelationship::ApplicationLink)),
+                publisher_relationship: relationship,
                 previous_decision,
             };
             expose_recoverable_decision(&mut pair);
             note_requisition_evidence(&mut pair, requisitions);
-            if let Some(shared) = shared_job {
-                pair.reason.push_str(if shared {
-                    " The Greenhouse board links these separate postings to the same job."
-                } else {
-                    " The Greenhouse board links these postings to different jobs."
-                });
+            match relationship {
+                Some(PublisherRelationship::SharedJob) => pair.reason.push_str(
+                    " The Greenhouse board links these separate postings to the same job.",
+                ),
+                Some(PublisherRelationship::DistinctJobs) => pair
+                    .reason
+                    .push_str(" The Greenhouse board links these postings to different jobs."),
+                _ => {}
             }
             result.push(pair);
         }
@@ -1786,6 +1812,59 @@ impl Store {
             ],
         )? == 1)
     }
+}
+
+fn same_post(first: &str, second: &str) -> bool {
+    first != second
+        && GreenhouseReviewPost::from_address(first)
+            .zip(GreenhouseReviewPost::from_address(second))
+            .is_some_and(|(a, b)| a == b)
+}
+
+// Seek only exact paths and their query strings. The half-open range
+// excludes numeric siblings (42 versus 420) and unrelated subpaths.
+fn record_post_pairs(conn: &rusqlite::Connection, id: &str, address: &str) -> rusqlite::Result<()> {
+    let Some(post) = GreenhouseReviewPost::from_address(address) else {
+        return Ok(());
+    };
+    let mut peers = conn.prepare_cached(
+        "SELECT id,canonical_url FROM jobs INDEXED BY jobs_canonical_url_lookup
+         WHERE (canonical_url=?1 OR (canonical_url>=?2 AND canonical_url<?3))
+           AND source='greenhouse' AND id<>?4 AND canonical_url<>?5",
+    )?;
+    for path in post.lookup_paths() {
+        let mut rows = peers.query(params![
+            path,
+            format!("{path}?"),
+            format!("{path}@"),
+            id,
+            address
+        ])?;
+        while let Some(row) = rows.next()? {
+            let other: String = row.get(1)?;
+            if GreenhouseReviewPost::from_address(&other).as_ref() == Some(&post) {
+                insert_duplicate_candidate(
+                    conn,
+                    id,
+                    &row.get::<_, String>(0)?,
+                    "The saved links had the same board and posting number. Check both versions.",
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Reconcile existing addresses without replacing explicit user decisions.
+pub(super) fn backfill_post_pairs(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let mut query = conn.prepare(
+        "SELECT id,canonical_url FROM jobs WHERE source='greenhouse' AND canonical_url IS NOT NULL",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        record_post_pairs(conn, &row.get::<_, String>(0)?, &row.get::<_, String>(1)?)?;
+    }
+    Ok(())
 }
 
 // Match only the exact, still-current link supplied by the publisher. Never
@@ -1956,6 +2035,97 @@ mod tests {
             source: "fixture".into(),
             requisition_id: requisition.map(str::to_owned),
             posted_at: None,
+        }
+    }
+
+    #[test]
+    #[ignore = "file-backed schema upgrade with 30,000 synthetic saved records"]
+    fn measure_hosted_post_upgrade() {
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("saved.sqlite3");
+        let open = || {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            #[cfg(feature = "sqlcipher")]
+            conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+                .unwrap();
+            conn
+        };
+        {
+            let conn = open();
+            for migration in &crate::MIGRATIONS[..78] {
+                conn.execute_batch(migration).unwrap();
+            }
+            conn.execute_batch(r#"
+              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000),
+              urls(id,url) AS (
+                SELECT 'a'||i,'https://boards.greenhouse.io/team/jobs/'||i||'?gh_jid='||i FROM n
+                UNION ALL
+                SELECT 'b'||i,'https://job-boards.greenhouse.io/team/jobs/'||i||'?gh_src=test' FROM n
+                UNION ALL
+                SELECT 'c'||i,'https://job-boards.greenhouse.io/team/jobs/'||i||'?gh_jid='||(i+1) FROM n
+              )
+              INSERT INTO jobs(id,title,employer,location,state,canonical_url,source)
+              SELECT id,id,id,'','"discovered"',url,'greenhouse' FROM urls;
+            "#).unwrap();
+        }
+        let bytes = || db.metadata().unwrap().len();
+        let before = bytes();
+        let conn = open();
+        let start = std::time::Instant::now();
+        let store = Store::migrate(conn).unwrap();
+        let elapsed = start.elapsed();
+        let after = bytes();
+        let validate = |store: &Store| {
+            let result: (u64, u64) = store.conn.query_row(
+                "SELECT COUNT(*),SUM(job_a GLOB 'a*' AND job_b='b'||substr(job_a,2) AND status='pending')
+                 FROM possible_duplicates", [],|row|Ok((row.get(0)?,row.get(1)?))).unwrap();
+            assert_eq!(result, (10000, 10000));
+            assert!(store.has_duplicate_hold("a42").unwrap());
+            assert!(store.has_duplicate_hold("b42").unwrap());
+        };
+        validate(&store);
+        drop(store);
+        validate(&Store::migrate(open()).unwrap());
+        println!("migration={elapsed:?} bytes_before={before} bytes_after={after}");
+    }
+
+    #[test]
+    fn greenhouse_review_post_reconciles_old_links_and_preserves_a_decision() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        #[cfg(feature = "sqlcipher")]
+        conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+            .unwrap();
+        for sql in &crate::MIGRATIONS[..78] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(r#"
+        INSERT INTO jobs(id,title,employer,location,state,canonical_url,source) VALUES
+          ('original','Engineer','One','','"discovered"','https://boards.greenhouse.io/team/jobs/42','greenhouse'),
+          ('copy','Σχεδιαστής','Two','','"discovered"','https://job-boards.greenhouse.io/team/jobs/42?gh_jid=42','greenhouse'),
+          ('tracked','Former','Three','','"discovered"','https://boards.greenhouse.io/team/jobs/42?gh_src=one','greenhouse'),
+          ('unrelated','Manager','Four','','"discovered"','https://boards.greenhouse.io/team/jobs/420','greenhouse'),
+          ('unknown','Manager','Five','','"discovered"','https://boards.greenhouse.io/team/jobs/42?role=unrelated','greenhouse');
+        INSERT INTO possible_duplicates(job_a,job_b,score,reason,status,revision)
+        VALUES ('copy','original',93,'Reviewed','different',7);
+        "#).unwrap();
+        let store = Store::migrate(conn).unwrap();
+        let pair = store
+            .saved_duplicate_pair("copy", "original")
+            .unwrap()
+            .unwrap();
+        assert_eq!((pair.status.as_str(), pair.revision), ("different", 7));
+        assert_eq!(
+            pair.publisher_relationship,
+            Some(PublisherRelationship::SamePosting)
+        );
+        for other in ["original", "copy"] {
+            assert!(store.pending_duplicate_pair("tracked", other).unwrap());
+        }
+        for other in ["unrelated", "unknown"] {
+            assert!(store
+                .saved_duplicate_pair("original", other)
+                .unwrap()
+                .is_none());
         }
     }
 

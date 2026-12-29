@@ -25,12 +25,7 @@ pub fn same_listing(saved: &str, observed: &str) -> bool {
         let mut kept = Vec::new();
         for pair in query.split('&') {
             if let Some(token) = pair.strip_prefix("gh_src=") {
-                if removed
-                    || token.is_empty()
-                    || !token
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-                {
+                if removed || !waypoint_domain::posting_identity::greenhouse_source_token(token) {
                     return None;
                 }
                 removed = true;

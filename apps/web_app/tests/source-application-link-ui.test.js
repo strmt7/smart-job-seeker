@@ -15,12 +15,16 @@ const identity = {id: 'fictional', canonical_url: 'https://jobs.example/role', t
 const job = {...identity, state: 'shortlisted'};
 const link = context.sourceApplicationLink({source_application_url: 'https://jobs.example/role/application'}, job);
 assert.equal(link.children[0].href, 'https://jobs.example/role/application');
-assert.match(link.children[3].text, /Check its current status/);
+assert.match(link.children[3].text, /Check that the page still opens/);
+const shared = context.sourceApplicationLink({source_application_url: link.children[0].href, source_application_shared:true}, job);
+assert.equal(shared.children[0].href,link.children[0].href);
+assert.match(shared.children[3].text,/Several saved jobs.*individual listing/);
+assert.equal(calls.length, 0);
 for (const state of [{archived: true}, {jobicy_status: {status: 'closed'}}, {jobicy_status: {status: 'unknown'}}]) {
   const archived = context.sourceApplicationLink({source_application_url: link.children[0].href, ...state}, job);
   assert.deepEqual(archived.children.map(child => child.text), [
-    'View source-reported application', 'Check source application page',
-    'The source supplied this application link. Check its current status before using it.',
+    'Open application page', 'Check application link',
+    'The job board provided this link. Check that the page still opens.',
   ]);
 }
 for (const url of ['https://other.example/apply', 'https://jobs.example/apply?token=secret', 'javascript:alert(1)', 'https://person@jobs.example/apply']) {

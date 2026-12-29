@@ -818,6 +818,16 @@ async function checkSavedEmailDownload(address) {
     await readingLink.click();
     await page.locator('#settings-reading').waitFor();
     if (await findSetting.inputValue()) throw Error('Settings search did not clear on navigation');
+    await findSetting.fill('duplicate search');
+    await page.locator('.settings-nav a[href="#settings-list"] > small').click();
+    await page.locator('#display-duplicatetools:focus').waitFor();
+    if (await page.locator('#display-duplicatetools').isChecked())
+      throw Error('Following a setting result changed the choice');
+    await findSetting.fill('page copy');
+    await page.locator('.settings-nav a[href="#settings-list"] > small').click();
+    await page.locator('#display-copytools:focus').waitFor();
+    await readingLink.click();
+    await page.locator('#settings-reading').waitFor();
     const originalText = await extracted.inputValue();
     for (const [key, value] of Object.entries({
       typeface:'serif', leading:'wide', measure:'narrow', tracking:'open', paper:'warm',
@@ -860,7 +870,7 @@ async function checkSavedEmailDownload(address) {
     await page.locator('#display-density input[value="relaxed"]').check();
     await page.locator('#job-list-options').click();
     await page.locator('#settings-list').waitFor({ state: 'visible' });
-    for (const id of ['source', 'posted', 'seen', 'lastseen', 'boldcompany', 'stacked'])
+    for (const id of ['source', 'posted', 'seen', 'lastseen', 'boldcompany', 'stacked', 'listingtools', 'formtools', 'copytools', 'duplicatetools'])
       await page.locator('#display-' + id).check();
     for (const id of ['scores', 'stages', 'availability', 'dividers', 'remote'])
       await page.locator('#display-' + id).uncheck();
@@ -879,7 +889,7 @@ async function checkSavedEmailDownload(address) {
           getComputedStyle(row.querySelector('.job-location')).display === 'block' &&
           Number(getComputedStyle(row.querySelector('.job-company')).fontWeight) >= 600;
       });
-      return menus && saved.stacked && saved.boldcompany && saved.lastseen &&
+      return menus && saved.listingtools && saved.formtools && saved.copytools && saved.duplicatetools && saved.stacked && saved.boldcompany && saved.lastseen &&
         saved.dividers === false && saved.remote === false &&
         saved.source && saved.posted && saved.seen &&
         saved.accent === 'plum' && saved.availability === false && accent === saved.accent &&
