@@ -617,7 +617,7 @@ def model_evidence(admission):
 MUSE_MODEL = 'Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS'
 MUSE_CONTEXT = 524288
 STRATA_PROFILE = {
-    'engine': 'Strata', 'version': '0.1.94', 'control_version': '0.1.96', 'backend': 'HIP',
+    'engine': 'Strata', 'version': '0.1.97', 'control_version': '0.1.97', 'backend': 'HIP',
     'vision_device': 'cpu', 'model': MUSE_MODEL, 'context_tokens': MUSE_CONTEXT,
     'sampling': {'temperature': 0}, 'reasoning_effort': 'xhigh', 'reasoning_present': True,
     'kv': 'q8_0', 'invalid_completions': 0, 'mode': 'private', 'admission_limit': 3,

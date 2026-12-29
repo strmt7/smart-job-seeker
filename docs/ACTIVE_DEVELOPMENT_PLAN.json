@@ -1757,7 +1757,7 @@
         "docs/g6/REVIEW_LIST_2026-12-29.md",
         "docs/g6/DOCUMENT_PREPARATION_2026-12-29.md"
       ],
-      "next_action": "Verify the updated runtime on the shared two-document test in docs/g6/DOCUMENT_PREPARATION_2026-12-29.md. Retain the same-title control and two-link vacancy. Test another tab, contention, stop during drafting and process restart. Measure status latency, teardown and actual host memory. Bind the exact saved results to reviewed PDFs, offline form answers and one recoverable attempt record before crediting a complete journey.",
+      "next_action": "Continue from the verified two-document run in docs/g6/DOCUMENT_PREPARATION_2026-12-29.md. Retain the same-title control and two-link vacancy. Test another tab, contention, stop during drafting and process restart. Measure status latency, teardown and actual host memory. Bind the exact saved results to reviewed PDFs, offline form answers and one recoverable attempt record before crediting a complete journey.",
       "execution_batch": "A",
       "steps": [
         "Freeze the selected job, its confirmed alias, a different same-title opening and an unavailable job. Record the current no-send outcome on isolated copies.",

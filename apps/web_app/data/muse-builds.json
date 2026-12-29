@@ -1,0 +1,32 @@
+[
+  {
+    "control_version": "0.1.97",
+    "server_sha256": "305586af81b647a666d23f3638978d5dcdf7e45c798b99361eaf78698e2e5a14",
+    "version": "0.1.97",
+    "manifest_sha256": "68d4d533934e2734e6ec015fc63222fa1de8a84c177d81159ae5d7ebf8710e54",
+    "engine_sha256": "24eee8e26e6671486c78eb15b4b99c8613047d738eedb614f43ac103a6eb28b2",
+    "frontend": [
+      274698,
+      "b9ec1c0e985cc0e4885afcb8914a8afabb6db0b4f8cd6237618b86365c571db5"
+    ],
+    "structured": [
+      14730,
+      "025129d06792de40eacc9c2d7d77b94faf22a6f9e59c4fc14473b0d99308ec1d"
+    ]
+  },
+  {
+    "control_version": "0.1.96",
+    "server_sha256": "fcdfdf92f283631ed0a1d45506085e4f5b51239c9e7ec7efbea267fc44ae45d1",
+    "version": "0.1.94",
+    "manifest_sha256": "d6af1b22366adb2e1bde5fb5e736a94918485f7766a40080e54bdaaa5ad1747a",
+    "engine_sha256": "863de348fa240c32f6cf08bf1a998f0ced02c133a8478c04058a7aafe14c5ab1",
+    "frontend": [
+      266144,
+      "dfcb8212a2647058d617d6db1b614733725d7df7f7a1999fec9cd9132a46f9bf"
+    ],
+    "structured": [
+      13996,
+      "5db3e6d894c58f37bd1cdd65a06bc2b7e5d168bed6025ecfc6e9cad80ceae09c"
+    ]
+  }
+]

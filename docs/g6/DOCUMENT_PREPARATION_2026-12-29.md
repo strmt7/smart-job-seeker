@@ -62,10 +62,54 @@ records generation counters separately from total elapsed time. The
 elapsed and shutdown fields describe the whole batch and occur on both
 rows. Never add those fields together.
 
+## Updated Windows runtime
+
+The second run used Desktop 0.2.45 and the registered offline Muse profile
+with Control and Windows HIP Glimmer 0.1.97 on an RX 9070 XT. The engine
+manifest and executable matched the [upstream release](https://github.com/Niko1221/Strata/releases/tag/v0.2.45)
+after checking its Windows HIP archive against the published SHA-256.
+The Control server, frontend and structured output modules matched
+[the tagged source](https://github.com/Niko1221/Strata/tree/233fe3b3d56092434d36943ce7128b102cda3534/terminal/serve).
+The old app pinned the previous server and engine, and emitted fixed version
+strings. We now check and report the matched pair. The current qualification
+profile grades the new engine against an independent checksum.
+
+The service ran one Muse Glimmer 1.5 30B GSQ-RCO-IQ3_XXS engine with
+DFlash Q4_K, Q8_0 KV, xhigh reasoning, a 524,288-token maximum and CPU
+vision. Queue telemetry showed one effective slot, two waiting places
+and zero reservations before the run. The client checked capacity on
+each request. No second project was deliberately loaded.
+
+The compiled test used two fictional listings with a confirmed duplicate
+decision, the mirror selected first. After accepting the order the client
+disconnected. The service saved both requested documents on the preferred
+listing and zero on the mirror. Both reopened as current after encrypted
+restart. Replaying the same command yielded the same draft IDs.
+
+| Document | Verified completions | Generated tokens | Reasoning tokens included | Prediction seconds | Tokens/s |
+|---|---:|---:|---:|---:|---:|
+| CV | 3 | 4,672 | 4,438 | 52.0647 | 89.7 |
+| Cover letter | 3 | 4,103 | 3,893 | 42.1251 | 97.4 |
+| Both | 6 | 8,775 | 8,331 | 94.1898 | 93.2 |
+
+The batch took 121.304 seconds including 7.239 seconds of prompt
+processing. Workspace shutdown took 187 ms. The lowest available physical
+memory in the document receipts was 24,590,176,256 bytes. The outer
+controller recorded 266 samples without error and a 127,791,104-byte
+peak Job commit, excluding the shared engine. A separate compiled
+text-and-image check returned the exact reference F-318 and read Berlin
+from the fictional form. Both the engine and listener exited after the
+owner and instance IDs matched and no queue reservations remained.
+
+These timings cover one run. The earlier CV-only run and
+[short queue tests](../g1/STRATA_QUEUE_2026-12-26.md) used different
+inputs. They cannot establish a speedup. The visual check does not
+measure full-page accuracy. No generated document received an independent
+quality grade in this check.
+
 ## Remaining work
 
-Verify the two-document run on the updated engine, then repeat under
-contention with a second tab observing. Measure status latency, pause
+Repeat under contention with a second tab observing. Measure status latency, pause
 and stop while a worker is active, and restart during work. Connect the
 same job and evidence checks through reviewed PDFs, offline form answers
 and the attempt archive. A completed batch can include refusals. Count

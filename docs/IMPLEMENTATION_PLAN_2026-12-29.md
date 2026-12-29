@@ -64,8 +64,8 @@ now survives a new browser session and checks the opening revision at
 inspection start. [Document preparation](g6/DOCUMENT_PREPARATION_2026-12-29.md)
 now survives a disconnected client. The store distinguishes two linked
 listings from a separate same-title job. A merge invalidates pending work.
-Next, qualify both documents on the updated runtime, then carry the exact
-selected job through PDF review and an offline form. Keep this milestone
+The updated runtime saved both documents once and skipped the mirror.
+Next, carry the exact selected job through PDF review and an offline form. Keep this milestone
 open until that journey survives interruption and recovery.
 
 1. Retain the [two development cases](g6/MULTI_EMPLOYER_RANKING_2026-12-29.md).

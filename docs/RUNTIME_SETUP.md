@@ -90,8 +90,17 @@ Smart Jobseeker uses **Muse Glimmer 1.5 30B** on the qualified Windows HIP
 system. Earlier Qwen measurements and saved model choices remain intact.
 The app stops if the registered Muse installation is missing or incompatible.
 
-Strata Desktop 0.2.44 provides Control 0.1.96 and the Windows HIP 0.1.94
-Glimmer component. The app reads `strata-glimmer-gsq-rco-iq3_xxs.json` in
+The [29 December check](g6/DOCUMENT_PREPARATION_2026-12-29.md#updated-windows-runtime)
+used Strata Desktop 0.2.45 with Control and Windows HIP Glimmer 0.1.97.
+The [embedded build list](../apps/web_app/data/muse-builds.json) also
+retains the earlier Control 0.1.96 and Glimmer 0.1.94 pair. The app
+matches Control by file digest before launching its client. It checks
+the corresponding engine inventory and reports the verified pair in
+each receipt. A new combination needs independent artifact verification
+and text, image and application checks. Keep benchmark inputs and results
+separate across versions.
+
+The app reads `strata-glimmer-gsq-rco-iq3_xxs.json` in
 `%LOCALAPPDATA%\Strata\install`. For a relocated installation, set
 `SJS_STRATA_INSTALL` to the registration directory before launch. Clear
 earlier Lite path overrides. The bundled Python, engine, weights, DFlash

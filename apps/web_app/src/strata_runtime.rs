@@ -66,7 +66,33 @@ fn device(sample: &Value, native_placement: bool) -> Result<(u64, u64), String> 
 const WORKER: &str = include_str!("strata_runtime.py");
 const CONTROL: &str = include_str!("installed_strata.py");
 const CONTROL_PYTHON: &str = "5d4228a6447fbd60653132ca692fbcf1da95c8229b05ad50176f5046b2401e90";
-const CONTROL_SERVER: &str = "fcdfdf92f283631ed0a1d45506085e4f5b51239c9e7ec7efbea267fc44ae45d1";
+const MUSE_BUILDS: &str = include_str!("../data/muse-builds.json");
+
+/// Match the server before running any code. Only a complete, reviewed
+/// Control and engine pair can reach the worker over the private input pipe.
+fn verified_control(server: &std::path::Path) -> Result<(Value, std::fs::File), String> {
+    let builds: Vec<Value> =
+        serde_json::from_str(MUSE_BUILDS).map_err(|_| "The embedded Muse build list is invalid")?;
+    for build in builds {
+        let digest = build["server_sha256"]
+            .as_str()
+            .ok_or("Missing Control identity")?;
+        if let Ok(file) = crate::llama_cpp_runtime::hold_verified(server, digest) {
+            return Ok((build, file));
+        }
+    }
+    Err(
+        "Cannot verify this Strata Control build. Check the installation and supported versions."
+            .into(),
+    )
+}
+
+fn matches_build(receipt: &Value, build: &Value) -> bool {
+    ["version", "control_version", "engine_sha256"]
+        .iter()
+        .all(|&key| build[key].is_string() && receipt[key] == build[key])
+}
+
 // A UTF-8 prompt and its JSON envelope can be much larger than the answer.
 // Match the Python turn reader. The live tokenizer still decides model fit.
 const TURN_FRAME_BYTES: usize = CONTEXT_TOKENS as usize * 8;
@@ -106,13 +132,11 @@ fn worker_source(task: &str) -> Result<WorkerSource, String> {
                 .ok_or("Missing Strata Control folder")?,
         ))?;
         let python = control.join("python/python.exe");
-        let held = [
-            hold_verified(&python, CONTROL_PYTHON)?,
-            hold_verified(&control.join("serve/server.py"), CONTROL_SERVER)?,
-        ];
+        let (build, server) = verified_control(&control.join("serve/server.py"))?;
+        let held = [hold_verified(&python, CONTROL_PYTHON)?, server];
         return Ok(WorkerSource {
             python,
-            config: json!({"installed":profile, "registration":family.registration(),
+            config: json!({"installed":profile, "registration":family.registration(), "build":build,
                 "config_sha256":waypoint_domain::sha256_hex(&bytes)}),
             _held: Some(held),
         });
@@ -1066,8 +1090,7 @@ fn run_session<T>(
                 "penalty_repeat":1,"penalty_present":0,"seed":seed}),
         };
         if installed
-            && (receipt["version"] != "0.1.94"
-                || receipt["control_version"] != "0.1.96"
+            && (!matches_build(&receipt, &config["build"])
                 || receipt["admission_limit"] != 3
                 || !matches!(
                     (
@@ -1170,6 +1193,25 @@ fn run_session<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn muse_build_rejects_mixed_engine_and_control_receipts() {
+        let builds: Vec<Value> = serde_json::from_str(MUSE_BUILDS).unwrap();
+        assert!(builds.len() >= 2);
+        for build in &builds {
+            assert!(matches_build(build, build));
+            for key in ["engine_sha256", "manifest_sha256", "server_sha256"] {
+                assert!(is_digest(&build[key]));
+            }
+            for key in ["engine_sha256", "control_version", "version"] {
+                let mut mismatch = build.clone();
+                mismatch[key] = json!("unknown");
+                assert!(!matches_build(&mismatch, build));
+            }
+        }
+        assert!(!matches_build(&builds[0], &builds[1]));
+        assert!(!matches_build(&Value::Null, &Value::Null));
+    }
 
     #[test]
     fn text_job_tier_uses_headroom_after_the_physical_reserve() {

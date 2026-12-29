@@ -30,6 +30,23 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class InstalledControlTests(unittest.TestCase):
+    def test_control_builds_require_an_exact_windows_hip_component(self):
+        builds = json.loads((search.REPO / 'apps/web_app/data/muse-builds.json').read_bytes())
+        self.assertEqual(len(builds), len({build['server_sha256'] for build in builds}))
+        latest = builds[0]
+        self.assertEqual(latest['engine_sha256'], search.strata_assets()['engine_sha256'])
+        for key in ('version', 'control_version'):
+            self.assertEqual(latest[key], search.STRATA_PROFILE[key])
+        for build in builds:
+            component = dict(version=build['version'], platform='windows-x86_64', backend='hip',
+                             files=[dict(path='strata-glimmer.exe', sha256=build['engine_sha256'])])
+            control.verify_muse_component(component, build)
+            for change in (dict(version='unknown'), dict(backend='cuda'), dict(platform='linux-x86_64'),
+                           dict(files=[]), dict(files=component['files'] * 2),
+                           dict(files=[dict(path='strata-glimmer.exe', sha256='0' * 64)])):
+                with self.assertRaisesRegex(ValueError, 'does not match'):
+                    control.verify_muse_component({**component, **change}, build)
+
     @staticmethod
     def owner(peer=('127.0.0.1', 42)):
         return SimpleNamespace(is_running=lambda: True, net_connections=lambda _: [

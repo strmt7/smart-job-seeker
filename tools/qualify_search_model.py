@@ -11,6 +11,7 @@ import time
 
 from qualify_headless import headless_workspace, private_environment, wait_for_report
 from qualify_model_preferences import GIB, REPO, digest
+from form_corpus import STRATA_PROFILE, strata_assets
 from muse_profile import CONTEXT, MODEL, installed_directory, qualification_budget
 from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_rehearsal import run_with_private_scratch
@@ -227,7 +228,9 @@ def execute(folder, settings, report):
             check_profile(request, report, unconfigured=case == 'workspace-unconfigured')
             if 'install' in settings:
                 evidence = report['check']['result']
-                if (evidence.get('version') != '0.1.94' or evidence.get('control_version') != '0.1.96'
+                if (evidence.get('version') != STRATA_PROFILE['version']
+                        or evidence.get('control_version') != STRATA_PROFILE['control_version']
+                        or evidence.get('engine_sha256') != strata_assets()['engine_sha256']
                         or (evidence.get('connection'), evidence.get('listener_closed')) not in
                             {('shared', False), ('owned', True)}
                         or evidence.get('admission_limit') != 3

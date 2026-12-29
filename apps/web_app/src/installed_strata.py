@@ -29,8 +29,6 @@ MUSE_CONTEXT = 524288
 # digits and a comma and space per ID, with room for the response metadata.
 TOKEN_FRAME_BYTES = 8 * MUSE_CONTEXT + 1024
 MUSE = 'glimmer-gsq-rco-iq3_xxs'
-MUSE_MANIFEST = 'd6af1b22366adb2e1bde5fb5e736a94918485f7766a40080e54bdaaa5ad1747a'
-MUSE_ENGINE = '863de348fa240c32f6cf08bf1a998f0ced02c133a8478c04058a7aafe14c5ab1'
 MUSE_WEIGHTS = ('Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf', 12627774976,
                 '744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762')
 DFLASH = ('dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf', 1645665280,
@@ -108,18 +106,32 @@ def plain(path):
 
 def verify_engine(api, stack, engine, digest):
     manifest = stack.enter_context(reader(under(engine, 'engine-component.json')))
-    inventory = checked_json(manifest.read(1024**2), digest, api)['files']
+    component = checked_json(manifest.read(1024**2), digest, api)
+    inventory = component['files']
     api.check_inventory(engine, {entry['path']: entry for entry in inventory})
     for entry in inventory:
         api.hold(stack, engine, entry['path'], entry['bytes'], entry['sha256'])
+    return component
 
 
-def prepare_muse(api, stack, cfg, directory, control, images):
+def verify_muse_component(component, build):
+    """Match the held engine inventory to the exact Control release selected by Rust."""
+    engines = [item['sha256'] for item in component['files'] if item['path'] == 'strata-glimmer.exe']
+    if (component.get('version') != build['version'] or component.get('backend') != 'hip'
+            or component.get('platform') != 'windows-x86_64' or engines != [build['engine_sha256']]):
+        raise ValueError('The installed Glimmer engine does not match Strata Control')
+
+
+def prepare_muse(api, stack, cfg, directory, control, images, build):
     """Resolve the registered HIP shape and hold the original GGUF, drafter and optional projector."""
     if cfg.get('arch') != 'muse-glimmer' or cfg.get('exe') != 'component:strata-glimmer':
         raise ValueError('Expected the Muse Glimmer HIP component')
-    engine = root(directory.parent / 'components/shapes/glimmer/engine/0.1.94-windows-x86_64-hip')
-    verify_engine(api, stack, engine, MUSE_MANIFEST)
+    if not build:
+        raise ValueError('Missing verified Muse build')
+    engine = root(directory.parent / 'components/shapes/glimmer/engine'
+                  / (build['version'] + '-windows-x86_64-hip'))
+    component = verify_engine(api, stack, engine, build['manifest_sha256'])
+    verify_muse_component(component, build)
     tokenizer = root(cfg['tokenizer'])
     for artifact in MUSE_PACK:
         api.hold(stack, tokenizer, *artifact)
@@ -144,10 +156,8 @@ def prepare_muse(api, stack, cfg, directory, control, images):
         projector = checked_file('--mmproj', MUSE_PROJECTOR)
         args.extend(['--mmproj', projector, '--vision-mode', 'cpu'])
         profile.update(glimmer_mmproj=projector, glimmer_vision_device='cpu')
-        api.hold(stack, control, 'serve/frontend.py', 266144,
-                 'dfcb8212a2647058d617d6db1b614733725d7df7f7a1999fec9cd9132a46f9bf')
-        api.hold(stack, control, 'serve/structured.py', 13996,
-                 '5db3e6d894c58f37bd1cdd65a06bc2b7e5d168bed6025ecfc6e9cad80ceae09c')
+        api.hold(stack, control, 'serve/frontend.py', *build['frontend'])
+        api.hold(stack, control, 'serve/structured.py', *build['structured'])
     return profile
 
 
@@ -179,7 +189,7 @@ def prepare(api, request, stack, images, psutil):
     if shared is None:
         stack.enter_context(private_session())
     if request['registration'] == MUSE:
-        result = prepare_muse(api, stack, cfg, path.parent, control, images)
+        result = prepare_muse(api, stack, cfg, path.parent, control, images, request.get('build'))
         return result, port, shared
     if (cfg.get('model_name') != MODEL or cfg.get('arch') != 'qwen4exp_q4_lite'
             or cfg.get('exe') != 'component:strata-q4-lite'):
@@ -732,18 +742,20 @@ def run(api, request, first):
                     if child.returncode != 0 or ready.exists() or owner.is_running():
                         raise ValueError('Strata shutdown was not confirmed')
     if muse:
-        identity = dict(model=MUSE_WEIGHTS[0].removesuffix('.gguf'), engine_sha256=MUSE_ENGINE,
+        identity = dict(model=MUSE_WEIGHTS[0].removesuffix('.gguf'), engine_sha256=request['build']['engine_sha256'],
+                        version=request['build']['version'], control_version=request['build']['control_version'],
                         kv='q8_0', weights_sha256=MUSE_WEIGHTS[2], draft_sha256=DFLASH[2],
                         template_sha256=MUSE_PACK[0][2], tokenizer_sha256=MUSE_PACK[1][2])
     else:
         identity = dict(model='Qwen4-35B-A3B-Unbound-Compact', engine_sha256=ENGINE,
+                        version='0.1.94', control_version='0.1.96',
                         kv='int8', ple_io='direct', weights_sha256=api.ARTIFACTS[0][2],
                         ple_sha256=api.ARTIFACTS[1][2], mtp_sha256=MTP[2], draft_sha256=MTP[2],
                         template_sha256=TEMPLATE[2], tokenizer_sha256=PACK[1][2])
     if images:
         identity.update(vision_sha256=(MUSE_PROJECTOR if muse else PROJECTOR)[2], vision_device='cpu')
     return {'inference': {
-        'engine': 'Strata', 'version': '0.1.94', 'control_version': '0.1.96', **identity,
+        'engine': 'Strata', **identity,
         'backend': 'HIP', 'context_tokens': context, 'reasoning_effort': 'xhigh',
         'reasoning_present': True, 'sampling': {'temperature': 0}, **stats,
         'ram_budget_gib': budget, **api.memory_receipt(before), 'vram_reserve_mib': request['reserve_mib'],
