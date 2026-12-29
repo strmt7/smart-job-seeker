@@ -619,9 +619,10 @@ MUSE_CONTEXT = 262_144
 STRATA_PROFILE = {
     'engine': 'Strata', 'version': '0.1.97', 'control_version': '0.1.97', 'backend': 'HIP',
     'vision_device': 'cpu', 'model': MUSE_MODEL, 'context_tokens': MUSE_CONTEXT,
-    'sampling': {'temperature': 0}, 'reasoning_effort': 'xhigh', 'reasoning_present': True,
+    'sampling': {'temperature': 1, 'top_p': 0.95, 'top_k': 64}, 'settings_source': 'strata',
+    'draft_k': 15, 'reasoning_effort': 'xhigh', 'reasoning_present': True,
     'kv': 'q8_0', 'invalid_completions': 0, 'mode': 'private', 'admission_limit': 3,
-    'session_closed': True, 'stopped': True, 'ram_budget_gib': 22, 'vram_reserve_mib': 0,
+    'session_closed': True, 'stopped': True, 'ram_budget_gib': 22,
 }
 
 
@@ -663,6 +664,8 @@ def strata_rehearsal_digest(assets, seed=None):
                 'schema_header': 'Return exactly one JSON object conforming to this JSON Schema. '
                                  'Preserve the property names and enum values exactly.'}
     identity.update(ple=None, control=sha(worker.with_name('installed_strata.py')))
+    for key in ('context_tokens', 'reasoning_effort', 'draft_k', 'kv', 'settings_source'):
+        identity[key] = STRATA_PROFILE[key]
     for key in ('engine', 'weights', 'draft', 'template', 'tokenizer', 'vision'):
         identity['model' if key == 'weights' else key] = assets[key + '_sha256']
     return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
@@ -711,14 +714,14 @@ def strata_frames(admission):
                 raise ValueError('Invalid Strata image frame')
             pair = (frame['png_sha256'], frame['image_base64_sha256'])
             images[pair] = images.get(pair, 0) + 1
-        spare = 1024 - image if image else 0
         if (any(type(n) is not int for n in (prompt, output, reasoning))
-                or not image < prompt <= MUSE_CONTEXT - 4096 - spare or not 1 <= reasoning <= output - 3
-                or output > (8192 if image else 4096) or prompt + output + spare > MUSE_CONTEXT):
+                or not image < prompt or not 1 <= reasoning <= output - 3
+                or prompt + output + 8 > MUSE_CONTEXT):
             raise ValueError('Invalid Strata generation budget')
         if 'continued_prompt_tokens' in frame:
-            limit = min(8192, MUSE_CONTEXT - prompt - spare)
-            if (not image or 'recovery' in frame or reasoning != limit - limit // 4
+            limit = MUSE_CONTEXT - prompt - 8
+            reserve = min(max(512, limit // 4), limit // 2)
+            if (not image or 'recovery' in frame or limit < 1024 or reasoning != limit - reserve
                     or not exact_count(frame['continued_prompt_tokens'], prompt + reasoning + 6)
                     or output < reasoning + 9):
                 raise ValueError('Invalid Muse image continuation')
@@ -1168,15 +1171,16 @@ def check_strata_resources(admission):
             or not 0 < total < 2**64 or not (total + 9) // 10 <= low <= initial <= total
             or not exact_count(admission.get('ram_reserve_bytes'), (total + 9) // 10)):
         raise ValueError('Invalid physical RAM evidence for Strata')
-    owned = admission.get('connection') == 'owned'
-    if (not (owned or admission.get('connection') == 'shared')
-            or admission.get('listener_closed') is not owned
+    if (admission.get('connection') != 'shared' or admission.get('listener_closed') is not False
+            or 'vram_reserve_mib' in admission
             or not exact_count(admission.get('admission_limit'), STRATA_PROFILE['admission_limit'])):
         raise ValueError('Invalid Strata ownership or queue evidence')
 
 
 def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None, *, held_out_profile=None):
     """Bind credited field and final reads to retained images, including repeated identical captures."""
+    if seed is not None:
+        raise ValueError('The installed Muse profile cannot use an application sampling override')
     assets = strata_assets()
     profile = strata_rehearsal_digest(assets, seed)
     if held_out_profile is not None and (seed is not None or held_out_profile != profile):
@@ -1339,7 +1343,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         admission: Actual native runtime evidence.
         evidence_root: Optional owned evidence directory required by applicable schema.
         _views: Saved journey views supplied only by the whole-journey grader.
-        strata_seed: Independently requested rehearsal sampler seed, absent for greedy decoding.
+        strata_seed: Historical study field. Installed Muse uses the saved sampler and forbids a seed.
         compiled_strata: Permit a closed unused session on a bound empty page.
         held_out_profile: Greedy profile digest from a verified independent compiled evaluation.
 

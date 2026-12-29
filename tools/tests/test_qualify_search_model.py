@@ -16,7 +16,6 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-import uuid
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_search_model as search
@@ -103,7 +102,7 @@ class InstalledControlTests(unittest.TestCase):
             response.status = 200
             response.length = len(data)
             response.read.side_effect = lambda limit: data[:limit]
-            args = (strata, owner, 9, None)
+            args = (strata, owner, 9)
             result = control.post(*args, '/tokenize', {'prompt': 'Αθήνα'})
             self.assertEqual(client.request.call_args.kwargs['body'], '{"prompt":"Αθήνα"}'.encode())
             self.assertEqual(control.prompt_evidence(strata, result, False, control.MUSE)[:2], (count, 0))
@@ -127,7 +126,7 @@ class InstalledControlTests(unittest.TestCase):
         work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
         replies = iter([dict(work=work), dict(model=control.MUSE, cache_max_tokens=control.PROFILE_CONTEXT,
                                              loaded=True),
-                        dict(tokens=[123], count=1, max_model_len=control.PROFILE_CONTEXT)])
+                        dict(tokens=[123], count=1, max_model_len=control.PROFILE_CONTEXT), dict(work=work)])
 
         def available():
             return (12 * strata.GIB, (7 if waiting.is_set() else 32) * strata.GIB, 64 * strata.GIB)
@@ -145,7 +144,9 @@ class InstalledControlTests(unittest.TestCase):
               patch.object(control, 'prepare', return_value=(dict(model_name=control.MUSE), 9, owner)),
               patch.object(control, 'shared_owner', return_value=owner),
               patch.object(control, 'verify_engine_process'),
-              patch.object(control.subprocess, 'Popen') as launch,
+              patch.object(control, 'muse_renderer'), patch.object(control, 'verify_rendering'),
+              patch.object(control, 'verify_defaults'),
+              patch.object(subprocess, 'Popen') as launch,
               patch.object(strata, 'available', side_effect=available),
               patch.object(strata, 'send') as send,
               patch.object(control.http.client, 'HTTPConnection') as connect):
@@ -159,9 +160,9 @@ class InstalledControlTests(unittest.TestCase):
                 control.run(strata, dict(task='fit', ram_budget_gib=22, installed='profile.json'),
                             dict(prompt='fixture', sequence=1))
             self.assertEqual([call.args[1] for call in client.request.call_args_list],
-                             ['/v1/telemetry', '/v1/status', '/tokenize', '/v1/chat/completions'])
+                             ['/v1/telemetry', '/v1/status', '/tokenize', '/v1/telemetry', '/v1/chat/completions'])
             active.shutdown.assert_called_once_with(control.socket.SHUT_RDWR)
-            self.assertEqual(client.close.call_count, 4)
+            self.assertEqual(client.close.call_count, 5)
             send.assert_not_called()
             launch.assert_not_called()
 
@@ -188,7 +189,7 @@ class InstalledControlTests(unittest.TestCase):
                         guard.stop('memory pressure')
 
                 timer = threading.Timer(1.5 if stage == 'timeout' else .5, wake)
-                args = (strata, owner, 9, None, '/synthetic')
+                args = (strata, owner, 9, '/synthetic')
                 readiness = (patch('select.select', return_value=([local], [], []))
                              if stage == 'stale' else contextlib.nullcontext())
                 with (readiness, patch.object(control.http.client, 'HTTPConnection', return_value=client),
@@ -216,7 +217,7 @@ class InstalledControlTests(unittest.TestCase):
 
     def test_shared_pressure_between_connections_never_sends_or_reuses_a_completed_call(self):
         guard = control.SharedRequestGuard()
-        args = (strata, self.owner(), 9, None, '/v1/status')
+        args = (strata, self.owner(), 9, '/v1/status')
         with patch.object(control.http.client, 'HTTPConnection') as connect:
             client = connect.return_value
             client.sock.getsockname.return_value = ('127.0.0.1', 42)
@@ -332,7 +333,7 @@ class InstalledControlTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 control.checked_json(data, digest, strata)
         with patch.object(control.http.client, 'HTTPConnection') as connect, self.assertRaises(ValueError):
-            control.post(strata, SimpleNamespace(is_running=lambda: False), 9, 'example', '/tokenize', {})
+            control.post(strata, SimpleNamespace(is_running=lambda: False), 9, '/tokenize', {})
         connect.assert_not_called()
 
     def test_admission_preserves_physical_and_commit_headroom(self):
@@ -357,15 +358,15 @@ class InstalledControlTests(unittest.TestCase):
               patch.object(strata, 'available', return_value=(15*strata.GIB, 40*strata.GIB, 64*strata.GIB))):
             with self.assertRaisesRegex(ValueError, 'busy'):
                 control.run(strata, request, None)
-            with self.assertRaisesRegex(ValueError, 'Insufficient physical'):
+            with self.assertRaisesRegex(ValueError, 'registered shared'):
                 control.run(strata, request, None)
             self.assertEqual([call.args[-1] for call in post.call_args_list], ['/v1/telemetry'])
             assets.assert_not_called()
 
     def test_shared_only_cannot_start_a_private_worker_if_listener_disappears(self):
-        request = dict(installed='profile.json', ram_budget_gib=22, shared_only=True)
+        request = dict(installed='profile.json', ram_budget_gib=22)
         with (patch.object(control, 'shared_owner', return_value=None),
-              patch.object(control, 'check_private_start') as startup,
+              patch.object(subprocess, 'Popen') as startup,
               patch.object(strata, 'available') as memory):
             with self.assertRaisesRegex(ValueError, 'requires the registered shared'):
                 control.preflight(strata, None, request, 9001, True)
@@ -374,12 +375,13 @@ class InstalledControlTests(unittest.TestCase):
 
     def test_warm_capacity_needs_real_headroom_and_is_rechecked_before_generation(self):
         work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
-        status = dict(model=control.MUSE, cache_max_tokens=262_144, vision=dict(available=True), loaded=True)
+        status = dict(model=control.MUSE, cache_max_tokens=262_144, vision=dict(available=True), loaded=True, auto_load=True)
         send = {'/v1/status': status, '/v1/telemetry': dict(work=work)}.__getitem__
 
         def check(free=12, commit=32):
             with patch.object(strata, 'available', return_value=(free*strata.GIB, commit*strata.GIB, 64*strata.GIB)):
-                return control.check_capacity(strata, send, control.MUSE, True, 22)
+                return control.check_capacity(strata, send, control.MUSE, True, 22,
+                                              psutil=SimpleNamespace(process_iter=lambda _: []))
 
         self.assertTrue(check())
         for change in (dict(loaded=1), dict(loaded=False), dict(model='other'), dict(vision=dict(available=False))):
@@ -387,6 +389,8 @@ class InstalledControlTests(unittest.TestCase):
                 check()
         with patch.dict(status, loaded=False):
             self.assertFalse(check(free=32))
+            with patch.dict(status, auto_load=False), self.assertRaises(ValueError):
+                check(free=32)
         with self.assertRaisesRegex(ValueError, '90%'):
             check(free=6)
         with self.assertRaisesRegex(ValueError, 'system commit'):
@@ -399,92 +403,93 @@ class InstalledControlTests(unittest.TestCase):
         with (patch.dict(sys.modules, psutil=SimpleNamespace()),
               patch.object(control, 'prepare', return_value=({}, 9001, prior)),
               patch.object(control, 'shared_owner', side_effect=[None, object()]),
-              patch.object(control.subprocess, 'Popen') as launch):
+              patch.object(subprocess, 'Popen') as launch):
             for _ in range(2):
                 with self.assertRaisesRegex(ValueError, 'listener changed'):
                     control.run(strata, dict(task='fit', ram_budget_gib=22, installed='profile.json'), None)
             launch.assert_not_called()
 
-    def test_running_engine_on_another_port_blocks_private_start(self):
+    def test_running_engine_on_another_port_blocks_cold_reload(self):
         processes = [SimpleNamespace(info=dict(name=name)) for name in (None, 'strata-desktop.exe')]
         psutil = SimpleNamespace(process_iter=lambda _: processes)
-        control.check_private_start(psutil)
+        control.check_cold_load(psutil)
         processes.append(SimpleNamespace(info=dict(name='STRATA-GLIMMER.EXE')))
         with self.assertRaisesRegex(ValueError, 'engine is active'):
-            control.check_private_start(psutil)
+            control.check_cold_load(psutil)
 
-    def test_only_private_fallback_reserves_before_hashing_until_stack_exit(self):
-        config = json.dumps(dict(model_name=control.MUSE, backend='hip', cwd='control', port=9001)).encode()
-        request = dict(installed='profile.json', registration=control.MUSE,
-                       config_sha256=hashlib.sha256(config).hexdigest())
-        events = []
+    def test_saved_sampling_and_drafting_are_checked_without_mutating_the_registration(self):
+        args = ['--ctx', '262144', '--draft', 'df', '--mmproj', 'projection', '--parallel', '1',
+                '--kv', 'q8_0', '--vision-mode', 'cpu', '--elastic', '1', '--kv-init', '4096', '--draft-k', '15']
+        cfg = dict(args=args, args_written=args.copy(), exe='component:strata-glimmer', family='glimmer',
+                   reasoning_effort='xhigh', model_name=control.MUSE, glimmer_mmproj='projection',
+                   arch='muse-glimmer', glimmer_draft='df', glimmer_vision_device='cpu', max_queue=2,
+                   idle_unload_s=900, sampling={'temperature': 1, 'top_k': 64, 'top_p': 0.95})
+        snapshot = json.dumps(cfg)
+        control.saved_muse_settings(cfg)
+        self.assertEqual(json.dumps(cfg), snapshot)
+        for change in (dict(args_written=[]), dict(glimmer_draft='wrong'), dict(glimmer_vision_device='gpu'),
+                       dict(sampling=dict(cfg['sampling'], temperature=0)), dict(reasoning_effort='low'),
+                       dict(sampling=dict(cfg['sampling'], temperature=True)), dict(max_queue=3)):
+            with self.subTest(change=change), patch.dict(cfg, change), self.assertRaises(ValueError):
+                control.saved_muse_settings(cfg)
+        for extra in (['--draft-k=7'], ['--draft-k', '7'], ['--ctx=524288'], ['--mmproj=other']):
+            with patch.dict(cfg, args=args + extra, args_written=args + extra), self.assertRaises(ValueError):
+                control.saved_muse_settings(cfg)
 
-        @contextlib.contextmanager
-        def reserve():
-            events.append('acquire')
-            try:
-                yield
-            finally:
-                events.append('release')
+    def test_shared_props_and_chat_preferences_must_agree_with_the_registered_defaults(self):
+        profile = dict(model_name=control.MUSE, sampling=dict(temperature=1, top_p=0.95, top_k=64),
+                       reasoning_effort='xhigh')
+        settings = dict(n_ctx=262144, params=dict(profile['sampling'], n_predict=-1))
+        props = dict(model_alias=control.MUSE, total_slots=1, modalities=dict(vision=True),
+                     default_generation_settings=settings)
+        chat = dict(defaults={})
+        serve = {'/props': props, '/settings': chat}.__getitem__
+        control.verify_defaults(serve, profile)
+        with patch.dict(chat, defaults=dict(reasoning_effort='xhigh')):
+            control.verify_defaults(serve, profile)
+        for target, change in [(props, dict(total_slots=2)), (settings, dict(n_ctx=65536)),
+                               (chat, dict(defaults=dict(enable_thinking=False))),
+                               (chat, dict(defaults=dict(reasoning_effort='high'))),
+                               (settings['params'], dict(temperature=0)), (settings['params'], dict(n_predict=4096)),
+                               (settings['params'], dict(top_k=20)), (settings['params'], dict(seed=137))]:
+            with self.subTest(change=change), patch.dict(target, change), self.assertRaises(ValueError):
+                control.verify_defaults(serve, profile)
 
-        def load():
-            with contextlib.ExitStack() as stack:
-                control.prepare(strata, request, stack, True, None)
-                events.append('client')
+    def test_effective_reasoning_compares_native_tokens_and_keeps_chat_input_clean(self):
+        for drift in (False, True):
+            def send(route, data):
+                self.assertEqual(route, '/tokenize')
+                self.assertNotIn('reasoning_effort', data)
+                return dict(tokens=[123 if drift and 'prompt' in data else 127], max_model_len=262144)
+            check = lambda: control.verify_rendering(send, {'model_name': control.MUSE}, lambda _: 'rendered')
+            if drift:
+                with self.assertRaisesRegex(ValueError, 'reasoning level'):
+                    check()
+            else:
+                check()
 
-        with (patch.object(control, 'local_file', return_value=Path('profile.json')),
-              patch.object(control, 'reader', side_effect=lambda _: io.BytesIO(config)),
-              patch.object(control, 'root'), patch.object(control, 'under', return_value=sys.executable),
-              patch.object(control, 'preflight', side_effect=[object(), None, None, None]),
-              patch.object(control, 'private_session', side_effect=reserve) as session,
-              patch.object(control, 'prepare_muse', side_effect=lambda *_: events.append('hash')) as assets):
-            load()
-            self.assertEqual(events, ['hash', 'client'])
-            session.assert_not_called()
-            events.clear()
-            load()
-            self.assertEqual(events, ['acquire', 'hash', 'client', 'release'])
-            events.clear()
-            assets.side_effect = ValueError('bad profile')
-            with self.assertRaisesRegex(ValueError, 'bad profile'):
-                load()
-            self.assertEqual(events, ['acquire', 'release'])
-            assets.reset_mock()
-            session.side_effect = OSError('reservation failed')
-            with self.assertRaises(OSError):
-                load()
-            assets.assert_not_called()
+    def test_turn_inherits_strata_sampler_output_window_and_queue(self):
+        request = []
+        work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=2)
 
-    @unittest.skipUnless(os.name == 'nt', 'Windows named object lifetime')
-    def test_private_session_excludes_an_independent_worker_and_releases_after_failure(self):
-        code = """
-import sys
-sys.path.insert(0, sys.argv[1])
-import installed_strata as control
-control.PRIVATE_SESSION = sys.argv[2]
-try:
-    with control.private_session():
-        print('acquired')
-except ValueError as error:
-    if 'session is busy' not in str(error):
-        raise
-    print('busy')
-"""
-        def peer():
-            return subprocess.run(
-                [sys.executable, '-I', '-B', '-c', code, str(Path(control.__file__).parent),
-                 control.PRIVATE_SESSION],
-                capture_output=True, check=True, text=True, timeout=15,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-            ).stdout.strip()
+        def send(route, data=None):
+            request.append(route)
+            if route == '/v1/telemetry':
+                return dict(work=work)
+            self.assertEqual(set(data), {'model', 'messages', 'stream', 'response_format'})
+            if route == '/tokenize':
+                return dict(tokens=[20, 72], count=2, max_model_len=control.PROFILE_CONTEXT)
+            return {}
 
-        unique = control.PRIVATE_SESSION + '.' + uuid.uuid4().hex
-        with patch.object(control, 'PRIVATE_SESSION', unique):
-            with self.assertRaisesRegex(RuntimeError, 'simulated failure'):
-                with control.private_session():
-                    self.assertEqual(peer(), 'busy')
-                    raise RuntimeError('simulated failure')
-            self.assertEqual(peer(), 'acquired')
+        with patch.object(control, 'answer', return_value=('{}', {})) as answer:
+            control.turn(strata, 'fit', None, send, 'Question', None, None, control.MUSE)
+            self.assertEqual(request, ['/tokenize', '/v1/telemetry', '/v1/chat/completions'])
+            self.assertEqual(answer.call_args.args[3], 262144 - 2 - 8)
+            request.clear()
+            work['admission_reserved'] = 3
+            with self.assertRaisesRegex(ValueError, 'busy'):
+                control.turn(strata, 'fit', None, send, 'Question', None, None, control.MUSE)
+            self.assertEqual(request, ['/tokenize', '/v1/telemetry'])
 
 
 class StrataProtocolTests(unittest.TestCase):
@@ -656,18 +661,18 @@ class StrataProtocolTests(unittest.TestCase):
 
     def test_vision_trial_cannot_change_planner_or_miscount_reasoning(self):
         frame = {'reasoning_tokens': 9, 'usage': {'completion_tokens': 12}}
-        runtime = {'sampling': strata.sampling_profile('vision', 42), 'frames': [frame],
+        runtime = {**drafts.STRATA_PROFILE, 'frames': [frame],
                    'verified_completions': 1, 'decode_timing': {'reasoning_tokens': 9}}
-        planner = {'sampling': {'temperature': 0}}
+        planner = dict(drafts.STRATA_PROFILE)
         result = {'runtime': runtime, 'mapping': {'runtime': planner}}
-        drafts.verify_cross_site_decoding(result, 42)
-        for obj, change in [(planner, {'sampling': runtime['sampling']}),
+        drafts.verify_cross_site_decoding(result)
+        for obj, change in [(planner, {'sampling': {'temperature': 0}}), (planner, {'draft_k': 7}),
                             (runtime, {'frames': []}), (runtime, {'verified_completions': 2}),
                             (runtime, {'sampling': {'temperature': 0}}),
                             (frame, {'reasoning_tokens': 8}), (frame, {'reasoning_tokens': True}),
                             (frame, {'usage': {'completion_tokens': 11}})]:
             with patch.dict(obj, change), self.assertRaises(RuntimeError):
-                drafts.verify_cross_site_decoding(result, 42)
+                drafts.verify_cross_site_decoding(result)
 
     def test_upstream_sampling_requires_a_reproducible_vision_seed(self):
         for task in ('search', 'vision', 'mapping', 'history', 'fit', 'rehearsal'):

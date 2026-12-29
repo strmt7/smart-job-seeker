@@ -1,7 +1,6 @@
-"""Run installed Strata Control under the workspace's private Windows Job.
+"""Connect to the installed, shared Strata controller over its verified local port.
 
-Prefer a verified shared Strata runtime. Only a private fallback server
-belongs to the workspace. Both rely on Strata's native request admission.
+Only the request client is in the workspace Job. Strata owns the model and the queue.
 """
 import base64
 import contextlib
@@ -13,10 +12,8 @@ import json
 import math
 import os
 from pathlib import Path
-import secrets
 import socket
 import struct
-import subprocess
 import sys
 import threading
 import time
@@ -45,9 +42,13 @@ MUSE_PACK = (
     ('vocab.json', 4038325, 'be0aca617431b2c46733e65d0482d24f4f9bd0c3671f20bdce26371caad916d5'),
 )
 LOOPBACK = '127.0.0.1'
-# A private engine occupies the same GPU across Windows accounts and
-# workspaces, including qualifiers with separate temporary APPDATA roots.
-PRIVATE_SESSION = r'Global\SmartJobseeker.Strata.PrivateSession'
+MUSE_SAMPLING = {'temperature': 1.0, 'top_p': 0.95, 'top_k': 64}
+MUSE_OPTIONS = {'--parallel': '1', '--kv': 'q8_0', '--vision-mode': 'cpu',
+                '--elastic': '1', '--kv-init': '4096', '--draft-k': '15'}
+# The qualified Control builds leave eight positions after the prompt and answer.
+CONTEXT_SLACK = 8
+
+# Historical Compact files are kept for read-only inspection. No runtime fallback.
 MANIFEST = '8c643c72028927258e6e57493637c8ebdec4701c9ba5494ddba5ab8139fee047'
 ENGINE = 'b8ccf0ce0fa76358beba5b15cde29f7df6592af23dae57aa03fadc81836e7016'
 MTP = ('Qwen4-35B-A3B-Unbound-MTP.strata', 375226368,
@@ -136,13 +137,30 @@ def saved_context(cfg):
     raise ValueError(f'Set the saved Strata context to {PROFILE_CONTEXT:,} tokens and reload the model')
 
 
+def saved_muse_settings(cfg):
+    """Validate the saved plan. This client cannot select, launch or tune a model."""
+    saved_context(cfg)
+    args = cfg['args']
+    if (cfg.get('arch') != 'muse-glimmer' or cfg.get('family') != 'glimmer'
+            or cfg.get('exe') != 'component:strata-glimmer'
+            or cfg.get('glimmer_vision_device') != 'cpu' or cfg.get('args_written') != args
+            or cfg.get('glimmer_mmproj') != argument(args, '--mmproj')
+            or cfg.get('glimmer_draft') != argument(args, '--draft')
+            or cfg.get('max_queue') != 2 or cfg.get('idle_unload_s') != 900):
+        raise ValueError('Check the saved Muse model, drafter, vision and queue settings in Strata')
+    if (cfg.get('reasoning_effort') != 'xhigh' or cfg.get('sampling') != MUSE_SAMPLING
+            or isinstance(cfg['sampling']['temperature'], bool) or type(cfg['sampling']['top_k']) is not int):
+        raise ValueError('Use the qualified Muse sampling and xhigh reasoning in Strata')
+    for key, value in MUSE_OPTIONS.items():
+        if argument(args, key) != value:
+            raise ValueError(f'Check {key} in the saved Strata profile')
+
+
 def prepare_muse(api, stack, cfg, directory, control, images, build):
-    """Resolve the registered HIP shape and hold the original GGUF, drafter and optional projector."""
-    if cfg.get('arch') != 'muse-glimmer' or cfg.get('exe') != 'component:strata-glimmer':
-        raise ValueError('Expected the Muse Glimmer HIP component')
+    """Verify all loaded assets against the installed registration, including text-only sessions."""
+    saved_muse_settings(cfg)
     if not build:
         raise ValueError('Missing verified Muse build')
-    context = saved_context(cfg)
     engine = root(directory.parent / 'components/shapes/glimmer/engine'
                   / (build['version'] + '-windows-x86_64-hip'))
     component = verify_engine(api, stack, engine, build['manifest_sha256'])
@@ -150,30 +168,16 @@ def prepare_muse(api, stack, cfg, directory, control, images, build):
     tokenizer = root(cfg['tokenizer'])
     for artifact in MUSE_PACK:
         api.hold(stack, tokenizer, *artifact)
-
-    def checked_file(flag, artifact):
-        args = cfg['args']
-        if args.count(flag) != 1 or args[-1] == flag:
-            raise ValueError('Incomplete Muse Glimmer model configuration')
-        path = local_file(args[args.index(flag) + 1])
+    for flag, artifact in (('--model', MUSE_WEIGHTS), ('--draft', DFLASH), ('--mmproj', MUSE_PROJECTOR)):
+        path = local_file(argument(cfg['args'], flag))
         if path.name != artifact[0]:
             raise ValueError('Unexpected Muse Glimmer artifact')
-        return plain(api.hold(stack, path.parent, *artifact))
-
-    draft = checked_file('--draft', DFLASH)
-    args = ['--model', checked_file('--model', MUSE_WEIGHTS), '--ctx', context,
-            '--parallel', '1', '--kv', 'q8_0', '--draft', draft, '--elastic', '1', '--kv-init', '4096']
-    profile = dict(exe=plain(engine / 'strata-glimmer.exe'), cwd=plain(control), model_name=MUSE,
-                   family='glimmer', arch='muse-glimmer', backend='hip', tokenizer=plain(tokenizer),
-                   reasoning_effort='xhigh', glimmer_draft=draft, drafting='off', lib_dirs=[],
-                   args=args, open_browser=False)
-    if images:
-        projector = checked_file('--mmproj', MUSE_PROJECTOR)
-        args.extend(['--mmproj', projector, '--vision-mode', 'cpu'])
-        profile.update(glimmer_mmproj=projector, glimmer_vision_device='cpu')
-        api.hold(stack, control, 'serve/frontend.py', *build['frontend'])
-        api.hold(stack, control, 'serve/structured.py', *build['structured'])
-    return profile
+        api.hold(stack, path.parent, *artifact)
+    api.hold(stack, control, 'serve/frontend.py', *build['frontend'])
+    api.hold(stack, control, 'serve/structured.py', *build['structured'])
+    return dict(model_name=MUSE, exe=plain(engine / 'strata-glimmer.exe'), cwd=plain(control),
+                tokenizer=plain(tokenizer), args=cfg['args'], sampling={**cfg['sampling'], 'temperature': int(cfg['sampling']['temperature'])},
+                reasoning_effort=cfg['reasoning_effort'])
 
 
 def draft_settings(cfg):
@@ -189,27 +193,29 @@ def draft_settings(cfg):
 
 
 def prepare(api, request, stack, images, psutil):
-    """Bind the installed paths and build an offline invocation without inheriting user commands."""
+    """Check queue capacity before reading any large files. Never launch a second engine."""
     path = local_file(request['installed'])
     profile = stack.enter_context(reader(path))
     cfg = checked_json(profile.read(65537), request['config_sha256'], api)
-    if (cfg.get('model_name') != request['registration'] or cfg.get('backend') != 'hip'
-            or cfg.get('before_load') or cfg.get('mcp_servers')):
-        raise ValueError('Expected the selected offline Strata HIP profile')
+    if (cfg.get('model_name') != request['registration'] or cfg['model_name'] != MUSE
+            or cfg.get('backend') != 'hip' or cfg.get('before_load') or cfg.get('mcp_servers')):
+        raise ValueError('Expected the selected offline Muse HIP profile in Strata')
     control = root(cfg['cwd'])
     if not os.path.samefile(sys.executable, under(control, 'python/python.exe')):
         raise ValueError('Strata Control interpreter changed')
     port = cfg.get('port')
     shared = preflight(api, psutil, request, port, images)
-    if shared is None:
-        stack.enter_context(private_session())
-    if request['registration'] == MUSE:
-        result = prepare_muse(api, stack, cfg, path.parent, control, images, request.get('build'))
-        return result, port, shared
+    result = prepare_muse(api, stack, cfg, path.parent, control, images, request.get('build'))
+    return result, port, shared
+
+
+def verify_compact_assets(api, stack, cfg):
+    """Check earlier Compact conversion and packaging evidence without starting inference."""
     if (cfg.get('model_name') != MODEL or cfg.get('arch') != 'qwen4exp_q4_lite'
             or cfg.get('exe') != 'component:strata-q4-lite'):
         raise ValueError('Select the Strata Qwen4 Compact HIP profile with automatic MTP and Loop off')
-    context = saved_context(cfg)
+    saved_context(cfg)
+    draft_settings(cfg)
     vision = cfg['vision']
     engine = local_file(vision['exe']).parent
     verify_engine(api, stack, engine, MANIFEST)
@@ -238,24 +244,7 @@ def prepare(api, request, stack, images, psutil):
     placement_file = stack.enter_context(reader(placement))
     if os.fstat(placement_file.fileno()).st_size != 81944:
         raise ValueError('Unexpected Qwen4 placement profile')
-    args = ['--pack', plain(base / 'pack'), '--native', plain(native),
-            '--native-dense-gguf', plain(native), '--ple-gguf', plain(ple),
-            '--expert-profile', plain(placement), '--ple-io', 'direct', '--expert-cache', 'auto',
-            '--kv-grow', '--prefill', '4096', '--kv', 'int8']
-    result = dict(exe=plain(engine / 'strata.exe'), cwd=plain(control), arch=cfg['arch'],
-                  backend='hip', model_name=MODEL, tokenizer=plain(base / 'pack/tokenizer'),
-                  qwen4_mtp=plain(base / 'mtp/rt'), **draft_settings(cfg),
-                  qwen4_mtp_sidecar=plain(mtp), qwen4_mtp_spec=2, effort='xhigh', thinking='on',
-                  env={'STRATA_PREFILL_CPU_SHARE': 'auto'}, lib_dirs=[], open_browser=False)
-    if images:
-        api.hold(stack, base, *PROJECTOR)
-        args.append('--vision')
-        result['vision'] = dict(exe=plain(engine / 'strata-vision.exe'),
-                                mmproj=plain(base / PROJECTOR[0]), model=plain(native),
-                                gpu=False, max_tokens=api.MAX_IMAGE_TOKENS)
-    result['args'] = args + ['--spec', '2', '--max-context', context,
-                             '--vram-reserve-mib', str(request['reserve_mib'])]
-    return result, port, shared
+    api.hold(stack, base, *PROJECTOR)
 
 
 def check_listener(owner, port):
@@ -328,7 +317,7 @@ class SharedResponse(http.client.HTTPResponse):
         self.fp = io.BufferedReader(SharedReader(self.fp.detach(), sock, guard))
 
 
-def post(api, owner, port, key, route, payload=None, *, guard=None):
+def post(api, owner, port, route, payload=None, *, guard=None):
     """Use a fresh direct connection. Confirm the accepted socket before sending any data."""
     if guard is not None:
         guard.check()
@@ -347,8 +336,6 @@ def post(api, owner, port, key, route, payload=None, *, guard=None):
             guard.check(client.sock)
             client.response_class = partial(SharedResponse, guard=guard)
         headers = {'Content-Type': 'application/json'}
-        if key:
-            headers['Authorization'] = 'Bearer ' + key
         if payload is None:
             client.request('GET', route, headers=headers)
         else:
@@ -421,7 +408,8 @@ def muse_renderer(profile):
         del sys.path[:2]
 
     def render(payload):
-        messages, tools, options = openai_to_messages(payload)
+        # Local token accounting only. Never change the API request.
+        messages, tools, options = openai_to_messages({**payload, 'reasoning_effort': profile['reasoning_effort']})
         messages, _ = prepare_format(payload['response_format'], messages, with_tools=False)
         return template.render(messages, tools=tools, **options)
 
@@ -529,50 +517,46 @@ def turn(api, task, directory, send, prompt, name, marker, model=MODEL, render=N
         del png
     parts.append({'type': 'text', 'text': prompt})
     payload = dict(model=model, messages=[dict(role='user', content=parts)], stream=False,
-                   reasoning_effort='xhigh', temperature=0, response_format={'type': 'json_object'})
+                   response_format={'type': 'json_object'})
     token_input = {'prompt': render(payload), 'parse_special': True} if patches else payload
     size, pixels, digest = prompt_evidence(api, send('/tokenize', token_input), bool(name), model, patches)
     del token_input
-    limit = api.generation_budget(size - pixels + int(bool(name)), bool(name), PROFILE_CONTEXT)
-    payload['max_tokens'] = limit
+    # Leave generation to Strata. The verified model has no default output cap.
+    limit = PROFILE_CONTEXT - CONTEXT_SLACK - size
+    if limit < 4:
+        raise ValueError('The complete prompt leaves no room for a reasoned answer')
+    check_admission(send)
     content, timing = answer(send('/v1/chat/completions', payload), size, pixels, limit, model, send=send)
     return lambda: api.parse_final(content, task), timing, None, size, digest
 
 
-def wait_ready(child, owner, ready, profile):
-    deadline = time.monotonic() + 300
-    while not ready.exists():
-        if child.poll() is not None or time.monotonic() > deadline:
-            raise ValueError('Strata Control did not reach ready state')
-        time.sleep(.2)
-    record = json.loads(ready.read_bytes())
-    port = record.get('bound_port')
-    if (type(port) is not int or not 1 <= port <= 65535 or record.get('pid') != child.pid
-            or record.get('model_id') != profile['model_name'] or record.get('bound_host') != LOOPBACK
-            or record.get('model_state') != 'ready' or record.get('api_state') != 'ready'):
-        raise ValueError('Unexpected Strata readiness record')
-    check_listener(owner, port)
-    verify_engine_process(owner, profile)
-    return port
-
-
 def verify_engine_process(owner, profile):
+    """Match the loaded process to the same registered model and drafting plan."""
     engines = [p for p in owner.children(recursive=True)
                if p.name().lower() in ('strata.exe', 'strata-glimmer.exe')]
     if len(engines) != 1 or not os.path.samefile(engines[0].exe(), profile['exe']):
         raise ValueError('Expected exactly one installed HIP engine')
     args = engines[0].cmdline()
-    draft = '--draft' if profile['model_name'] == MUSE else '--mtp'
-    if '--serve' not in args or draft not in args or '--loop-adapter' in args:
-        raise ValueError('The installed engine did not enable the expected drafter')
-    if profile['model_name'] == MUSE:
-        for option in ('--model', '--ctx', '--parallel', '--draft', '--kv', '--mmproj', '--vision-mode'):
-            if option in profile['args'] and argument(args, option) != argument(profile['args'], option):
-                raise ValueError('The running Glimmer model differs from its verified assets')
+    if '--serve' not in args or '--loop-adapter' in args:
+        raise ValueError('Unexpected mode for the registered Strata engine')
+    for key in ('--model', '--ctx', '--draft', '--mmproj', *MUSE_OPTIONS):
+        if argument(args, key) != argument(profile['args'], key):
+            raise ValueError('The running Glimmer model differs from its verified assets and settings')
+
+
+def verify_rendering(send, profile, render):
+    """Match Strata's default template to the installed, locally rendered reasoning level."""
+    probe = dict(model=profile['model_name'], messages=[dict(role='user', content='Reply with the digit 1.')],
+                 response_format={'type': 'json_object'})
+    native = send('/tokenize', probe)
+    expected = send('/tokenize', {'prompt': render(probe), 'parse_special': True})
+    if (native.get('max_model_len') != PROFILE_CONTEXT or expected.get('max_model_len') != PROFILE_CONTEXT
+            or not native.get('tokens') or native['tokens'] != expected.get('tokens')):
+        raise ValueError('Strata used a different reasoning level or chat template. Reload the saved profile')
 
 
 def argument(args, key):
-    if args.count(key) != 1 or args[-1] == key:
+    if args.count(key) != 1 or args[-1] == key or any(arg.startswith(key + '=') for arg in args):
         raise ValueError('Invalid Strata launch parameters')
     return args[args.index(key) + 1]
 
@@ -602,6 +586,7 @@ def shared_owner(psutil, port, installed):
     if (not os.path.samefile(owner.exe(), sys.executable) or owner.username() != psutil.Process().username()
             or args[1:3] != ['-m', 'serve.server'] or '--offline' not in args
             or not os.path.samefile(argument(args, '--config'), installed)
+            or Path(installed).stat().st_mtime > owner.create_time()
             or argument(args, '--host') != LOOPBACK or argument(args, '--port') != str(port)
             or argument(args, '--max-queue') != '2' or argument(args, '--engine') != 'strata'):
         raise ValueError('The registered port is busy. Start the verified offline Strata profile')
@@ -609,13 +594,26 @@ def shared_owner(psutil, port, installed):
     return owner
 
 
-def check_capacity(api, send, model, images, budget):
-    """Inspect an attested listener without reserving a request or loading weights."""
+def check_admission(send):
     if not queue_room(send('/v1/telemetry')['work']):
         raise ValueError('Strata is busy with three tasks. Try again when a task finishes')
+
+
+def check_cold_load(psutil):
+    # A sleeping listener has no engine child. A different model may have
+    # become active through another registered profile since the last turn.
+    for proc in psutil.process_iter(['name']):
+        if (proc.info.get('name') or '').lower() in {'strata.exe', 'strata-glimmer.exe'}:
+            raise ValueError('Another Strata engine is active. Try again when it is idle')
+
+
+def check_capacity(api, send, model, images, budget, *, psutil):
+    """Inspect an attested listener without reserving a request or loading weights."""
+    check_admission(send)
     status = send('/v1/status')
     if (status['model'] != model or status['cache_max_tokens'] != PROFILE_CONTEXT
             or type(status.get('loaded')) is not bool
+            or (not status['loaded'] and status.get('auto_load') is not True)
             or (images and status['vision']['available'] is not True)):
         raise ValueError('Unexpected effective Strata profile or vision support')
     sample = api.available()
@@ -624,154 +622,85 @@ def check_capacity(api, send, model, images, budget):
         if pressure:
             raise ValueError(pressure)
     else:
+        check_cold_load(psutil)
         api.check_headroom(sample, budget)
     return status['loaded']
 
 
-@contextlib.contextmanager
-def private_session():
-    """Keep one private fallback alive across Smart Jobseeker clients.
-
-    Only the creator proceeds. The existence of the Windows object is the
-    reservation, so there is no mutex wait, ownership transfer or task queue.
-    The non-inherited handle closes after engine shutdown or on worker exit.
-    Shared clients use Control's native admission without taking this handle.
-    """
-    import ctypes
-    from ctypes import wintypes
-
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    create = kernel.CreateMutexW
-    create.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
-    create.restype = wintypes.HANDLE
-    close = kernel.CloseHandle
-    close.argtypes = (wintypes.HANDLE,)
-    close.restype = wintypes.BOOL
-    ctypes.set_last_error(0)
-    handle = create(None, False, PRIVATE_SESSION)
-    result = ctypes.get_last_error()
-    if not handle:
-        raise OSError(result, 'Cannot reserve the private Strata session')
-    try:
-        if result == 183:  # ERROR_ALREADY_EXISTS
-            raise ValueError('A private Strata session is busy. Wait or use the shared profile.')
-        yield
-    finally:
-        if not close(handle):
-            raise ctypes.WinError(ctypes.get_last_error())
-
-
-def check_private_start(psutil):
-    """Refuse an engine already running outside the private session."""
-    if any((p.info['name'] or '').lower() in ('strata.exe', 'strata-glimmer.exe', 'strata-q4-lite.exe')
-           for p in psutil.process_iter(['name'])):
-        raise ValueError('A Strata engine is active. Wait for it or use the shared profile.')
+def verify_defaults(send, profile):
+    """Reject drift in the running server's effective sampler or shared chat preferences."""
+    props = send('/props')
+    defaults = props['default_generation_settings']
+    params = defaults['params']
+    saved = profile['sampling']
+    shared = send('/settings')['defaults']
+    allowed = {**saved, 'reasoning_effort': profile['reasoning_effort']}
+    if (props['model_alias'] != profile['model_name'] or type(props['total_slots']) is not int
+            or props['total_slots'] != 1
+            or defaults['n_ctx'] != PROFILE_CONTEXT or props['modalities']['vision'] is not True
+            or params != {**saved, 'n_predict': -1}
+            or not isinstance(shared, dict)
+            or any(key not in allowed or allowed[key] != value for key, value in shared.items())
+            or any(isinstance(v, bool) for mapping in (params, shared) for v in mapping.values())):
+        raise ValueError('The running Strata defaults have changed. Check the saved profile and shared chat settings')
 
 
 def preflight(api, psutil, request, port, images):
-    """Avoid reading the model pack for a request that cannot start. Recheck after hashing."""
+    """A stopped controller is distinct from a sleeping model on a running controller."""
     shared = shared_owner(psutil, port, request['installed'])
-    budget = request['ram_budget_gib']
     if shared is None:
-        if request.get('shared_only'):
-            raise ValueError('This client requires the registered shared Strata server')
-        api.check_headroom(api.available(), budget)
-        check_private_start(psutil)
-    else:
-        check_capacity(api, partial(post, api, shared, port, None), request['registration'], images, budget)
+        raise ValueError('Start the saved Muse profile in Strata. The workspace requires the registered shared server')
+    check_capacity(api, partial(post, api, shared, port), request['registration'], images, request['ram_budget_gib'],
+                   psutil=psutil)
     return shared
 
 
 def run(api, request, first):
-    """Use the installed controller, never attach to another user's server or load alongside it."""
+    """Use one verified Strata listener. Strata owns model loading, tuning and idle unloading."""
     import psutil
     task, budget = request['task'], request['ram_budget_gib']
     if task not in (*api.OBJECT_TASKS, 'search') or request.get('vision_seed') is not None:
-        raise ValueError('This installed profile requires greedy workspace inference')
+        raise ValueError('Use the native saved Strata sampler for the selected task')
     images = task in api.IMAGE_TASKS
     directory = Path(__file__).resolve().parent
     with contextlib.ExitStack() as stack:
         profile, port, shared = prepare(api, request, stack, images, psutil)
         if shared != shared_owner(psutil, port, request['installed']):
             raise ValueError('Strata listener changed during file verification. Check the active profile.')
-        muse = profile['model_name'] == MUSE
-        render = muse_renderer(profile) if muse and images else None
+        render = muse_renderer(profile)
         before = api.available()
+        guard = SharedRequestGuard()
+        send = partial(post, api, shared, port, guard=guard)
 
-        def workflow(owner, bound_port, key, guard=None):
-            send = partial(post, api, owner, bound_port, key, guard=guard)
+        def infer(prompt, name, marker):
+            if check_capacity(api, send, profile['model_name'], images, budget, psutil=psutil):
+                verify_engine_process(shared, profile)
+            verify_defaults(send, profile)
+            result = turn(api, task, directory, send, prompt, name, marker, profile['model_name'], render)
+            verify_engine_process(shared, profile)
+            verify_defaults(send, profile)
+            guard.check()
+            return result
 
-            def infer(prompt, name, marker):
-                if check_capacity(api, send, profile['model_name'], images, budget):
-                    verify_engine_process(owner, profile)
-                result = turn(api, task, directory, send, prompt, name, marker, profile['model_name'], render)
-                verify_engine_process(owner, profile)
-                if guard is not None:
-                    guard.check()
-                return result
+        with api.supervise(None, before, budget, on_pressure=guard.stop) as minima:
+            verify_rendering(send, profile, render)
+            stats = api.serve_workflow(task, first, directory, infer)
+            check_listener(shared, port)
 
-            return api.serve_workflow(task, first, directory, infer)
-
-        if shared:
-            guard = SharedRequestGuard()
-            with api.supervise(None, before, budget, on_pressure=guard.stop) as minima:
-                stats = workflow(shared, port, None, guard)
-                check_listener(shared, port)
-        else:
-            api.check_headroom(before, budget)
-            config = directory / 'profile.json'
-            with config.open('x', encoding='utf-8') as output:
-                json.dump(profile, output)
-            ready = directory / 'ready.json'
-            key = secrets.token_hex(32)
-            win = Path(os.environ['SystemRoot'])
-            engine = Path(profile['exe']).parent
-            env = dict(SystemRoot=str(win), WINDIR=str(win), TEMP=str(directory), TMP=str(directory),
-                       USERPROFILE=str(directory), APPDATA=str(directory), LOCALAPPDATA=str(directory),
-                       HIP_VISIBLE_DEVICES='0', STRATA_HOME=str(directory),
-                       STRATA_KEEP_LEFTOVERS='1', STRATA_API_KEY=key, STRATA_OWNER_ATTEST_KEY=secrets.token_hex(32),
-                       PATH=os.pathsep.join(map(str, (engine, engine / 'rocm/bin', win / 'System32', win))))
-            args = [sys.executable, '-I', '-B', str(Path(profile['cwd']) / 'serve/server.py'),
-                    '--engine', 'strata', '--config', str(config), '--offline', '--owner-fd', '0',
-                    '--host', LOOPBACK, '--port', '0', '--ready-file', str(ready),
-                    '--no-fit-max-tokens', '--max-queue', '2', '--shutdown-timeout', '8']
-            check_private_start(psutil)
-            before = api.available()
-            api.check_headroom(before, budget)
-            if shared_owner(psutil, port, request['installed']) is not None:
-                raise ValueError('Strata listener changed before startup. Check the active profile.')
-            with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
-                with api.supervise(child, before, budget) as minima:
-                    owner = psutil.Process(child.pid)
-                    try:
-                        port = wait_ready(child, owner, ready, profile)
-
-                        stats = workflow(owner, port, key)
-                    finally:
-                        child.stdin.close()
-                        child.wait(timeout=45)
-                    if child.returncode != 0 or ready.exists() or owner.is_running():
-                        raise ValueError('Strata shutdown was not confirmed')
-    if muse:
-        identity = dict(model=MUSE_WEIGHTS[0].removesuffix('.gguf'), engine_sha256=request['build']['engine_sha256'],
-                        version=request['build']['version'], control_version=request['build']['control_version'],
-                        kv='q8_0', weights_sha256=MUSE_WEIGHTS[2], draft_sha256=DFLASH[2],
-                        template_sha256=MUSE_PACK[0][2], tokenizer_sha256=MUSE_PACK[1][2])
-    else:
-        identity = dict(model='Qwen4-35B-A3B-Unbound-Compact', engine_sha256=ENGINE,
-                        version='0.1.94', control_version='0.1.96',
-                        kv='int8', ple_io='direct', weights_sha256=api.ARTIFACTS[0][2],
-                        ple_sha256=api.ARTIFACTS[1][2], mtp_sha256=MTP[2], draft_sha256=MTP[2],
-                        template_sha256=TEMPLATE[2], tokenizer_sha256=PACK[1][2])
+    build = request['build']
+    identity = dict(model=MUSE_WEIGHTS[0].removesuffix('.gguf'), engine_sha256=build['engine_sha256'],
+                    version=build['version'], control_version=build['control_version'],
+                    kv=argument(profile['args'], '--kv'), weights_sha256=MUSE_WEIGHTS[2], draft_sha256=DFLASH[2],
+                    draft_k=int(argument(profile['args'], '--draft-k')), settings_source='strata',
+                    template_sha256=MUSE_PACK[0][2], tokenizer_sha256=MUSE_PACK[1][2])
     if images:
-        identity.update(vision_sha256=(MUSE_PROJECTOR if muse else PROJECTOR)[2], vision_device='cpu')
+        identity.update(vision_sha256=MUSE_PROJECTOR[2], vision_device=argument(profile['args'], '--vision-mode'))
     return {'inference': {
         'engine': 'Strata', **identity,
-        'backend': 'HIP', 'context_tokens': PROFILE_CONTEXT, 'reasoning_effort': 'xhigh',
-        'reasoning_present': True, 'sampling': {'temperature': 0}, **stats,
-        'ram_budget_gib': budget, **api.memory_receipt(before), 'vram_reserve_mib': request['reserve_mib'],
+        'backend': 'HIP', 'context_tokens': PROFILE_CONTEXT, 'reasoning_effort': profile['reasoning_effort'],
+        'reasoning_present': True, 'sampling': profile['sampling'], **stats,
+        'ram_budget_gib': budget, **api.memory_receipt(before),
         'initial_free_ram': before[0], 'initial_free_commit': before[1],
         'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
-        'connection': 'shared' if shared else 'owned', 'admission_limit': 3,
-        'listener_closed': shared is None, 'stopped': True}}
+        'connection': 'shared', 'admission_limit': 3,
+        'listener_closed': False, 'stopped': True}}

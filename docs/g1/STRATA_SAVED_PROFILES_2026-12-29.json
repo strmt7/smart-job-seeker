@@ -1,0 +1,79 @@
+{
+  "scope": "Read-only settings record for Strata Desktop on Windows x64. No paths or credentials. Do not use as a launch file.",
+  "checked": "2026-12-29",
+  "desktop_version": "0.2.45",
+  "control_version": "0.1.97",
+  "workspace": {
+    "registration": "glimmer-gsq-rco-iq3_xxs",
+    "backend": "hip",
+    "engine_version": "0.1.97",
+    "manifest_sha256": "68d4d533934e2734e6ec015fc63222fa1de8a84c177d81159ae5d7ebf8710e54",
+    "engine_sha256": "24eee8e26e6671486c78eb15b4b99c8613047d738eedb614f43ac103a6eb28b2",
+    "max_queue": 2,
+    "idle_unload_s": 900,
+    "offline": true,
+    "effective_options": {
+      "--ctx": "262144",
+      "--parallel": "1",
+      "--kv": "q8_0",
+      "--vision-mode": "cpu",
+      "--elastic": "1",
+      "--kv-init": "4096",
+      "--draft-k": "15"
+    },
+    "reasoning_effort": "xhigh",
+    "sampling": {
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 64
+    },
+    "draft": "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf",
+    "mmproj": "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
+  },
+  "independent": {
+    "registration": "qwen4-35b-a3b-compact",
+    "backend": "hip",
+    "engine_version": "0.1.97",
+    "manifest_sha256": "a6e6f1692bbffe05d8fa6dc2e5a34b55b46c2d6f7e9d5aea3357252a3dd6f0e1",
+    "engine_sha256": "38b5edf04e468b99b8165ab15fabf914a8b56ec780dd6eb42d5752e415325eef",
+    "max_queue": 2,
+    "idle_unload_s": 900,
+    "offline": true,
+    "effective_options": {
+      "--max-context": "262144",
+      "--ple-io": "direct",
+      "--expert-cache": "auto",
+      "--prefill": "4096",
+      "--kv": "int8",
+      "--vram-reserve-mib": "2048",
+      "--conversation-cache-min-free-mib": "6515",
+      "--spec": "4"
+    },
+    "enabled_switches": [
+      "--kv-grow",
+      "--vision",
+      "--mtp"
+    ],
+    "thinking": "on",
+    "effort": "xhigh",
+    "drafting": "mtp",
+    "qwen4_mtp_mode": "on",
+    "qwen4_mtp_spec": 4,
+    "qwen4_loop": false,
+    "STRATA_PREFILL_CPU_SHARE": "auto",
+    "vision": {
+      "gpu": true,
+      "elastic": true,
+      "max_tokens": 2048,
+      "exe": "strata-vision-hip.exe",
+      "cpu_exe": "strata-vision.exe",
+      "mmproj": "mmproj-Qwen4-35B-A3B-Vision.gguf"
+    },
+    "effective_sampler": {
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20
+    },
+    "conversation_cache_floor": "Measured Windows-visible physical memory divided by ten and rounded up to MiB. Recalculate for other hardware."
+  }
+}

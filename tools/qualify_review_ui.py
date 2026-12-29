@@ -8,8 +8,7 @@ import shutil
 import sys
 import tempfile
 
-from muse_profile import WORKER_GIB
-from owned_process import available_physical_bytes, physical_reserve_bytes
+from owned_process import physical_reserve_bytes
 from qualify_rehearsal import REPO, digest, inventory, run, run_with_private_scratch, test_denominator
 from qualify_private_rehearsal import source_snapshot, verify_worker_memory
 
@@ -79,18 +78,6 @@ def stage_page_cases(folder, engine, engine_files, *, regional=False, ranking=Fa
     return manifest
 
 
-def page_job_budget(env, available, reserve):
-    """Reserve the engine only when it fits. Otherwise forbid private startup before loading."""
-    gib = 1024**3
-    cold = (WORKER_GIB + 1) * gib
-    if available >= reserve + cold:
-        return cold
-    env['WAYPOINT_STRATA_SHARED_ONLY'] = '1'
-    # Same isolated build and browser as an ordinary review. The verified
-    # listener is outside the Job and checks cold load or warm pressure itself.
-    return 8 * gib
-
-
 def page_receipts(log):
     """Verify the case order and retain only fixture names and image digests from graded test output."""
     results = []
@@ -144,6 +131,15 @@ def ranking_receipts(log):
     return rows
 
 
+def review_environment(advice):
+    """Isolate the trial from inherited backend, client and sampler overrides."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(('WAYPOINT_', 'SJS_STRATA_', 'LLAMA_ARG_', 'GGML_'))}
+    if advice and 'SJS_STRATA_INSTALL' in os.environ:
+        env['SJS_STRATA_INSTALL'] = os.environ['SJS_STRATA_INSTALL']
+    return env
+
+
 def native_review(engine, scenario):
     """Run a single named offline check. Only page advice uses installed Muse inference."""
     tests = {
@@ -169,8 +165,7 @@ def native_review(engine, scenario):
     print('Native review evidence:', folder, flush=True)
     appdata = folder / 'appdata'
     appdata.mkdir()
-    env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(('WAYPOINT_', 'SJS_STRATA_', 'LLAMA_ARG_', 'GGML_'))}
+    env = review_environment(advice)
     env.update(WAYPOINT_REVIEW_CONTAINED='1', WAYPOINT_CAREER_PROBE=str(folder),
                WAYPOINT_NATIVE_VISION_BROWSER=str(engine), WAYPOINT_LIVE_REVIEW_UI='1',
                WAYPOINT_PDF_PYTHON=sys.executable, APPDATA=str(appdata), CARGO_BUILD_JOBS='2',
@@ -188,12 +183,10 @@ def native_review(engine, scenario):
             env.update(WAYPOINT_NATIVE_PAGE_FIXTURE=str(manifest),
                        WAYPOINT_NATIVE_PAGE_FIXTURE_SHA256=receipt['fixture_sha256'],
                        SJS_STRATA_PROFILE='1', CARGO_BUILD_JOBS='1')
-            if 'SJS_STRATA_INSTALL' in os.environ:
-                env['SJS_STRATA_INSTALL'] = os.environ['SJS_STRATA_INSTALL']
         reserve = physical_reserve_bytes()
-        budget = page_job_budget(env, available_physical_bytes(), reserve) if advice else 8 * 1024**3
-        receipt.update(job_budget_bytes=budget, host_reserve_bytes=reserve,
-                       shared_only='WAYPOINT_STRATA_SHARED_ONLY' in env)
+        # The Windows Job contains only the isolated client and browser.
+        budget = 8 * 1024**3
+        receipt.update(job_budget_bytes=budget, host_reserve_bytes=reserve, shared_only=advice)
         run_with_private_scratch(command, env, log, receipt, 3 * 960 if advice else 900,
                                  budget, reserve)
         if receipt['run']['exit_code']:

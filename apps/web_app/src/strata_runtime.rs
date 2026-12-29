@@ -197,6 +197,7 @@ fn turn_line(data: &Value) -> Result<String, String> {
 
 struct Session<'a> {
     task: &'a str,
+    installed: bool,
     allow_image_recovery: bool,
     directory: &'a std::path::Path,
     frames: Vec<Value>,
@@ -233,7 +234,7 @@ impl Session<'_> {
             std::fs::remove_file(&path).map_err(|_| "Could not release the local screenshot")?;
         }
         let mut reply = reply?;
-        let usage = verify_generation(&reply, sequence, start.elapsed(), true)?;
+        let usage = verify_generation(&reply, sequence, start.elapsed(), true, self.installed)?;
         let image_tokens = reply["timing"]["image_tokens"].as_u64().unwrap_or_default();
         if reply["png_sha256"] != digest
             || !is_digest(&reply["rendered_sha256"])
@@ -317,7 +318,13 @@ impl Session<'_> {
     fn generate(&mut self, schema: &str, prompt: &str) -> Result<(Value, UsageReport), String> {
         let start = Instant::now();
         let reply = self.exchange(&json!({"sequence":self.count+1, "prompt":prompt}))?;
-        let usage = verify_generation(&reply, self.count + 1, start.elapsed(), false)?;
+        let usage = verify_generation(
+            &reply,
+            self.count + 1,
+            start.elapsed(),
+            false,
+            self.installed,
+        )?;
         if matches!(self.task, "rehearsal" | "workspace" | "workspace_text") {
             if reply.get("png_sha256").is_some() || reply["timing"].get("image_tokens").is_some() {
                 return Err("Unexpected image acknowledgment on a text request".into());
@@ -396,14 +403,15 @@ fn verify_generation(
     sequence: u64,
     elapsed: Duration,
     vision: bool,
+    installed: bool,
 ) -> Result<UsageReport, String> {
     let prompt = reply["prompt_tokens"].as_u64().unwrap_or_default();
     let completion = reply["timing"]["tokens"].as_u64().unwrap_or_default();
     let reasoning = reply["timing"]["reasoning_tokens"]
         .as_u64()
         .unwrap_or_default();
-    // The reported prompt includes the expanded image. The worker reserves
-    // up to 1024 slots before it knows the actual image token count.
+    // Control reports the fully expanded image and reserves CTX_SLACK on
+    // both supported builds. The earlier Lite pipe reserves a full grid.
     let spare_image_slots = if vision {
         let image = reply["timing"]["image_tokens"].as_u64().unwrap_or_default();
         if !(1..=1024).contains(&image) || image >= prompt {
@@ -413,29 +421,38 @@ fn verify_generation(
     } else {
         0
     };
-    let limit = if vision { 8192 } else { 4096 };
-    if (!vision && reply.get("recovery").is_some())
+    let room = u64::from(CONTEXT_TOKENS).saturating_sub(prompt);
+    let limit = if installed {
+        room.saturating_sub(8)
+    } else {
+        let remaining = room.saturating_sub(spare_image_slots);
+        if remaining < 4096 {
+            return Err("Incomplete Strata output window".into());
+        }
+        remaining.min(if vision { 8192 } else { 4096 })
+    };
+    if ((!vision || installed) && reply.get("recovery").is_some())
         || reply["sequence"] != sequence
         || !matches!(
             (reply.get("response"), reply["invalid_answer"].as_bool()),
             (Some(Value::Object(_)), Some(false)) | (Some(Value::Null), Some(true))
         )
         || reply["reasoning_present"] != true
-        || !(1..=u64::from(CONTEXT_TOKENS) - 4096 - spare_image_slots).contains(&prompt)
+        || prompt == 0
         || !(1..=limit).contains(&completion)
         // Leave room for the closing think token, final response and stop.
         || reasoning == 0 || reasoning > completion.saturating_sub(3)
-        || prompt + spare_image_slots + completion > u64::from(CONTEXT_TOKENS)
     {
         return Err("Incomplete or out-of-order Strata generation".into());
     }
     if let Some(native) = reply["timing"].get("continued_prompt_tokens") {
         // A Muse image continuation includes the answer boundary and the
         // reasoning prefix in its second prefill. Do not charge them twice.
-        let window = limit.min(u64::from(CONTEXT_TOKENS) - prompt - spare_image_slots);
+        let reserve = (limit / 4).max(512).min(limit / 2);
         if !vision
             || reply.get("recovery").is_some()
-            || reasoning != window - window / 4
+            || limit < 1024
+            || reasoning != limit - reserve
             || native.as_u64() != Some(prompt + reasoning + 6)
             || completion < reasoning + 9
         {
@@ -629,7 +646,7 @@ impl crate::workspace_inference::WorkspaceModel for Session<'_> {
 }
 
 /// Keep evidence selection, page reads and factual checks in one bounded
-/// session. Text-only jobs never open the projector.
+/// session. Text-only jobs verify the saved projector without encoding an image.
 pub(crate) fn workspace<T>(
     vision: bool,
     guard: &dyn Fn() -> Result<(), String>,
@@ -730,41 +747,6 @@ fn installed_budget_gib(task: &str, available: u64, total: u64) -> u64 {
         16
     } else {
         22
-    }
-}
-
-/// Between isolated page cases Windows can take time to reclaim a stopped
-/// worker's memory. Wait before launching the next browser, never retry a
-/// model call. A shared listener has no cold-start requirement here.
-#[cfg(test)]
-pub(crate) fn wait_after_owned_page_worker(previous_owned: bool) {
-    if !previous_owned {
-        return;
-    }
-    let start = Instant::now();
-    let mut system = sysinfo::System::new().expect("Cannot sample host memory");
-    system.refresh_memory();
-    let total = system.total_memory();
-    loop {
-        let current = system.total_memory();
-        assert_eq!(current, total, "Total memory changed");
-        let available = system.available_memory();
-        let room =
-            crate::runtime_memory::headroom(available, current).expect("Host memory pressure");
-        // Include the browser and wrapper allowance in qualify_review_ui.py.
-        if room >= (installed_budget_gib("workspace", available, current) + 1) * GIB {
-            println!(
-                "Host ready for next cold page case after {} ms",
-                start.elapsed().as_millis()
-            );
-            return;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(60),
-            "Cold page case deferred with {available} bytes available"
-        );
-        std::thread::sleep(Duration::from_millis(500));
-        system.refresh_memory();
     }
 }
 
@@ -869,14 +851,12 @@ fn run_session<T>(
     let (baseline, total) = device(&crate::gpu_resources::sample(), installed)?;
     // Installed Strata placement accounts for display use. Monitor physical RAM separately.
     let family = crate::strata_profile::family()?;
-    let reserve = if family == crate::strata_profile::Family::Glimmer {
-        // The native Glimmer planner owns placement. No manual reserve flag.
-        0
-    } else if installed {
-        2048
-    } else {
-        baseline.div_ceil(MIB) + if task == "rehearsal" { 3072 } else { 2304 }
-    };
+    // Only the historical standalone pipe needs a client-computed reserve.
+    let reserve = (!installed)
+        .then(|| baseline.div_ceil(MIB) + if task == "rehearsal" { 3072 } else { 2304 });
+    if installed && vision_seed.is_some() {
+        return Err("Use the sampler saved in Strata. Remove the trial seed.".into());
+    }
     let last = Cell::new(Instant::now());
     let peak = Cell::new(baseline);
     // Keep a shared server outside this Job. Drop our own client on pressure
@@ -1013,18 +993,17 @@ fn run_session<T>(
         }
         let mut config = source.config;
         config["task"] = json!(task);
-        config["reserve_mib"] = json!(reserve);
         config["ram_budget_gib"] = json!(ram_gib);
-        #[cfg(test)]
-        if std::env::var_os("WAYPOINT_STRATA_SHARED_ONLY").is_some() {
-            config["shared_only"] = json!(true);
+        if let Some(reserve) = reserve {
+            config["reserve_mib"] = json!(reserve);
+            config["vision_seed"] = json!(vision_seed);
         }
-        config["vision_seed"] = json!(vision_seed);
         runtime
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
         let mut session = Session {
-            allow_image_recovery: task == "rehearsal" && vision_seed.is_none(),
+            installed,
+            allow_image_recovery: !installed && task == "rehearsal" && vision_seed.is_none(),
             task,
             directory: &scratch,
             frames: Vec::new(),
@@ -1085,6 +1064,7 @@ fn run_session<T>(
             receipt["frames"] = Value::Array(session.frames);
         }
         let sampling = match vision_seed {
+            None if installed => json!({"temperature":1,"top_p":0.95,"top_k":64}),
             None => json!({"temperature":0}),
             Some(seed) => json!({"temperature":1,"top_k":20,"top_p":0.95,"min_p":0,
                 "penalty_repeat":1,"penalty_present":0,"seed":seed}),
@@ -1092,13 +1072,11 @@ fn run_session<T>(
         if installed
             && (!matches_build(&receipt, &config["build"])
                 || receipt["admission_limit"] != 3
-                || !matches!(
-                    (
-                        receipt["connection"].as_str(),
-                        receipt["listener_closed"].as_bool()
-                    ),
-                    (Some("owned"), Some(true)) | (Some("shared"), Some(false))
-                )
+                || receipt["connection"] != "shared"
+                || receipt["listener_closed"] != false
+                || receipt["settings_source"] != "strata"
+                || receipt["kv"] != "q8_0"
+                || receipt["draft_k"] != 15
                 || receipt["backend"] != "HIP"
                 || receipt["model"] != family.name()
                 || !is_digest(&receipt["draft_sha256"])
@@ -1113,7 +1091,7 @@ fn run_session<T>(
             || receipt["stopped"] != true
             || receipt["engine"] != "Strata"
             || receipt["ram_budget_gib"] != ram_gib
-            || receipt["vram_reserve_mib"] != reserve
+            || receipt.get("vram_reserve_mib").and_then(Value::as_u64) != reserve
             || !valid_memory_receipt(&receipt, host_total)
             || receipt["context_tokens"] != CONTEXT_TOKENS
             || receipt["reasoning_effort"] != "xhigh"
@@ -1182,6 +1160,15 @@ fn run_session<T>(
         identity["control"] = json!(waypoint_domain::Sha256Digest::of(CONTROL).as_str());
         identity["template"] = receipt["template_sha256"].clone();
         identity["draft"] = receipt["draft_sha256"].clone();
+        for key in [
+            "context_tokens",
+            "reasoning_effort",
+            "draft_k",
+            "kv",
+            "settings_source",
+        ] {
+            identity[key] = receipt[key].clone();
+        }
     }
     receipt["profile_sha256"] =
         json!(waypoint_domain::Sha256Digest::of(&identity.to_string()).as_str());
@@ -1514,11 +1501,33 @@ mod tests {
     }
 
     #[test]
-    fn muse_native_continuation_is_bound_to_the_image_and_answer_budget() {
+    fn installed_turns_use_the_actual_expanded_prompt_and_strata_slack() {
+        let mut reply = json!({"sequence":1,"response":{},"invalid_answer":false,
+            "reasoning_present":true,"prompt_tokens":1635,
+            "timing":{"tokens":9200,"reasoning_tokens":9000}});
+        let check = |frame: &Value, image| verify_generation(frame, 1, Duration::ZERO, image, true);
+        assert!(check(&reply, false).is_ok());
+        reply["timing"]["image_tokens"] = json!(988);
+        reply["prompt_tokens"] = json!(CONTEXT_TOKENS - 9208);
+        assert!(check(&reply, true).is_ok());
+        reply["prompt_tokens"] = json!(CONTEXT_TOKENS - 9207);
+        assert!(check(&reply, true).is_err());
+        reply["prompt_tokens"] = json!(CONTEXT_TOKENS - 8200);
+        reply["timing"] = json!({"tokens":6181,"image_tokens":988,"reasoning_tokens":6144,
+            "continued_prompt_tokens":CONTEXT_TOKENS - 8200 + 6150});
+        assert!(check(&reply, true).is_ok());
+        reply["timing"]["continued_prompt_tokens"] = json!(CONTEXT_TOKENS - 8200 + 6151);
+        assert!(check(&reply, true).is_err());
+        reply["prompt_tokens"] = json!(u64::MAX);
+        assert!(check(&reply, true).is_err());
+    }
+
+    #[test]
+    fn legacy_continuation_is_bound_to_the_image_and_answer_budget() {
         let mut reply = json!({"sequence":1,"response":{},"invalid_answer":false,
             "reasoning_present":true,"prompt_tokens":1635,
             "timing":{"tokens":6181,"image_tokens":988,"reasoning_tokens":6144,"continued_prompt_tokens":7785}});
-        let check = |frame: &Value| verify_generation(frame, 1, Duration::ZERO, true);
+        let check = |frame: &Value| verify_generation(frame, 1, Duration::ZERO, true, false);
         assert_eq!(check(&reply).unwrap().prompt_tokens, 1635);
         for (key, wrong) in [
             ("reasoning_tokens", 6143),
@@ -1531,7 +1540,7 @@ mod tests {
         }
         reply["timing"] =
             json!({"tokens":3100,"reasoning_tokens":3072,"continued_prompt_tokens":4713});
-        assert!(verify_generation(&reply, 1, Duration::ZERO, false).is_err());
+        assert!(verify_generation(&reply, 1, Duration::ZERO, false, false).is_err());
         reply["timing"]["image_tokens"] = json!(1024);
         reply["prompt_tokens"] = json!(CONTEXT_TOKENS - 4096);
         reply["timing"]["continued_prompt_tokens"] = json!(CONTEXT_TOKENS - 4096 + 3078);
@@ -1543,7 +1552,7 @@ mod tests {
     #[test]
     fn generation_rejects_replayed_missing_and_oversized_evidence() {
         let reply = json!({"sequence":2,"response":{},"invalid_answer":false,"reasoning_present":true,"prompt_tokens":12,"timing":{"tokens":128,"reasoning_tokens":90}});
-        assert!(verify_generation(&reply, 2, Duration::ZERO, false).is_ok());
+        assert!(verify_generation(&reply, 2, Duration::ZERO, false, false).is_ok());
         for (key, value) in [
             ("sequence", json!(1)),
             ("response", Value::Null),
@@ -1556,17 +1565,17 @@ mod tests {
         ] {
             let mut invalid = reply.clone();
             invalid[key] = value;
-            assert!(verify_generation(&invalid, 2, Duration::ZERO, false).is_err());
+            assert!(verify_generation(&invalid, 2, Duration::ZERO, false, false).is_err());
         }
         let mut visual = reply;
         visual["timing"] = json!({"tokens":8192,"image_tokens":512,"reasoning_tokens":8000});
         visual["prompt_tokens"] = json!(CONTEXT_TOKENS - 8192 - 512);
-        assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_ok());
+        assert!(verify_generation(&visual, 2, Duration::ZERO, true, false).is_ok());
         visual["prompt_tokens"] = json!(CONTEXT_TOKENS - 8192 - 511);
-        assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_err());
+        assert!(verify_generation(&visual, 2, Duration::ZERO, true, false).is_err());
         visual["prompt_tokens"] = json!(1024);
         visual["timing"]["tokens"] = json!(8193);
-        assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_err());
+        assert!(verify_generation(&visual, 2, Duration::ZERO, true, false).is_err());
     }
     #[test]
     fn device_requires_a_known_single_adapter_and_headroom() {

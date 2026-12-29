@@ -55,7 +55,7 @@ class MuseStudy:
 
     @classmethod
     def from_preflight(cls, report: dict) -> 'MuseStudy':
-        """Bind an entire fictional held-out freeze to the reviewed greedy runtime."""
+        """Bind an entire fictional held-out freeze to the verified Strata settings."""
         intake = report['intake']
         staged = report.get('held_out_preflight', {})
         if (report['schema'] != 3 or report['disjoint'] is not True or intake['development']

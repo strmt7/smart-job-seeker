@@ -925,7 +925,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         admission = dict(corpus.STRATA_PROFILE, **assets, profile_sha256=corpus.strata_rehearsal_digest(assets),
                          total_physical_bytes=80*2**30, ram_reserve_bytes=8*2**30,
                          initial_free_ram=35*2**30, minimum_free_ram=11*2**30,
-                         connection='owned', listener_closed=True,
+                         connection='shared', listener_closed=False,
                          frames=frames, verified_completions=n + 1, image_tokens=64 * n,
                          prompt_tokens=100 + 150 * n, decode_timing=dict(tokens=12 + 20 * n, reasoning_tokens=8 + 10 * n))
         self.preview['model_admission'] = admission
@@ -936,7 +936,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def test_muse_regrade_checks_continuation_and_actual_context_window(self):
         admission = self.use_strata()
         frame = admission['frames'][-1]
-        prompt = corpus.MUSE_CONTEXT - 4096 - (1024 - frame['image_tokens'])
+        prompt = corpus.MUSE_CONTEXT - 4096 - 8
         frame.update(reasoning_tokens=3072, continued_prompt_tokens=prompt + 3078)
         frame['usage'].update(prompt_tokens=prompt, completion_tokens=3130)
         admission['prompt_tokens'] += prompt - 150
@@ -946,22 +946,28 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         for value in (True, prompt, prompt + 3077, prompt + 3079):
             with patch.dict(frame, continued_prompt_tokens=value), self.assertRaises(ValueError):
                 corpus.strata_frames(admission)
-        frame['usage']['prompt_tokens'] += 1
-        admission['prompt_tokens'] += 1
-        frame['continued_prompt_tokens'] += 1
+        # A one-token change can leave the rounded 3/4 boundary identical.
+        frame['usage']['prompt_tokens'] += 2
+        admission['prompt_tokens'] += 2
+        frame['continued_prompt_tokens'] += 2
+        with self.assertRaisesRegex(ValueError, 'continuation'):
+            corpus.strata_frames(admission)
+        frame['usage']['completion_tokens'] = 4096
         with self.assertRaisesRegex(ValueError, 'generation budget'):
             corpus.strata_frames(admission)
 
     def test_strata_grading_binds_host_pressure_and_listener_ownership_in_bytes(self):
         admission = self.use_strata()
         reserve = admission['ram_reserve_bytes']
-        owned = panel.runtime_identity(admission)
-        self.assertNotIn('ram_reserve_gib', owned)
-        self.assertEqual(owned['ram_reserve_bytes'], reserve)
+        shared = panel.runtime_identity(admission)
+        self.assertNotIn('ram_reserve_gib', shared)
+        self.assertEqual(shared['ram_reserve_bytes'], reserve)
         self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
-        admission.update(connection='shared', listener_closed=False)
-        self.assertNotEqual(panel.runtime_identity(admission), owned)
-        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        with patch.dict(admission, connection='owned', listener_closed=True):
+            with self.assertRaises(ValueError):
+                self.score()
+            with self.assertRaises(ValueError):
+                panel.runtime_identity(admission)
         for change in (dict(connection='owned'), dict(connection='unknown'), dict(listener_closed=0),
                        dict(total_physical_bytes=None), dict(ram_reserve_bytes=reserve-1),
                        dict(total_physical_bytes=80*2**30+1), dict(minimum_free_ram=reserve-1),
@@ -996,7 +1002,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             return panel.summarize(self.root / 'corpus.json', [receipt], 'development', self.root)
 
         result = summarize()
-        self.assertEqual(result['runtime']['connection'], 'owned')
+        self.assertEqual(result['runtime']['connection'], 'shared')
         self.assertEqual(result['counts']['verified_final_reviews'], 1)
         self.assertEqual(result['cases'][0]['strata']['generations'], admission['verified_completions'])
         failed = summarize(complete=False, evaluation=dict(status='ungraded', binding=grade['binding']))
@@ -1109,17 +1115,20 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.score()
         admission['recoveries'] = [recovery]
-        grade = self.score()
-        self.assertEqual(grade['recovered_reads'], 1)
-        self.assertEqual(grade['discarded_tokens'], 8192)
-        self.assertEqual(grade['verified_completions'], len(admission['frames']))
+        # An archived greedy retry can still be checked in isolation, but
+        # must never receive credit as a native saved-sampler generation.
+        with self.assertRaisesRegex(ValueError, 'outside greedy'):
+            self.score()
+        with patch.dict(admission, sampling={'temperature': 0}):
+            images = corpus.strata_frames(admission)
+            self.assertEqual(sum(images.values()), len(admission['frames']) - 1)
         for key, bad in [('period', 0), ('period', 2000), ('repeated_tail', 4096),
                          ('tokens', 8191), ('png_sha256', '0' * 64), ('sequence', True),
                          ('elapsed_ms', -1), ('retry_sampling', corpus.rehearsal_sampling(1))]:
             with patch.dict(recovery, {key: bad}), self.assertRaises(ValueError):
-                self.score()
+                corpus.check_image_recovery(frame)
 
-    def test_requested_seed_binds_sampler_and_both_profile_digests(self):
+    def test_seed_cannot_replace_the_saved_sampler_even_with_matching_digests(self):
         def grade(seed):
             return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root,
                                                  strata_seed=seed)
@@ -1135,7 +1144,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             grade(42)
         self.preview['rehearsal']['vision_model']['profile_sha256'] = digest
-        self.assertEqual(grade(42)['runtime_profile_digest'], digest)
+        with self.assertRaisesRegex(ValueError, 'sampling override'):
+            grade(42)
         for seed in (None, 43):
             with self.assertRaises(ValueError):
                 grade(seed)

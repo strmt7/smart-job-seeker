@@ -217,14 +217,13 @@ def unused_model_stop(result, manifest):
 
 
 def verify_worker_memory(admission, job_budget):
-    """The outer Job contains the server only when this run launched it."""
+    """The outer Job must contain only the client side of a shared session."""
     worker = admission.get('ram_budget_gib')
     shared = admission.get('connection') == 'shared' and admission.get('listener_closed') is False
-    owned = admission.get('connection') == 'owned' and admission.get('listener_closed') is True
     if (type(worker) is not int or worker != WORKER_GIB
             or admission.get('ram_reserve_bytes') != physical_reserve_bytes()
             or admission.get('admission_limit') != 3
-            or not (shared or (owned and (worker + 1) * GIB <= job_budget))):
+            or not shared or job_budget < GIB):
         raise RuntimeError('Unverified Strata rehearsal memory budget')
     return worker
 
@@ -262,7 +261,7 @@ def main():
     parser.add_argument('--strata-detail-zoom', action='store_true',
                         help='Double aligned pre-entry text details that fit the vision budget (development only)')
     parser.add_argument('--strata-seed', type=int,
-                        help='Reserved for earlier Lite reproductions. Installed Muse uses greedy sampling')
+                        help=argparse.SUPPRESS)
     parser.add_argument('--job-memory-gib', type=int,
                         help='Override the aggregate test-job limit, subject to host admission')
     parser.add_argument('--host-reserve-gib', type=int, default=0,
@@ -280,7 +279,7 @@ def main():
     if controller.detail_zoom and not args.strata:
         parser.error('--strata-detail-zoom requires --strata')
     if args.strata_seed is not None:
-        parser.error('Installed Muse uses greedy sampling. Omit --strata-seed')
+        parser.error('Installed Muse inherits Strata sampling. Omit --strata-seed')
     if os.name != 'nt': parser.error('Windows native qualification only')
     if args.strata:
         if not args.corpus or not args.case_id:
@@ -397,7 +396,7 @@ def main():
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
     report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(),
-        'scope': 'Fictional saved archive with owned local model admission', 'engine': engine,
+        'scope': 'Fictional saved archive with a local model client', 'engine': engine,
         'model': model_name, 'digest': expected_binding[0],
         'source_scope': 'working-tree-build-inputs-v1',
         'sources': source_snapshot(REPO), 'fixture_sha256': digest(input_path),
@@ -426,9 +425,7 @@ def main():
         if args.strata:
             environment.pop('WAYPOINT_STRATA_FORM_BUDGET_GIB', None)
             environment['WAYPOINT_REHEARSAL_JOB_BYTES'] = str(job_budget)
-            report['strata_seed'] = args.strata_seed
-            if args.strata_seed is not None:
-                environment['WAYPOINT_STRATA_REHEARSAL_SEED'] = str(args.strata_seed)
+            report['strata_seed'] = None
             environment['SJS_STRATA_INSTALL'] = install
             environment['SJS_STRATA_REHEARSAL'] = '1'
             native_appdata = scratch / 'appdata'

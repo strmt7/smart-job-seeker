@@ -36,7 +36,11 @@ Muse passed the eight checks with DFlash. Neither result establishes
 accuracy across complete applications.
 
 The [Strata workspace profile](docs/RUNTIME_SETUP.md#strata-workspace-profile)
-uses an existing compatible Muse installation by default on Windows.
+requires the registered Muse controller to be running on Windows.
+Strata can reload sleeping weights. In the [256K checks](docs/g1/STRATA_CONTEXT_2026-12-29.md)
+Muse generated with HIP but encoded eight fresh images on the CPU even
+with GPU vision requested. No full-window reliability claim follows
+from the verified capacity or these short samples.
 Automatic provisioning on a clean host and independent qualification of
 the mixed document and answer routes remain open. The
 [eight recent rehearsal starts](docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md)
@@ -44,7 +48,7 @@ include a GPU headroom stop. They used the preceding build.
 
 The [Qwen4 runtime audit](docs/g1/QWEN_RUNTIME_2026-12-18.md) found that
 two seeded vision trials still missed a section heading. One also lost
-both close-up recoveries. The app keeps greedy decoding. Template
+both close-up recoveries. That test used a different sampler. Template
 agreement and unused context do not establish reliable visual recognition.
 
 The [Qwen4 Strata trials](docs/g1/STRATA_SEARCH_2026-12-15.md) cover local

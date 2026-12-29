@@ -100,7 +100,10 @@ and `docs/g6/` for release audits and the SBOM.
 - Check the shared server's effective model, context, reasoning, image support
   and admission. No more than three tasks can be outstanding, counting all
   clients. One generates at a time. Use only the native queue. Leave shared
-  instances running. Verify teardown of owned workers and listeners. Retain
+  instances running. A sleeping model reloads on the registered controller.
+  The client inherits Strata's default sampler, thinking and output window.
+  Verify the live defaults and stop on a conflicting profile. Verify teardown
+  of owned workers and listeners. Retain
   10% of the physical RAM Windows reports and monitor it during inference.
   The process commit limit and the GPU placement policy are separate.
   Run the [frozen assessment and changed-fact control](RUNTIME_SETUP.md#job-fit-assessments)

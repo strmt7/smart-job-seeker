@@ -135,25 +135,22 @@ queue is a reason to defer work. It never authorizes a second server,
 a different port, an unload or another queue. Only clients connected
 to that same server share its queue.
 
-When the registered port is free and no engine is active, the workspace
-can run its own isolated offline session. It uses a temporary authenticated
-loopback listener under its Windows Job and verifies shutdown. Before reading
-the model pack, a private client must create the machine-wide Windows
-object `Global\SmartJobseeker.Strata.PrivateSession`. The client holds the
-handle through shutdown. Competing Smart Jobseeker clients stop immediately,
-even with separate data directories. Windows releases the object when the
-last handle closes. Shared requests bypass this reservation.
+When Strata has unloaded idle weights the registered controller reloads
+them on demand. A stopped controller needs the named Muse profile started
+in Strata. The workspace reports the missing listener without opening a
+second port. The client and its private pipes exit after inference. The
+registered controller stays available to other projects.
 
-Independent programs can still launch their own engines. Use the named
-shared profile for concurrent projects. The app checks for competing
-engines and checks the registered listener again just before starting a
-private process. The app never takes ownership of a
-running external server. Inspect the receipt's `connection`, `stopped` and
-`listener_closed` fields separately. The client can finish while the shared
-listener stays open.
+The qualified Muse profile uses xhigh reasoning, Q8_0 KV, elastic allocation
+from 4,096 positions, DFlash Q4_K with a draft width of 15 and the CPU
+image encoder. Strata supplies temperature 1, top-p 0.95 and top-k 64.
+The client sends messages and a structured response format. Strata sets the
+reasoning level, sampler and output allowance. The app compares the live
+`/props` and `/settings` defaults, tokenizes a short example with both the
+default and the independently rendered saved template, and checks the
+running executable, assets and arguments. A mismatch needs correction in
+Strata before retrying. No application preference changes the model plan.
 
-The tested profile uses xhigh reasoning, Q8_0 KV, elastic allocation from
-4,096 tokens, DFlash Q4_K and CPU vision. The app requests greedy decoding.
 Physical RAM usage must stay at or below 90% of the total Windows reports.
 The host guard samples available bytes and rounds the 10% reserve up.
 Cold admission budgets the model separately. An already-loaded shared
@@ -173,7 +170,7 @@ A sampled check cannot prevent instantaneous spikes or govern other programs.
 After validating the registration and interpreter, the client checks
 capacity before reading the large model files. On a shared listener it
 reads telemetry and status without reserving any space. A full queue,
-insufficient cold-load memory or a competing private engine ends the
+insufficient cold-load memory or a competing engine during reload ends the
 attempt early. The worker still verifies the complete file set, checks
 that listener ownership stayed the same and checks current capacity
 again before generation. Only Strata can admit a request. A successful
@@ -182,15 +179,17 @@ early check cannot guarantee a place in the queue.
 The context setting is a token maximum. The workspace sends one complete
 UTF-8 request at a time, up to 4 MiB including the JSON envelope and newline.
 Control returns all rendered token IDs. Only the tokenizer response gets
-space for the full ID list. The worker checks the actual token count, image
-expansion and output allowance before generation. It rejects oversized or
+space for the full ID list. The worker checks the actual token count and
+image expansion. Verified Control builds reserve eight positions beyond
+the expanded prompt and answer. The response must end naturally inside
+that window and pass the schema checks. It rejects oversized or
 incomplete requests without trimming text. A transport test at this limit
 does not qualify end-to-end inference at the maximum context.
 
 Settings reads the active engine before showing file management. With
 Strata active, use **Check text and vision** to verify the configured
 model. The check uses fictional data. A shared server stays available
-when the client disconnects. A private session closes after the check.
+when the client disconnects, including after this check.
 **Set up tools** handles the private browser and document converter.
 It does not download another inference engine or model. Existing model
 file preferences and past receipts stay in storage. Stale pages cannot
@@ -219,8 +218,9 @@ results from the remaining work.
 
 ### Replaying the earlier Lite measurements
 
-The following explicit paths select the earlier Lite worker. Leave them
-unset for the installed profile. The engine is the directory containing
+These examples describe historical checkouts. The current Windows client
+requires the saved Muse registration and rejects Lite paths. Keep them
+unset. In the archived setup, the engine was the directory containing
 `engine-component.json`. The vision directory contains the projector itself.
 You can use the pack directory for both if the projector is already there.
 
@@ -572,6 +572,10 @@ configured Windows development shell with the rehearsal option enabled.
 ```
 
 ## Native model installation
+
+This section records the earlier GGUF installation flow for existing
+workspaces. These stored selections cannot replace the active
+[shared Muse profile](#strata-workspace-profile) on Windows.
 
 In Settings, select **Qwen3.8 27B · llama.cpp** to download the model and
 vision projector. Select **Copy local Qwen files** to reuse the reviewed

@@ -11,15 +11,12 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 
 class ReviewReplayTests(unittest.TestCase):
-    def test_smaller_page_job_requires_existing_shared_server(self):
-        gib = 1024**3
-        reserve = 7*gib + 1
-        cold = (ui.WORKER_GIB + 1)*gib
-        env = {}
-        self.assertEqual(ui.page_job_budget(env, cold+reserve, reserve), cold)
-        self.assertEqual(env, {})
-        self.assertEqual(ui.page_job_budget(env, cold+reserve-1, reserve), 8*gib)
-        self.assertEqual(env, {'WAYPOINT_STRATA_SHARED_ONLY': '1'})
+    def test_page_review_passes_only_the_strata_registration_location(self):
+        env = dict(SJS_STRATA_MODEL='other', SJS_STRATA_INSTALL='installed',
+                   WAYPOINT_STRATA_VISION_SEED='7', WAYPOINT_STRATA_SHARED_ONLY='0', PATH='kept')
+        with patch.dict(ui.os.environ, env, clear=True):
+            self.assertEqual(ui.review_environment(True), dict(SJS_STRATA_INSTALL='installed', PATH='kept'))
+            self.assertEqual(ui.review_environment(False), dict(PATH='kept'))
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

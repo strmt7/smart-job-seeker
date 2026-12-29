@@ -451,9 +451,10 @@ fn shared_muse_preparation_survives_disconnected_client() {
     use waypoint_domain::{ApplicationState, JobIdentityId};
     use waypoint_workspace::{FactOrigin, Workspace};
     let _guard = draft_task::TEST_LOCK.lock().unwrap();
-    for key in ["WAYPOINT_FIT_TEST_ISOLATED", "WAYPOINT_STRATA_SHARED_ONLY"] {
-        assert_eq!(std::env::var(key).as_deref(), Ok("1"));
-    }
+    assert_eq!(
+        std::env::var("WAYPOINT_FIT_TEST_ISOLATED").as_deref(),
+        Ok("1")
+    );
     assert!(std::env::var_os("SJS_STRATA_INSTALL").is_some());
     let folder = tempfile::tempdir().unwrap();
     let mut ws = Workspace::open_encrypted(folder.path()).unwrap();

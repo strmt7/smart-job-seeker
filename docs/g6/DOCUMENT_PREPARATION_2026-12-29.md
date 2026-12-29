@@ -107,6 +107,27 @@ inputs. They cannot establish a speedup. The visual check does not
 measure full-page accuracy. No generated document received an independent
 quality grade in this check.
 
+## Shared controller and native sampling
+
+After removing application generation overrides, the compiled Windows
+workspace reran `tools/qualify_history_drafts.py --suite preparation --strata`
+against the [saved Muse settings](../g1/STRATA_CONTEXT_2026-12-29.md).
+A fictional applicant selected a listing and its mirror. The initiating
+client disconnected. A fresh encrypted connection recovered one four-paragraph
+CV and one two-paragraph letter for the preferred listing. The mirror
+received neither. Replaying the same command returned the original IDs.
+
+| Draft | Verified calls | Generated tokens | Reasoning tokens | Prediction seconds | Lowest free physical bytes during inference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CV | 3 | 5,199 | 4,921 | 172.8309 | 22,261,743,616 |
+| Letter | 3 | 3,881 | 3,664 | 102.5327 | 20,790,599,680 |
+
+The batch took 303.611 seconds. The owner drained in 131 ms. The lowest
+free physical memory sampled across the outer run, including the build,
+was 19,500,765,184 bytes. The local client closed. Strata continued
+serving. This verifies recovery and routing. Document quality and delivery
+were outside this check.
+
 ## Remaining work
 
 Repeat under contention with a second tab observing. Measure status latency, pause

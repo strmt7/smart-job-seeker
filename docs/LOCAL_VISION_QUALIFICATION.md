@@ -61,15 +61,11 @@ The tests for `--native-page-advice` (single opening) and
 These are development comparisons. Measure unfamiliar employers, closed
 openings and downstream form completion independently.
 
-The three page checks sample available physical RAM before starting the
-isolated browser. With space for the installed worker and wrapper they
-can use a verified listener or start privately. With less headroom they
-admit only the existing client and browser budget and require a verified
-shared listener. A missing listener stops this run. The server still
-checks queue availability, active model, context, vision and memory.
-After a private worker exits, the next case can wait up to one minute
-for measured headroom before opening its browser. This test-only wait
-does not retry a model request. The worker's live checks remain in force.
+The three page checks sample physical memory before starting the isolated
+browser. All three require the same verified shared Muse controller. If
+its engine has gone idle, Strata can reload it after the cold-load check.
+A stopped controller or full queue ends the attempt. The client also
+checks context, vision, sampling and memory before using the model.
 
 ## Embedded form review
 
@@ -164,42 +160,26 @@ the native record and each crop digest against the inference frame. The
 browser recaptures the section after reading it. Older runs without source
 images cannot establish this additional check.
 
-For a controlled sampling comparison, repeat a cross-site command with
-`--vision-seed 137` or another preselected integer from 1 to 4294967295.
-Omission keeps the greedy baseline. Only the test binary's visual reader
-changes. Contact planning must remain greedy. Compare the image hashes,
-rendered prompt hashes, reasoning tokens, full comparison and independent
-negative checks. Retain every failed seed and use fresh held-out layouts
-before promoting a profile. [Runtime audit](g1/QWEN_RUNTIME_2026-12-18.md)
+Keep the saved Muse sampler fixed across planning and visual review.
+Compare image hashes, rendered prompt hashes, reasoning tokens, full
+comparisons and independent negative checks. Retain failed cases. The
+[previous sampling trial](g1/QWEN_RUNTIME_2026-12-18.md) remains historical.
 
 Check the entered frame identity, native answers, blank reference fields
 and all four blank parent controls. Report blind overview transcription
 and close-up recovery separately. A close-up cannot clear a failed
 overview mismatch check.
 
-## Whole-journey sampling comparison
+## Whole-journey comparison
 
 For a frozen schema 5 or 6 case, run `tools/qualify_private_rehearsal.py`
 with `--strata`, `--fixture`, `--corpus` and `--case-id`. Preserve the same
-case, engine, worker, host reserves and deadline. Register seeds before
-testing. Repeat the command with `--strata-seed 137` to apply the
-[Qwen thinking sampler](https://huggingface.co/Qwen/Qwen4-35B-A3B)
-to every text and image turn. This option is separate from the vision-only
-experiment above. Omission explicitly clears inherited rehearsal seeds.
-The grader derives the expected sampler and both profile bindings from the
-requested seed. Supply the original `strata_seed` when regrading a saved run.
-
-Compare first attempts and declared manual stops separately. Inspect the
-first divergent observation before attributing later differences to the
-sampler. A length failure reports the request number, expanded prompt,
-image and generation counts, closing reasoning boundary and the longest
-exactly periodic token suffix. The suffix can include a partial last
-period. It describes repetition without revealing text. The failure log cannot
-authorize a retry or establish a correct response. For the greedy-start
-condition, track the [experimental image recovery](RUNTIME_SETUP.md#experimental-strata-rehearsal)
-in the native receipt. Compare recovered reads and discarded tokens
-separately. A completed retry is never a first-read success. Never grade an
-unfinished answer as an observation.
+case, engine, worker, host reserves and deadline. Use the existing
+[Strata registration](RUNTIME_SETUP.md#strata-workspace-profile). The grader
+requires the shared listener, saved sampler and matching model, worker,
+draft, context and image evidence. A seeded or greedy historical receipt
+cannot qualify this profile. Report first attempts and manual stops
+separately. Never grade an unfinished answer as an observation.
 
 ## Model-selected order in a saved form
 
@@ -244,7 +224,7 @@ may select a smaller tier when memory availability changes.
 
 Use the [pixel verification interpreter](CLOUD_DEVELOPMENT.md#grouped-readback-cpu-checks)
 and run the same frozen Strata case twice, changing only `--strata-detail-zoom`.
-Keep the seed, corpus, manifest, candidate and runtime identical. The test
+Keep the saved Strata settings, corpus, manifest, candidate and build identical. The test
 switch doubles each sample of the entire separated pre-entry text detail
 when the aligned result fits 1,024 image tokens. The original overview,
 source detail and bound regions remain available. Look for
@@ -439,8 +419,8 @@ retries after diagnosis. Keep the original result, including a failed run.
 
 ## Frozen Strata review
 
-For changes to the Qwen4 worker, prompt or comparison, start with the
-[Strata screenshot checks](RUNTIME_SETUP.md#strata-screenshot-review).
+Past [Strata screenshot checks](RUNTIME_SETUP.md#strata-screenshot-review)
+document the earlier worker.
 They replay seven frozen images and exercise the background review on
 two further layouts. [Results and limits](g1/STRATA_VISION_2026-12-15.md)
 include the first incorrect acceptance. This route does not measure live
@@ -448,8 +428,7 @@ DOM agreement, scrolling, focus recovery or changed page state.
 
 ## Isolated browser runner
 
-For Qwen4, follow the [Strata setup](RUNTIME_SETUP.md#strata-screenshot-review)
-first. Set `$browser` to an extracted, verified Chromium headless shell
+Use the saved [Muse setup](RUNTIME_SETUP.md#strata-workspace-profile). Set `$browser` to an extracted, verified Chromium headless shell
 directory under `target`. The launcher creates private application data,
 admits the vision configuration, and runs the compiled Windows test in
 an owned Job. Do not mix this profile with the GGUF runtime options.

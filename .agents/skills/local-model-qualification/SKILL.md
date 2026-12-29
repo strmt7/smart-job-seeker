@@ -17,7 +17,10 @@ Retain earlier Qwen results as historical evidence. Follow the
 [Strata contract](../../../docs/RUNTIME_SETUP.md#strata-workspace-profile) for
 profile verification, the three-task total and the 90% physical RAM ceiling.
 Measure reservations across projects on the server. Keep one model copy.
-Verify that private servers exit and shared servers survive the client check.
+Use the existing saved settings. The client must leave the registered server
+running and the queue available to other projects. Check the inherited
+sampler, effective template and live engine. Count idle reload separately.
+Do not start a fallback server or add generation options for qualification.
 
 ## Check the effective model, not its label
 

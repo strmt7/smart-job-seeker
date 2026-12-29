@@ -2929,7 +2929,6 @@ mod tests {
         let mut config = page_fixture();
         let python = crate::pdf_extract::configured_python().unwrap();
         let mut failures = Vec::new();
-        let mut previous_owned = false;
         for (entry, title, employer, location, count, label, quote) in [
             (
                 "partnership.html",
@@ -2950,7 +2949,6 @@ mod tests {
                 "Δεχόμαστε αιτήσεις",
             ),
         ] {
-            crate::strata_runtime::wait_after_owned_page_worker(previous_owned);
             config.entry = entry.into();
             let (mut driver, ready) =
                 waypoint_browser::CdpDriver::launch_rehearsal(&python, config.clone()).unwrap();
@@ -3017,7 +3015,7 @@ mod tests {
                 ),
                 (Some("owned"), Some(true)) | (Some("shared"), Some(false))
             ));
-            previous_owned = evidence["connection"] == "owned";
+            assert_eq!(evidence["connection"], "shared");
             let frames = evidence["frames"].as_array().unwrap();
             assert_eq!(evidence["verified_completions"], frames.len());
             assert_eq!(frames[0]["image_base64_sha256"], image);
@@ -3051,7 +3049,6 @@ mod tests {
         let mut config = page_fixture();
         let python = crate::pdf_extract::configured_python().unwrap();
         let mut failed = Vec::new();
-        let mut previous_owned = false;
         for (entry, title, city, expected, quote) in [
             (
                 "locations.html",
@@ -3068,7 +3065,6 @@ mod tests {
                 "Δεχόμαστε αιτήσεις",
             ),
         ] {
-            crate::strata_runtime::wait_after_owned_page_worker(previous_owned);
             config.entry = entry.into();
             let (mut driver, ready) =
                 waypoint_browser::CdpDriver::launch_rehearsal(&python, config.clone()).unwrap();
@@ -3150,7 +3146,7 @@ mod tests {
                 ),
                 (Some("owned"), Some(true)) | (Some("shared"), Some(false))
             ));
-            previous_owned = receipt["connection"] == "owned";
+            assert_eq!(receipt["connection"], "shared");
             let frames = receipt["frames"].as_array().unwrap();
             assert_eq!(receipt["verified_completions"], frames.len());
             let images = frames
@@ -3181,7 +3177,6 @@ mod tests {
         use waypoint_domain::Sha256Digest;
         let config = page_fixture();
         let python = crate::pdf_extract::configured_python().unwrap();
-        let mut previous_owned = false;
         for (entry, title, signal, corroborated) in [
             (
                 "form.html",
@@ -3203,7 +3198,6 @@ mod tests {
             ),
         ] {
             let mut config = config.clone();
-            crate::strata_runtime::wait_after_owned_page_worker(previous_owned);
             config.entry = entry.into();
             let (mut browser, ready) =
                 waypoint_browser::CdpDriver::launch_rehearsal(&python, config).unwrap();
@@ -3273,7 +3267,7 @@ mod tests {
                 ),
                 (Some("owned"), Some(true)) | (Some("shared"), Some(false))
             ));
-            previous_owned = evidence["connection"] == "owned";
+            assert_eq!(evidence["connection"], "shared");
             let frames = evidence["frames"].as_array().unwrap();
             assert_eq!(frames.len(), 2);
             assert_eq!(

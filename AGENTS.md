@@ -151,8 +151,12 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 - **Models and learned procedures.** Use only Muse Glimmer 1.5 30B through Strata
   for new Smart Jobseeker inference, development and qualification until the
   maintainer changes that choice. Preserve Qwen profiles, history, measurements
-  and stored selections. Never switch models to hide a failure. Keep the
-  architecture generic. See the [runtime contract](docs/RUNTIME_SETUP.md#strata-workspace-profile)
+  and stored selections. Never switch models to hide a failure. Read native
+  settings from the registered, shared Strata controller. Never inject model
+  tuning, sampling, output caps or seeds from this project, rebuild a launch
+  profile or launch a fallback server. Preserve the private request pipe,
+  validation, resource supervision and deadline. Verify the actual sampler,
+  drafter and a default-rendered template after changes. Keep the architecture generic. See the [runtime contract](docs/RUNTIME_SETUP.md#strata-workspace-profile)
   and [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check).
   Verify a 262,144-token maximum in the saved Strata settings and live service.
   Check native rendering, actual use, xhigh reasoning and real text, vision

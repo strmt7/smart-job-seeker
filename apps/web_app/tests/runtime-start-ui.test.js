@@ -78,18 +78,18 @@ const context = {
   assert.equal(store.size, 0);
   Object.assign(nativeStatus,{engine:'Strata',model:'Muse-Glimmer',display_name:'Muse Glimmer 1.5 30B',requested_context_tokens:262144});
   await context.refreshNativeRuntimeStatus();
-  assert.match(nativeInfo.textContent, /Muse Glimmer.*Strata.*requested maximum.*262,144.*xhigh/);
+  assert.match(nativeInfo.textContent, /Muse Glimmer.*shared Strata.*maximum.*262,144.*xhigh/);
   assert.ok(fileControls.every(control => control.hidden));
   assert.equal(fileControls[1].disabled, true);
   assert.doesNotMatch(nativeInfo.textContent, /Last check/);
   reply = {engine:'Strata',model:'Muse-Glimmer',backend:'HIP',connection:'owned',listener_closed:true,admission_limit:3,context_tokens:262144,stopped:true,vision_verified:true,
-    verified_completions:2,reasoning_effort:'xhigh',reasoning_present:true,image_tokens:38};
+    settings_source:'strata',draft_k:15,verified_completions:2,reasoning_effort:'xhigh',reasoning_present:true,image_tokens:38};
   await buttons[0].click();
   assert.equal(calls.at(-2)[1].engine, 'Strata');
-  assert.match(info.textContent, /Strata verified.*worker has closed/);
+  assert.match(info.textContent, /incomplete/);
   Object.assign(reply, {connection:'shared', listener_closed:false});
   await buttons[0].click();
-  assert.match(info.textContent, /shared model remains available/);
+  assert.match(info.textContent, /Text and vision passed.*saved in Strata/);
   reply.admission_limit = 4;
   await buttons[0].click();
   assert.match(info.textContent, /incomplete/);
@@ -99,7 +99,7 @@ const context = {
   assert.match(info.textContent, /incomplete/);
   reply.image_tokens = 38;
   for (const change of [{model:'previous-model'}, {engine:'llama.cpp',context_tokens:65536},
-    {context_tokens:65536}, {verified_completions:3}, {image_tokens:'38'}]) {
+    {context_tokens:65536}, {verified_completions:3}, {image_tokens:'38'}, {draft_k:7}, {settings_source:'client'}]) {
     const saved = reply;
     reply = {...saved,...change};
     await buttons[0].click();

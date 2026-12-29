@@ -185,7 +185,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n')
                 (log.parent / 'automatic-rehearsal.private.json').write_text(json.dumps(dict(
                     manifest_sha256=digest, rehearsal=rehearsal, model_admission=dict(engine='Strata', mode='private',
-                    connection='owned', listener_closed=True, admission_limit=3,
+                    connection='shared', listener_closed=False, admission_limit=3,
                     session_closed=True, ram_budget_gib=22, ram_reserve_bytes=8 * launcher.GIB, model=launcher.STRATA_PROFILE['model']))))
                 return {'exit_code': 0}
 
@@ -271,7 +271,8 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
         owned = dict(shared, connection='owned', listener_closed=True)
         with patch.object(launcher, 'physical_reserve_bytes', return_value=8*gib):
             self.assertEqual(launcher.verify_worker_memory(shared, 7*gib), 22)
-            self.assertEqual(launcher.verify_worker_memory(owned, 23*gib), 22)
+            with self.assertRaises(RuntimeError):
+                launcher.verify_worker_memory(owned, 23*gib)
             for bad in (owned, dict(shared, listener_closed=True), dict(shared, listener_closed=0),
                         dict(shared, admission_limit=4), dict(shared, connection=None),
                         dict(shared, ram_budget_gib=16), dict(shared, ram_reserve_bytes=8*gib - 1)):

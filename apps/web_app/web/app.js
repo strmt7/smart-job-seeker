@@ -13022,7 +13022,7 @@ function nativeRuntimeStatusText(status) {
   if (status.checking) return 'Testing the local model…';
   if (status.engine === 'Strata') {
     if (!Number.isSafeInteger(status.requested_context_tokens) || !status.model) return 'Strata model status is unavailable.';
-    return `${status.display_name || status.model} is configured in Strata. The requested maximum is ${status.requested_context_tokens.toLocaleString("en-US")} tokens with xhigh reasoning. Smart Jobseeker uses a running profile when available or starts a private session when needed.`;
+    return `${status.display_name || status.model} uses the shared Strata profile. Start it in Strata with a maximum of ${status.requested_context_tokens.toLocaleString("en-US")} tokens and xhigh reasoning. Strata reloads idle models on demand.`;
   }
   if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
   if (typeof status.display_name !== 'string' || !Number.isSafeInteger(status.requested_context_tokens)) return 'Native model status is unavailable.';
@@ -13119,8 +13119,8 @@ async function followRuntimeStart(task){
     const strata = runtime?.engine === 'Strata' && runtime.backend === 'HIP'
       && runtime.model === workspaceProfile?.model && runtime.context_tokens === workspaceProfile?.requested_context_tokens
       && runtime.reasoning_effort === 'xhigh' && runtime.verified_completions === 2
-      && runtime.admission_limit === 3 && ((runtime.connection === 'shared' && runtime.listener_closed === false)
-        || (runtime.connection === 'owned' && runtime.listener_closed === true))
+      && runtime.admission_limit === 3 && runtime.connection === 'shared' && runtime.listener_closed === false
+      && runtime.settings_source === 'strata' && runtime.draft_k === 15
       && runtime.reasoning_present === true && Number.isSafeInteger(runtime.image_tokens) && runtime.image_tokens > 0;
     if(!workspaceProfile || runtime?.engine!==workspaceProfile.engine ||
       (!strata && runtime?.engine!=='llama.cpp') || runtime.stopped!==true ||
@@ -13129,9 +13129,7 @@ async function followRuntimeStart(task){
       throw new Error('The native runtime check is incomplete');
     }
     if(strata){
-      info.textContent = runtime.connection === 'shared'
-        ? 'Strata verified text and vision. The shared model remains available.'
-        : 'Strata verified text and vision. The private worker has closed.';
+      info.textContent = 'Text and vision passed with the settings saved in Strata.';
     }else if(Number.isSafeInteger(runtime.native_choice_revision)){
       info.textContent=`${runtime.model} passed the check and is selected.`;
     }else{

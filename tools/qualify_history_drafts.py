@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import tempfile
+from form_corpus import STRATA_PROFILE
 from muse_profile import CONTEXT, MODEL, WORKER_GIB, installed_directory, qualification_budget
 from owned_process import available_physical_bytes, physical_reserve_bytes
 from native_qualification_profile import NativeQualificationProfile, add_profile_arguments, select_profile
@@ -86,7 +87,7 @@ def strata_profile(args, parser):
     history = args.suite == 'history-advice'
     env = {'WAYPOINT_PDF_PYTHON': sys.executable}
     if args.suite == 'preparation':
-        env.update(WAYPOINT_FIT_TEST_ISOLATED='1', WAYPOINT_STRATA_SHARED_ONLY='1')
+        env.update(WAYPOINT_FIT_TEST_ISOLATED='1')
     else:
         env['SJS_STRATA_HISTORY' if history else 'SJS_STRATA_VISION'] = '1'
     try:
@@ -732,15 +733,12 @@ def verify_heading_probe(result, native, scenario, scale=1):
     return {'matched': matched, 'total': len(rows)}
 
 
-def verify_cross_site_decoding(result, seed):
-    """Check that the experiment changed only vision sampling and recorded token use."""
+def verify_cross_site_decoding(result):
+    """Check that planning and visual review used the same saved sampler."""
     runtime = result['runtime']
-    expected = ({'temperature': 0} if seed is None else
-                {'temperature': 1, 'top_k': 20, 'top_p': 0.95, 'min_p': 0,
-                 'penalty_repeat': 1, 'penalty_present': 0, 'seed': seed})
-    if (runtime.get('sampling') != expected
-            or result['mapping']['runtime'].get('sampling') != {'temperature': 0}):
-        raise RuntimeError('Unexpected Strata decoding profile')
+    for entry in (runtime, result['mapping']['runtime']):
+        if any(entry.get(k) != STRATA_PROFILE[k] for k in ('sampling', 'settings_source', 'draft_k')):
+            raise RuntimeError('Unexpected Strata decoding profile')
     frames = runtime['frames']
     if (not frames or len(frames) != runtime['verified_completions']
             or any(type(f.get('reasoning_tokens')) is not int
@@ -812,7 +810,7 @@ def main():
     overview.add_argument('--heading-probe', action='store_true', help='Read isolated cross-site section headings without expected answers')
     parser.add_argument('--double-headings', action='store_true', help='Duplicate every heading pixel in both dimensions for a matched comparison')
     parser.add_argument('--vision-seed', type=int,
-                        help='Compare Qwen thinking sampling against greedy cross-site vision with a fixed seed')
+                        help=argparse.SUPPRESS)
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
@@ -882,9 +880,8 @@ def main():
         parser.error('--double-headings requires --heading-probe')
     if args.heading_probe and (not args.strata or not args.cross_site):
         parser.error('--heading-probe requires --strata --cross-site')
-    if args.vision_seed is not None and (not args.strata or not args.cross_site
-                                         or not 1 <= args.vision_seed <= 2**32 - 1):
-        parser.error('--vision-seed requires --strata --cross-site and a positive 32-bit seed')
+    if args.vision_seed is not None:
+        parser.error('Muse inherits Strata settings. Omit --vision-seed.')
     if args.cross_site and args.grouped_contacts not in CROSS_SITE_CONTACTS:
         parser.error('--cross-site requires --grouped-contacts from ' + ', '.join(CROSS_SITE_CONTACTS))
     career = args.grouped_contacts in ('career-order', 'career-return')
@@ -1074,9 +1071,6 @@ def main():
                 env['WAYPOINT_HEADING_DOUBLE'] = '1' if args.double_headings else '0'
                 receipt['heading_scale'] = 2 if args.double_headings else 1
                 receipt['heading_probe'] = True
-            if args.vision_seed is not None:
-                env['WAYPOINT_STRATA_VISION_SEED'] = str(args.vision_seed)
-                receipt['vision_seed'] = args.vision_seed
             receipt['scope'] = 'Strata planning, recorded child entry, blind visual and parent readback'
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
@@ -1230,7 +1224,7 @@ def main():
                     receipt['result_sha256'] = hashlib.sha256(payload).hexdigest()
                     data = json.loads(payload)
                     if data.get('runtime') and data['runtime'].get('frames'):
-                        verify_cross_site_decoding(data, args.vision_seed)
+                        verify_cross_site_decoding(data)
                         if args.overview_only:
                             receipt['overview_base64_sha256'] = verify_overview_only(data, args.grouped_contacts)
                             if args.dense_overview:
