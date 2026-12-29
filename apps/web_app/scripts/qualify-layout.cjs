@@ -1004,6 +1004,25 @@ async function checkSavedEmailDownload(address) {
     await page.locator('.settings-nav a[href="#settings-list"]').click();
     await page.locator('#reset-list').click();
     await page.locator('.settings-nav a[href="#settings-interface"]').click();
+    // Resets apply to one section. Undo survives a visit to a different section.
+    await page.locator('#undo-reset-display').click();
+    if (await page.locator('html').getAttribute('data-accent') !== 'plum')
+      throw Error('Undo did not restore the appearance');
+    await page.locator('#reset-display').click();
+    for (const id of ['hints', 'reveals', 'press']) await page.locator('#display-' + id).uncheck();
+    if (await page.locator('#settings-interface [data-changed]').count() !== 3 ||
+        await page.locator('#settings-interface .display-row small:visible').count() ||
+        await page.locator('#undo-reset-display').isVisible())
+      throw Error('Appearance edits left stale undo or incorrect descriptions');
+    await page.locator('.settings-nav a[href="#settings-list"]').click();
+    if (await page.locator('#settings-list').evaluate(el => getComputedStyle(el).animationName) !== 'none')
+      throw Error('Panel animation did not switch off');
+    await page.locator('#undo-reset-list').click();
+    if (!(await page.locator('#display-source').isChecked()))
+      throw Error('Appearance edits discarded the job list undo');
+    await page.locator('#reset-list').click();
+    await page.locator('.settings-nav a[href="#settings-interface"]').click();
+    await page.locator('#reset-display').click();
     await page.locator('#display-density input[value="compact"]').check();
     await page.locator('#display-motion input[value="reduced"]').check();
     await settle();

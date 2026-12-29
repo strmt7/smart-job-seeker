@@ -73,3 +73,49 @@ These checks cover viewport changes. Actual browser zoom and the complete
 hosted matrix require a separate check on the new revision. Measure
 whether people can find the compact menu and make correct decisions on
 unfamiliar job pairs before claiming a usability gain.
+
+## Seeing and undoing changes
+
+A second review covered static headings, summaries and button text in
+the 22 retained examples. Thirteen had local HTML digests that matched
+their manifests. Nine had revision labels without an equivalent digest
+in those manifests. We checked the retained [ATS CV Builder](https://github.com/mdistiakislam/ATS-CV-Builder-Pro/tree/ce2a91139f0f68bf6ccc0145f6c3827b63a6990a)
+screen again. Its reset sits beside theme and preview. In the
+[application tracker](https://github.com/ixdon/job_application_tracker/tree/bae47479be9baf5028ee6dae4f66b8ef06274c75),
+the action names the filters it resets. Neither example by itself tells
+us whether people understand which changes a reset will discard.
+
+The [Huntr activity menu](https://help.huntr.co/en/articles/10042702-activities)
+separates filters, counts and actions. [Teal's guidance](https://help.tealhq.com/en/articles/9530119-job-tracker-guidance)
+and [Simplify's tracker](https://help.simplify.jobs/en/articles/2140179-use-the-job-tracker)
+place job actions in the context of a particular role. Keep preferences
+separate from posting, profile and application state. For distinguishing
+user choices from defaults, see [Firefox preferences](https://support.mozilla.org/en-US/kb/about-config-editor-firefox)
+and the [editor discussion](https://github.com/microsoft/vscode/issues/219676).
+[Fluent motion](https://fluent2.microsoft.design/motion) and the
+[reduced motion issue](https://github.com/microsoft/fluentui/issues/23193)
+informed the interaction checks.
+
+**Restore defaults** affects the section in view. **Undo reset** restores
+that section even after visiting or editing a different one. A new edit
+in the reset section retires its snapshot. Reloading drops undo history.
+Only validated display preferences use session storage. The length check
+now derives from the longest supported serialized choices, including
+all switches off. Panel sizes have their own reset.
+
+The first pass put markers before labels. They shifted the labels on
+selection. The second keeps labels aligned, shows a count by the heading
+and places controls for panel animations and press effects together.
+Setting descriptions can be hidden separately. Device and workspace
+reduced motion settings still take precedence.
+
+Both Windows source-asset passes used an isolated headless browser,
+a temporary workspace and fictional records. With larger text, the
+document, workspace pane, Appearance section and individual rows fit at
+320, 390, 768, 1,080 and 1,440 CSS pixels. We reviewed desktop and narrow
+screenshots. We exercised all four reset and undo pairs and checked that
+changing another section preserves undo. The second pass checked pressed
+movement with the switch both off and on and checked the changed count.
+Both browser and server trees exited cleanly.
+All 206 UI test files passed on the revised source. Actual zoom and the
+compiled workspace remain separate checks.

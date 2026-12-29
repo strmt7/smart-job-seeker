@@ -440,12 +440,22 @@ fn visual_page_advice(
         "uncertain" => "The purpose of this page is unclear.",
         _ => return Err("Invalid page category".into()),
     };
+    let quote = |phrase: &str| {
+        let stop = if phrase.ends_with(['.', '!', '?', '。', '！', '？', '…']) {
+            ""
+        } else {
+            "."
+        };
+        format!("“{phrase}”{stop}")
+    };
     let quotes = match corroborating_quote {
-        Some(quote) if quote == evidence => format!("Both checks found “{evidence}”."),
-        Some(quote) => {
-            format!("The image check found “{evidence}”. The text check found “{quote}”.")
-        }
-        None => format!("The image check found “{evidence}”."),
+        Some(other) if other == evidence => format!("Both checks found {}", quote(evidence)),
+        Some(other) => format!(
+            "The image check found {} The text check found {}",
+            quote(evidence),
+            quote(other)
+        ),
+        None => format!("The image check found {}", quote(evidence)),
     };
     let coverage = if text_truncated {
         " The page text was truncated."
@@ -494,19 +504,40 @@ fn rank_page_link_labels(
             }
         })
         .collect();
-    let shown = if labels.is_empty() {
-        "No likely links were suggested".into()
+    let mut notes = Vec::new();
+    if labels.is_empty() {
+        notes.push("No clear application link stood out.".to_owned());
     } else {
-        format!(
-            "Possible link labels: {}",
-            labels
-                .iter()
-                .map(|label| format!("\"{label}\""))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    };
-    Ok(format!("Local link suggestion: {shown}. Examined {} of {} additional permitted links{}{}{}; at most three suggested labels are shown. The list is limited to 30 links from the first 200 page anchors. Labels are unverified, may be duplicated, and no suggested link was opened.", report.examined, links.len(), if report.failed_batches>0 { "; a batch failed" } else { "" }, if report.global_ranking=="unavailable" { "; final ranking unavailable" } else { "" }, if report.details_limited || report.query_redacted { "; some details were omitted from model input" } else { "" }))
+        let names = labels
+            .iter()
+            .map(|label| format!("“{label}”"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        notes.push(format!(
+            "Look for {names}. Verify the address first. Labels can repeat."
+        ));
+    }
+    notes.push(format!(
+        "Checked {} of {} candidate links. No suggested link was opened.",
+        report.examined,
+        links.len()
+    ));
+    if report.links.len() > labels.len() {
+        notes.push("Showing three suggestions.".into());
+    }
+    if links.len() > bounded.len() || report.examined < links.len() {
+        notes.push("Some links weren’t checked.".into());
+    }
+    if report.failed_batches > 0 {
+        notes.push("Part of the link check failed.".into());
+    }
+    if report.global_ranking == "unavailable" {
+        notes.push("The suggestions couldn’t be ranked.".into());
+    }
+    if report.details_limited || report.query_redacted {
+        notes.push("Some link details were omitted from the check.".into());
+    }
+    Ok(notes.join(" "))
 }
 
 /// Public listing context from the same saved revision as the checked destination.
@@ -685,9 +716,7 @@ fn append_page_advice(
         let mut links = link_snapshot
             .as_ref()
             .filter(|(_, links, _)| links.is_empty())
-            .map(|_| {
-                "No additional permitted links were available for local suggestion.".to_owned()
-            });
+            .map(|_| "No other eligible links were found.".to_owned());
         let mut receipt = None;
         let link_candidates = link_snapshot
             .as_ref()
@@ -746,14 +775,14 @@ fn append_page_advice(
     message.push_str(
         visual
             .as_deref()
-            .unwrap_or("Local visual assessment unavailable. Inspect the page manually."),
+            .unwrap_or("The image check was unavailable. Review the page yourself."),
     );
     if include_links {
         message.push(' ');
         message.push_str(
             links
                 .as_deref()
-                .unwrap_or("Local link suggestions unavailable. Inspect links manually."),
+                .unwrap_or("Link suggestions were unavailable. Check the links yourself."),
         );
     }
     Ok(receipt)
@@ -2547,6 +2576,18 @@ mod tests {
         assert!(result.contains("Both checks found “Fictional job application”."));
         assert!(result.contains("Check the page yourself before continuing"));
         assert!(result.contains("page text was truncated"));
+        for excerpt in [
+            "Applications have closed.",
+            "Η προθεσμία έληξε…",
+            "募集終了。",
+        ] {
+            let response = json!({"category":"closed_job","evidence":excerpt});
+            let note = visual_page_advice(&response, excerpt, false, Some(&response)).unwrap();
+            assert!(
+                note.contains(&format!("“{excerpt}” Check the page")),
+                "{note}"
+            );
+        }
         let contact = visual_page_advice(
             &json!({"category":"application_form","evidence":"Contact our support team"}),
             "Contact our support team",
@@ -2757,10 +2798,10 @@ mod tests {
             );
             if entry == "listing.html" {
                 assert!(
-                    message.contains("Possible link labels: \"Register your interest\""),
+                    message.contains("Look for “Register your interest”"),
                     "{message}"
                 );
-                assert!(message.contains("Examined 3 of 3"));
+                assert!(message.contains("Checked 3 of 3"));
                 assert!(
                     !message.contains("Staff sign-in")
                         && !message.contains("Press room")
@@ -2909,7 +2950,7 @@ mod tests {
         println!("fictional unfamiliar-link check: {result}");
         assert!(review);
         assert!(result.contains("Continue as a candidate"), "{result}");
-        assert!(result.contains("no suggested link was opened"), "{result}");
+        assert!(result.contains("No suggested link was opened"), "{result}");
     }
 
     #[test]
@@ -2949,10 +2990,12 @@ mod tests {
             multi_step: false,
         };
         let result = super::rank_page_link_labels(&mut Fake, &links, &context).unwrap();
-        assert!(result.contains("Examined 10 of 12"));
+        assert!(result.contains("Checked 10 of 12"));
         assert!(result.contains("Candidate path 0 Review"));
-        assert!(result.contains("some details were omitted"));
-        assert!(result.contains("no suggested link was opened"));
+        assert!(result.contains("Some link details were omitted"));
+        assert!(result.contains("Some links weren’t checked."));
+        assert!(result.contains("Verify the address first."));
+        assert!(result.contains("No suggested link was opened"));
         assert!(!result.contains("private-token"));
     }
 

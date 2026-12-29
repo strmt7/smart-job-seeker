@@ -141,7 +141,7 @@
 <a href="#settings-model" data-topics="local ai model strata muse vision graphics gpu memory test"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5Z M9 9h6v6H9Z M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>AI model</a><button id="settings-license" data-topics="licenses licences credits software notices" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM8 14l-1 7 5-3 5 3-1-7"/></svg>Licenses</button>
 </div>
 </nav>
-<div class="settings-content"><section id="settings-interface"><h2>Appearance</h2>
+<div class="settings-content"><section id="settings-interface"><h2>Appearance<span class="change-count" id="changes-display"></span></h2>
 <p id="layout-preferences-status" class="footnote" role="status">Saved for this tab.</p>
 <div class="display-options">
 <div class="display-row"><div><strong id="display-accent-label">Accent color</strong><small>Buttons and highlights.</small></div>
@@ -163,13 +163,8 @@
 <label><input type="radio" name="display-density" value="standard" checked><span>Standard</span></label>
 <label><input type="radio" name="display-density" value="relaxed"><span>Relaxed</span></label>
 </div></div>
-<div class="display-row"><div><strong id="display-motion-label">Motion</strong><small>Your device’s reduced motion setting comes first.</small></div>
-<div class="display-choice" role="radiogroup" id="display-motion" aria-labelledby="display-motion-label">
-<label><input type="radio" name="display-motion" value="system" checked><span>System</span></label>
-<label><input type="radio" name="display-motion" value="reduced"><span>Reduced</span></label>
-<label><input type="radio" name="display-motion" value="smooth"><span>Smooth</span></label>
-</div></div>
 </div>
+<h3>Menus and controls</h3>
 <label class="display-row display-toggle">
   <span><strong id="display-icons-title">Menu icons</strong><small id="display-icons-note">Show icons next to workspace and settings labels.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-icons-title" aria-describedby="display-icons-note" id="display-icons" checked>
@@ -178,9 +173,28 @@
   <span><strong id="display-contrast-title">Darker borders</strong><small id="display-contrast-note">Make it easier to tell fields and sections apart.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="display-contrast-title" aria-describedby="display-contrast-note" id="display-contrast">
 </label>
-<div class="display-reset"><button id="reset-panel-sizes" type="button" class="button-secondary">Reset panel sizes</button><button type="button" class="button-secondary" id="reset-display">Restore appearance</button></div>
+<label class="display-row display-toggle">
+  <span><strong id="display-hints-title">Setting descriptions</strong><small id="display-hints-note">Show a short explanation under each display setting.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-hints-title" aria-describedby="display-hints-note" id="display-hints" checked>
+</label>
+<h3>Motion</h3>
+<div class="display-row"><div><strong id="display-motion-label">Motion preference</strong><small>Reduced motion on your device takes priority.</small></div>
+<div class="display-choice" role="radiogroup" id="display-motion" aria-labelledby="display-motion-label">
+<label><input type="radio" name="display-motion" value="system" checked><span>System</span></label>
+<label><input type="radio" name="display-motion" value="reduced"><span>Reduced</span></label>
+<label><input type="radio" name="display-motion" value="smooth"><span>Smooth</span></label>
+</div></div>
+<label class="display-row display-toggle">
+  <span><strong id="display-reveals-title">Panel animations</strong><small id="display-reveals-note">Ease menus and panels into view.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-reveals-title" aria-describedby="display-reveals-note" id="display-reveals" checked>
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-press-title">Press effects</strong><small id="display-press-note">Let buttons and switches move slightly when pressed.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-press-title" aria-describedby="display-press-note" id="display-press" checked>
+</label>
+<div class="display-reset"><button id="reset-panel-sizes" type="button" class="button-secondary">Reset panel sizes</button><button type="button" class="button-secondary" id="reset-display" aria-label="Restore defaults for appearance">Restore defaults</button><button type="button" class="button-secondary" id="undo-reset-display" aria-label="Undo reset for appearance" hidden>Undo reset</button></div>
 <p class="footnote">Drag a divider to resize a panel. Double-click to reset it.</p></section>
-<section id="settings-list" tabindex="-1" hidden><h2>Job list</h2>
+<section id="settings-list" tabindex="-1" hidden><h2>Job list<span class="change-count" id="changes-list"></span></h2>
 <p id="list-preferences-status" class="footnote" role="status">Changes stay in this tab. Your filters and saved jobs won’t change.</p>
 <div class="list-views" role="group" aria-label="Job list views">
 <button type="button" class="button-secondary" data-list-view="overview"><strong>Overview</strong><small>Stage and remote work</small></button>
@@ -282,10 +296,10 @@
   <span><strong id="list-duplicatetools-title">Duplicate search</strong><small id="list-duplicatetools-note">Compare this job with others you’ve saved.</small></span>
   <input type="checkbox" role="switch" aria-labelledby="list-duplicatetools-title" aria-describedby="list-duplicatetools-note" id="display-duplicatetools">
 </label>
-<div class="display-reset"><button type="button" class="button-secondary" id="reset-list">Restore job list defaults</button></div>
+<div class="display-reset"><button type="button" class="button-secondary" id="reset-list" aria-label="Restore defaults for job list">Restore defaults</button><button type="button" class="button-secondary" id="undo-reset-list" aria-label="Undo reset for job list" hidden>Undo reset</button></div>
 </section>
 <section id="settings-comparison" hidden>
-<h2>Comparisons</h2>
+<h2>Comparisons<span class="change-count" id="changes-comparison"></span></h2>
 <p id="comparison-preferences-status" class="footnote" role="status">Choose how to compare two saved jobs in this tab.</p>
 <label class="display-row display-toggle">
   <span><strong id="display-highlight-title">Highlight job details</strong><small id="display-highlight-note">Flag differences in the table, like the location or job ID.</small></span>
@@ -330,10 +344,10 @@
 <label><input type="radio" name="display-marks" value="bold"><span>Bold</span></label>
 </div></div>
 </div>
-<div class="display-reset"><button type="button" class="button-secondary" id="reset-comparison">Restore comparison defaults</button></div>
+<div class="display-reset"><button type="button" class="button-secondary" id="reset-comparison" aria-label="Restore defaults for comparison">Restore defaults</button><button type="button" class="button-secondary" id="undo-reset-comparison" aria-label="Undo reset for comparison" hidden>Undo reset</button></div>
 </section>
 <section id="settings-reading" hidden>
-<h2>Reading</h2>
+<h2>Reading<span class="change-count" id="changes-reading"></span></h2>
 <p id="reading-preferences-status" class="footnote" role="status">Adjust how you read job descriptions and document text in this tab. Your files stay the same.</p>
 <div class="reading-preview"><strong>Preview</strong>
 <p>Work with designers and engineers to make our maps easier to read. You’ll talk to people who use them and try out ideas with the team.</p></div>
@@ -387,7 +401,7 @@
 <label><input type="radio" name="display-paper" value="cool"><span>Mist</span></label>
 </div></div>
 </div>
-<div class="display-reset"><button type="button" class="button-secondary" id="reset-reading">Restore reading defaults</button></div>
+<div class="display-reset"><button type="button" class="button-secondary" id="reset-reading" aria-label="Restore defaults for reading">Restore defaults</button><button type="button" class="button-secondary" id="undo-reset-reading" aria-label="Undo reset for reading" hidden>Undo reset</button></div>
 </section>
 <section id="settings-storage"><h2>Storage</h2><p>The new folder takes effect next time you start Smart Jobseeker. Your existing files won’t move.</p><p id="storage-info" role="status">Checking storage location…</p><p id="sealing" class="footnote"></p><form id="storage-form"><label>Workspace folder<input name="path" required maxlength="2048" placeholder="C:\Users\you\Documents\Smart Jobseeker"></label><button>Save location</button></form><button id="job-tracker-export" type="button">Export jobs (JSON)</button><p id="job-tracker-export-status" role="status" class="footnote"></p></section><section id="settings-email"><h2>Gmail</h2>
 <p id="gmail-info" role="status">Checking your connection…</p>

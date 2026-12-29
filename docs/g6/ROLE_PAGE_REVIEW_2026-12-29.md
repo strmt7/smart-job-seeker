@@ -54,7 +54,43 @@ tree as the argument to `--browser-bundle` in both commands.
   The first run verified the application form with Muse Glimmer 1.5 30B,
   xhigh, 988 image tokens, two completions, matching image digest and
   owned listener shutdown. The second load lacked the required free RAM
-  above the 10% reserve. The listing and closure remain ungraded.
+  above the 10% reserve. We retained the failed run and repeated the
+  full set once host capacity recovered. No reserve or model change
+  was needed.
+
+## Complete model run
+
+On the second run all three pages passed. The isolated test took
+170.78 seconds. Build and execution together took 298.66 seconds.
+Each page used a fresh owned worker with a verified image, 988 image
+tokens, xhigh reasoning, two valid responses, zero invalid completions,
+no non-read requests and a closed listener.
+
+| Fictional page | Image judgment | Follow-up |
+|---|---|---|
+| Application form | Form for the selected technician role | Text agreed on the form heading |
+| Listing | Open optical lab vacancy | Ranked the candidate link ahead of staff and press links. Opened none. |
+| Closure | Selected engineering vacancy may have closed | Text agreed on the closure notice |
+
+This run predates wording changes to the displayed result. In particular
+the original message printed two prefixes before a link label, described
+internal limits even on a three-link page and added a second period
+after quoted sentences. The revised wording reports candidate coverage,
+partial checks, failed ranking and omitted details where applicable.
+The count concerns the eligible shortlist. The page scan rejects reaching
+the inventory limit, retains up to 30 additional choices, ranks at most
+ten after removing already recognized links and shows up to three.
+The prompt, grading of the selected job and model settings are unchanged.
+
+The final repeat on the new wording took 170.92 seconds in the test
+and 172.19 seconds including launch. All three PNG digests matched
+the previous run. All three judgments and six response checks passed
+again, with no clicks, field edits or non-read requests. Six distinct
+worker sessions over two runs represent three examples, not six
+independent test cases.
+
+## Regression checks
+
 - The focused Windows route and binding suite passed 30 tests, with 24
   separately opted-in tests skipped. Five Python launcher tests passed.
   Clippy passed for both affected packages with warnings denied.

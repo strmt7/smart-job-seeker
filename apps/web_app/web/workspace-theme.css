@@ -902,7 +902,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 @media (forced-colors: active) {
   .list-views button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
 }
-:is(#settings-list,#settings-comparison) h3 { margin: 24px 0 3px; font-size: 17px; letter-spacing: -.015em; }
+:is(#settings-interface,#settings-list,#settings-comparison) h3 { margin: 24px 0 3px; font-size: 17px; letter-spacing: -.015em; }
 :is(#settings-interface,#settings-list,#settings-reading,#settings-comparison) > p.footnote { padding: 0; margin: 0 0 10px; font-size: 13px; }
 .display-options { display: grid; grid-template-columns: minmax(0,1fr); margin: 0; gap: 0; }
 .display-row { display: grid; grid-template-columns: minmax(145px,1fr) minmax(315px,1.52fr); align-items: center; gap: 16px; min-width: 0; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); color: var(--ink); }
@@ -927,10 +927,28 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 .display-toggle input::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 12px; background: white; transition: transform var(--motion-normal) var(--ease-out), width var(--motion-fast) var(--ease-out); }
 .display-toggle input:checked { background: var(--accent); }
 .display-toggle input:checked::before { transform: translateX(16px); }
+html[data-reveals="false"] { --reveal: none; }
+html[data-hints="false"] .settings-content .display-row small { display: none; }
+.settings-content h2:has(.change-count) { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.change-count { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: normal; }
+.change-count:empty { display: none; }
+.change-count::before, .settings-content .display-row strong::after {
+  content: ''; display: inline-block; vertical-align: .12em; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--accent);
+}
+.change-count::before { margin-inline-end: 6px; }
+.settings-content .display-row strong::after {
+  opacity: 0; margin-inline-start: 7px; transition: opacity var(--motion-fast) var(--ease-out);
+}
+.settings-content .display-row[data-changed] strong::after { opacity: 1; }
+@media (forced-colors: active) {
+  .change-count::before, .settings-content .display-row strong::after { background: CanvasText; }
+}
 .display-reset { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 18px 10px; }
 .display-reset button { margin: 0; }
+.display-reset button[hidden] { display: none; }
 @container appearance (max-width: 525px) {
-  .display-options .display-row { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .display-options .display-row, #settings-interface .display-row:not(.display-toggle) { grid-template-columns: minmax(0,1fr); gap: 10px; }
 }
 @container appearance (max-width: 354px) {
   #display-accent { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
@@ -1024,22 +1042,22 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 :root[data-motion="smooth"] { --motion-fast: 160ms; --motion-normal: 215ms; }
 @keyframes reveal-section { from { opacity: .5; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion:no-preference) {
-  html :is(.settings-content>section:not([hidden]),dialog[open],.job-tool[open] > .job-tool-body,.duplicate-scopes[open] > :not(summary),.workspace-view-title,.job-controls>details[open] > :not(summary),.duplicate-item[open] > .duplicate-review-pair,.duplicate-review-pair details[open] > :not(summary),.description-review[open] > .description-versions,.description-section[open] > .reinspection-text) { animation: reveal-section var(--motion-normal) var(--ease-out); }
+  html :is(.settings-content>section:not([hidden]),dialog[open],.job-tool[open] > .job-tool-body,.duplicate-scopes[open] > :not(summary),.workspace-view-title,.job-controls>details[open] > :not(summary),.duplicate-item[open] > .duplicate-review-pair,.duplicate-review-pair details[open] > :not(summary),.description-review[open] > .description-versions,.description-section[open] > .reinspection-text) { animation: var(--reveal, reveal-section) var(--motion-normal) var(--ease-out); }
   @container workspace (max-width: 760px) {
-    .settings-workspace:has(#settings-picker[aria-expanded="true"]) .settings-nav { animation: reveal-section var(--motion-normal) var(--ease-out); }
+    .settings-workspace:has(#settings-picker[aria-expanded="true"]) .settings-nav { animation: var(--reveal, reveal-section) var(--motion-normal) var(--ease-out); }
   }
   .job .job-more > summary:active, #job-list-options:active { transform: scale(.96); }
   .duplicate-item[open] > .duplicate-review-pair,
   .duplicate-facts:has(+ [aria-expanded="true"]) :is(.fact-same,.fact-site,.fact-empty),
   .link-checks:not([hidden]),
-  .view-feedback:has(button:not([hidden])) { animation: reveal-section var(--motion-normal) var(--ease-out); }
-  html:not([data-motion="reduced"]) .display-toggle input:active::before { width: 21px; }
-  html:not([data-motion="reduced"]) .display-toggle input:active:checked::before { transform: translateX(13px); }
+  .view-feedback:has(button:not([hidden])) { animation: var(--reveal, reveal-section) var(--motion-normal) var(--ease-out); }
+  html:not([data-motion="reduced"],[data-press="false"]) .display-toggle input:active::before { width: 21px; }
+  html:not([data-motion="reduced"],[data-press="false"]) .display-toggle input:active:checked::before { transform: translateX(13px); }
   .job .job-more > summary::after { transition: transform var(--motion-normal) var(--ease-out); }
   .job .job-more[open] > summary::after { transform: rotate(90deg); }
 }
-html[data-motion="reduced"] :is(.job .job-more > summary, #job-list-options):active,
-html[data-motion="reduced"] button:active:not(:disabled) { transform: none; }
+html:is([data-motion="reduced"],[data-press="false"]) :is(.job .job-more > summary, #job-list-options):active,
+html:is([data-motion="reduced"],[data-press="false"]) button:active:not(:disabled) { transform: none; }
 @media(prefers-reduced-motion:reduce) { button:active:not(:disabled) { transform: none; } }
 
 #selected-job:not(:empty) { padding-top: 4px; }

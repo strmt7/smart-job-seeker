@@ -82,7 +82,7 @@
     marks: ['tint', 'line', 'bold'],
   };
   const choices = { ...appearance, ...reading, ...panels };
-  const menuDefaults = Object.freeze({ icons: true, contrast: false });
+  const menuDefaults = Object.freeze({ icons: true, contrast: false, hints: true, reveals: true, press: true });
   // Views affect only the visible facts. Layout, filters and tool choices are independent.
   const listViews = {
     overview: ['stages', 'remote'],
@@ -112,6 +112,11 @@
     ...Object.fromEntries(Object.entries(choices).map(([key, values]) => [key, values[0]])),
     ...menuDefaults, ...listDefaults, ...comparisonDefaults,
   });
+  // The writer uses compact JSON. Budget for every switch off and each longest label.
+  const maxDisplayLength = JSON.stringify(Object.fromEntries([
+    ...Object.entries(choices).map(([key, values]) => [key, values.reduce((a, b) => a.length > b.length ? a : b)]),
+    ...indicators.map(key => [key, false]),
+  ])).length;
   /**
    * Reads supported display preferences from the supplied storage adapter.
    * @param {Storage} storage Adapter exposing getItem.
@@ -121,7 +126,7 @@
     const result = displayDefaults();
     try {
       const raw = storage.getItem(displayKey);
-      if (!raw || raw.length > 768) return result;
+      if (!raw || raw.length > maxDisplayLength) return result;
       const saved = JSON.parse(raw);
       for (const [key, values] of Object.entries(choices)) {
         if (values.includes(saved?.[key])) result[key] = saved[key];
@@ -584,6 +589,30 @@
     }
     if (undo) undo.hidden = !previousFacts;
   }
+  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults, comparison: { ...panels, ...comparisonDefaults } };
+  const initial = displayDefaults();
+  const sections = Object.entries(groups).map(([id, group]) => ({
+    id, keys: Object.keys(group), beforeReset: null,
+    reset: document.getElementById('reset-' + id),
+    undo: document.getElementById('undo-reset-' + id),
+    count: document.getElementById('changes-' + id),
+  }));
+  const rows = new Map([...radios, ...switches].map(([key, control]) => [key, control?.closest('.display-row')]));
+  // The snapshot belongs to one section. Changing another section keeps its undo available.
+  function showChanges() {
+    for (const section of sections) {
+      let count = 0;
+      for (const key of section.keys) {
+        const changed = display[key] !== initial[key];
+        rows.get(key)?.toggleAttribute('data-changed', changed);
+        if (changed) count++;
+      }
+      if (count) section.beforeReset = null;
+      section.count.textContent = count ? count + ' changed' : '';
+      section.reset.disabled = !count;
+      section.undo.hidden = !section.beforeReset;
+    }
+  }
   const applyDisplay = (save = false) => {
     for (const [key, value] of Object.entries(display)) {
       document.documentElement.dataset[key] = String(value);
@@ -591,6 +620,7 @@
     for (const [key, radio] of radios) radio.checked = display[key] === radio.value;
     for (const [key, control] of switches) if (control) control.checked = display[key];
     showView();
+    showChanges();
     if (save) writePreference(displayKey, JSON.stringify(display));
     schedule();
   };
@@ -637,16 +667,23 @@
       applyDisplay(true);
     });
   }
-  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults, comparison: { ...panels, ...comparisonDefaults } };
-  for (const [id, group] of Object.entries(groups)) {
-    document.getElementById('reset-' + id)?.addEventListener('click', () => {
-      if (id === 'list') {
+  for (const section of sections) {
+    section.reset.addEventListener('click', () => {
+      if (section.id === 'list') {
         previousFacts = null;
         if (feedback) feedback.textContent = '';
       }
-      const defaults = displayDefaults();
-      for (const key of Object.keys(group)) display[key] = defaults[key];
+      section.beforeReset = Object.fromEntries(section.keys.map(key => [key, display[key]]));
+      for (const key of section.keys) display[key] = initial[key];
       applyDisplay(true);
+      section.undo.focus();
+    });
+    section.undo.addEventListener('click', () => {
+      if (!section.beforeReset) return;
+      Object.assign(display, section.beforeReset);
+      section.beforeReset = null;
+      applyDisplay(true);
+      section.reset.focus();
     });
   }
   document.querySelector('#reset-panel-sizes')?.addEventListener('click', () => {

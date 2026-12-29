@@ -28,8 +28,8 @@ All titles matched. The revised static check found contact and upload
 controls together on 20 fresh Greenhouse pages and all 51 Lever pages.
 The [rendered ownership study](g6/LINK_FORM_OWNERS_2026-12-29.md) distinguished
 four fictional cases with identical screenshots. The [page study](g6/ROLE_PAGE_REVIEW_2026-12-29.md)
-verified full and partial captures. Muse identified the fictional form.
-The listing and closure still need model checks. Verify actual employer
+verified full and partial captures. Muse identified the fictional form,
+listing and closure after a memory stop on the first run. Verify actual employer
 pages separately. [Dated link checks](g6/LINK_CHECK_HISTORY_2026-12-29.md)
 now survive restart for each entry point. The encrypted route test used
 a fictional result. A v79 upgrade through v81 preserved 7,079 rows
@@ -93,7 +93,8 @@ checks through eight widths. Repeat on the built app and check whether
 people can distinguish changing a view from changing an application stage.
 
 The [settings review](g6/SETTINGS_NAVIGATION_2026-12-29.md) covers the compact
-menu, new reading controls and a comparison preview. Include narrow panels
+menu, new reading controls and a comparison preview. [Section resets](g6/SETTINGS_NAVIGATION_2026-12-29.md#seeing-and-undoing-changes)
+now have independent undo. Include narrow panels
 and search by option name in the timed review. Check discoverability
 separately from decision accuracy.
 
