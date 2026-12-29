@@ -43,6 +43,12 @@ all 1,115 labeled sections now fit when selected correctly. Muse retained
 the Greek example but failed on the French posting. [Preserving block
 boundaries](g6/LISTING_BOUNDARIES_2026-12-29.md) made 851 more endings
 selectable without a second job. A local French capture kept all 33 lines.
+The [cross-source study](g6/COMPARING_LISTINGS_2026-12-29.md) found all 27
+linked copies in both import orders. All titles were identical within
+pairs. The 265 other appearances per order need independent labels.
+Test changed titles, different openings and same-title ties before changing
+default ranking. Compare time and accuracy with and without the new sort.
+
 Repeat the paired model check with separate title, employer and range
 diagnostics. Grade unrelated text separately. Next, label similar but distinct
 openings and changed links across providers. Trace text-only and structured

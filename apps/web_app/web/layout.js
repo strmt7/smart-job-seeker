@@ -90,7 +90,10 @@
     boldcompany: false, stacked: false, dividers: true,
     listingtools: false, formtools: false, copytools: false, duplicatetools: false,
   });
-  const indicators = [...Object.keys(menuDefaults), ...Object.keys(listDefaults)];
+  const comparisonDefaults = Object.freeze({
+    highlight: true, foldsame: false, foldempty: false, sites: true,
+  });
+  const indicators = [...Object.keys(menuDefaults), ...Object.keys(listDefaults), ...Object.keys(comparisonDefaults)];
   /** Return only visibility switches, never candidate data or job state. */
   function listView(key) {
     if (!Object.hasOwn(listViews, key)) return null;
@@ -98,7 +101,7 @@
   }
   const displayDefaults = () => ({
     ...Object.fromEntries(Object.entries(choices).map(([key, values]) => [key, values[0]])),
-    ...menuDefaults, ...listDefaults,
+    ...menuDefaults, ...listDefaults, ...comparisonDefaults,
   });
   /**
    * Reads supported display preferences from the supplied storage adapter.
@@ -109,7 +112,7 @@
     const result = displayDefaults();
     try {
       const raw = storage.getItem(displayKey);
-      if (!raw || raw.length > 640) return result;
+      if (!raw || raw.length > 768) return result;
       const saved = JSON.parse(raw);
       for (const [key, values] of Object.entries(choices)) {
         if (values.includes(saved?.[key])) result[key] = saved[key];
@@ -284,7 +287,7 @@
     module.exports = { readSizes, splitSize, readDisplay, setupJobTools, matchesSetting, listView };
   if (!root.document) return;
   const document = root.document;
-  const notices = [...document.querySelectorAll('#layout-preferences-status, #list-preferences-status, #reading-preferences-status')]
+  const notices = [...document.querySelectorAll('#layout-preferences-status, #list-preferences-status, #reading-preferences-status, #comparison-preferences-status')]
     .map(node => [node, node.textContent]);
   const storageUnavailable = () => {
     for (const [node] of notices)
@@ -587,7 +590,7 @@
       applyDisplay(true);
     });
   }
-  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults };
+  const groups = { display: { ...appearance, ...menuDefaults }, reading, list: listDefaults, comparison: comparisonDefaults };
   for (const [id, group] of Object.entries(groups)) {
     document.getElementById('reset-' + id)?.addEventListener('click', () => {
       if (id === 'list') {

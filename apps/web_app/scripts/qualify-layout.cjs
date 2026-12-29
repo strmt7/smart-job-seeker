@@ -778,6 +778,7 @@ async function checkSavedEmailDownload(address) {
     for (const hash of [
       '#settings-interface',
       '#settings-list',
+      '#settings-comparison',
       '#settings-reading',
       '#settings-storage',
       '#settings-email',
@@ -818,6 +819,21 @@ async function checkSavedEmailDownload(address) {
     await readingLink.click();
     await page.locator('#settings-reading').waitFor();
     if (await findSetting.inputValue()) throw Error('Settings search did not clear on navigation');
+    await findSetting.fill('matching details');
+    await page.locator('.settings-nav a[href="#settings-comparison"] > small').click();
+    await page.locator('#display-foldsame:focus').waitFor();
+    await page.locator('#display-foldsame').check();
+    await page.locator('#display-foldempty').check();
+    await page.locator('#display-highlight').uncheck();
+    await page.locator('#display-sites').uncheck();
+    const comparison = () => page.evaluate(() => {
+      const values = JSON.parse(sessionStorage.getItem('smart-jobseeker-display-v1'));
+      return ['highlight','sites','foldsame','foldempty'].map(key =>
+        String(values[key]) === document.documentElement.dataset[key] ? Number(values[key]) : '?').join('');
+    });
+    if (await comparison() !== '0011') throw Error('Comparison settings failed to apply');
+    await page.locator('#reset-comparison').click();
+    if (await comparison() !== '1100') throw Error('Comparison reset failed');
     await findSetting.fill('duplicate search');
     await page.locator('.settings-nav a[href="#settings-list"] > small').click();
     await page.locator('#display-duplicatetools:focus').waitFor();

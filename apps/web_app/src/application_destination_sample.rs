@@ -1,5 +1,7 @@
 //! Read-only qualification of a frozen publisher sample. No browser, script
 //! execution, credentials, form entry or employer writes.
+mod syndication;
+
 use crate::saved_listing_binding::SavedListingBinding;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{json, Value};

@@ -5,6 +5,7 @@ updates the job entry, navigation, document checks and settings interactions.
 The [appearance comparison](../../g6/WORKSPACE_PREFERENCES_2026-12-28.md) covers the next round of job list and settings changes.
 The [29 December job menu review](../../g6/POSTING_REDIRECTS_2026-12-29.md#job-menu-and-settings) covers job actions and direct settings search.
 The [job list views review](../../g6/LIST_VIEWS_2026-12-29.md) covers view changes, Undo, settings shortcuts and narrow screens.
+The [comparison review](../../g6/COMPARING_LISTINGS_2026-12-29.md) covers duplicate review, matching titles, comparison settings and narrow menus.
 Earlier screenshots below show the design history.
 
 The December workspace redesign adds a dedicated Job details destination,

@@ -13,8 +13,8 @@ assert.match(describe({status:'pending',previous_decision:{status:'different',ch
 const start=source.indexOf('function duplicateReviewEvidence(');
 const end=source.indexOf('\nfunction duplicateReview(',start);
 assert.ok(start>=0 && end>start);
-function element(tag,text=''){
- return {tag,textContent:text,children:[],listeners:{},append(...nodes){this.children.push(...nodes);},addEventListener(event,fn){this.listeners[event]=fn;}};
+function element(tag,text='',className=''){
+ return {tag,className,textContent:text,children:[],listeners:{},append(...nodes){this.children.push(...nodes);},addEventListener(event,fn){this.listeners[event]=fn;}};
 }
 const first={id:'first',title:'Primary listing',employer:'Fixture'};
 const second={id:'second',title:'Other listing',employer:'Fixture'};
@@ -22,7 +22,7 @@ const requests=[], opened=[];
 const calendar = source.slice(source.indexOf('function listingCalendarTime('),source.indexOf('function inspectedListingDeadlineNotice('));
 const row=vm.runInNewContext(`${calendar}
 ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateReviewItem})`,{
- element,
+ element,URL,
  openJobDetails:(id)=>opened.push(id),
  priorDuplicateDecisionText:describe,
  duplicateComparison:()=>({compare:element('button'),resultBox:element('div')}),
@@ -59,7 +59,7 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
    assert.equal(row.item(first,{...candidate,...patch},{},2).tag,'article');
  }
  const actions=panel.children.find(node=>node.tag==='div' && node.children.length===3);
- await actions.children.find(node=>node.textContent==='Same job, keep this').listeners.click();
+ await actions.children.find(node=>node.textContent==='Same job, keep this listing').listeners.click();
  assert.deepEqual(requests,[{path:'/api/duplicates/decide',body:{keep_or_first:'first',other:'second',same:true,revision:17}}]);
  const dated=row({...first,source:'ashby',posted_at:'1704067200',first_seen:'1704153600',last_seen:'1704240000'},{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17,other:{...second,source:'jobicy',posted_at:'1706745600',first_seen:'invalid',last_seen:null}});
  const facts = panel => {
@@ -83,6 +83,27 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
  assert.deepEqual(dates['Last seen'],['2024-01-03','Not stated']);
  assert.deepEqual(dates.Title,['Primary listing','Other listing']);
  assert.ok(dated.children.some(n=>n.textContent.includes('Dates use UTC')));
+ // A missing value is never evidence of agreement or disagreement.
+ const compared = row({...first,canonical_url:'https://careers.example.invalid/jobs?private=1',location:'London',requisition_id:'0001'},
+   {...candidate,other:{...second,location:'London ',requisition_id:'0001',canonical_url:'https://example.invalid/role',posted_at:'2026-03-22'}});
+ const rows = compared.children.find(node=>node.tag==='table').children[2].children;
+ const style = key=>rows.find(r=>r.children[0].textContent===key).className;
+ assert.equal(style('Title'),'fact-different');
+ assert.equal(style('Location'),'fact-same');
+ assert.equal(style('Company'),'');
+ assert.equal(style('Job ID'),'');
+ assert.equal(style('Posted'),'');
+ assert.equal(style('First seen'),'fact-empty');
+ assert.equal(style('Website'),'fact-different fact-site');
+ assert.deepEqual(facts(compared).Website,['careers.example.invalid','example.invalid']);
+ assert.equal(facts(row({...first,canonical_url:'file:///private'},candidate)).Website,undefined);
+ const more=compared.children.find(node=>node.textContent==='Show all rows');
+ assert.equal(more.ariaExpanded,'false');
+ more.listeners.click();
+ assert.equal(more.ariaExpanded,'true');
+ more.listeners.click();
+ assert.equal(more.ariaExpanded,'false');
+ assert.equal(requests.length,1);
  const publication=(a,b)=>facts(row({...first,posted_at:a},{job_a:'first',job_b:'second',status:'pending',revision:17,reason:'Fixture',other:{...second,posted_at:b}})).Posted;
  assert.deepEqual(publication('2026-03-22T23:59:59-05:00','unix:1706745600000'),['2026-03-23','2024-02-01']);
  assert.deepEqual(publication('2024-02-29','2026-10-10T00:01:00+02:00'),['2024-02-29','2026-10-09']);
@@ -102,5 +123,41 @@ ${source.slice(start,end)}; Object.assign(duplicateReviewPair,{item:duplicateRev
  const scoped=[];
  row(first,kept,{openKept:id=>scoped.push(id)}).children[1].listeners.click();
  assert.deepEqual(scoped,['second']);
+ const pages=[];
+ const render=vm.runInNewContext(source.slice(end,source.indexOf('\nfunction filteredJobRows(',end))+';duplicateReview',{
+  element:(...args)=>Object.assign(element(...args),{
+   dataset:{},isConnected:true,setAttribute(key,value){this[key]=value;},getAttribute(key){return this[key];},
+   replaceChildren(...nodes){this.children=nodes;},
+  }),
+  duplicateReviewItem(job,pair){
+   return {id:pair.job_b, matches:selector=>selector==='details.duplicate-item' && pair.status==='pending' && !pair.previous_decision};
+  },
+  api:async(path,body)=>{
+   assert.equal(path,'/api/duplicates/review-page');
+   pages.push(body.after);
+   const item=(id,title,patch)=>({...candidate,job_b:id,other:{id,title},...patch});
+   const pairs=body.after?[item('last','Other')]:[
+    item('near','Primary listing II'),item('changed',first.title,{previous_decision:{status:'different'}}),
+    item('saved',first.title,{status:'same'}),item('exact',first.title),item('also',first.title+' '),
+   ];
+   return {pairs,total:6,next_cursor:body.after?null:'cursor'};
+  },
+ });
+ const review=render(first,false);
+ const [,controls,list]=review.children;
+ const [,order,,next,reload]=controls.children;
+ await reload.listeners.click();
+ await new Promise(resolve=>setImmediate(resolve));
+ const original=list.children.slice();
+ assert.equal(order.hidden,false);
+ order.listeners.click();
+ assert.deepEqual(Array.from(list.children,x=>x.id),['exact','changed','saved','also','near']);
+ assert.equal(order['aria-pressed'],'true');
+ assert.equal(list.children[0],original[3]);
+ order.listeners.click();
+ assert.deepEqual(list.children,original);
+ await next.listeners.click();
+ assert.equal(order.hidden,true);
+ assert.deepEqual(pages,[null,'cursor']);
  console.log('Duplicate review context checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

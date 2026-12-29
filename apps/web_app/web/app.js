@@ -3051,21 +3051,52 @@ function duplicateReviewEvidence(job,other) {
  const head = element('thead','');
  head.append(columns);
  const body = element('tbody','');
- const fact = (name, read) => {
+ // Compare only what is displayed. Neither a missing value nor a visual match
+ // establishes whether two postings represent the same opening.
+ const fact = (name, read, pinned = false, extra = '') => {
+  const [a,b] = [job,other].map(item => String(read(item) ?? '').trim());
+  if (extra === 'fact-site' && !a && !b) return;
   const row = element('tr','');
-  row.append(header(name,'row'), ...[job,other].map(item => element('td',read(item) || 'Not stated')));
+  const label = header(name,'row');
+  if (a && b && a !== b) {
+   row.className = 'fact-different';
+   label.append(element('span',' differs','fact-marker visually-hidden'));
+  } else if (!a && !b && !pinned) row.className = 'fact-empty';
+  else if (a === b && !pinned) row.className = 'fact-same';
+  row.append(label, ...[a,b].map(value => {
+   const cell = element('td',value || 'Not stated',value ? '' : 'fact-missing');
+   cell.dir = 'auto';
+   return cell;
+  }));
+  if (extra) row.className = [row.className,extra].filter(Boolean).join(' ');
   body.append(row);
  };
- fact('Title', item => item.title);
- fact('Company', item => item.employer);
+ fact('Title', item => item.title, true);
+ fact('Company', item => item.employer, true);
  fact('Location', item => item.location);
- fact('Source', item => listingSourceName(item.source));
- if (job.requisition_id || other.requisition_id) fact('Job ID', item => item.requisition_id);
+ fact('Source', item => listingSourceName(item.source), true);
+ const site = item => {
+  try {
+   if (!item.canonical_url) return '';
+   const url = new URL(item.canonical_url);
+   return ['https:', 'http:'].includes(url.protocol) ? url.hostname : '';
+  } catch { return ''; }
+ };
+ fact('Website', site, true, 'fact-site');
+ if (job.requisition_id || other.requisition_id) fact('Job ID', item => item.requisition_id, true);
  fact('Posted', item => listingDate(item.posted_at, true));
  fact('First seen', item => listingDate(item.first_seen));
  fact('Last seen', item => listingDate(item.last_seen));
  table.append(head,body);
- return [table,element('p','Dates use UTC. Reposts can have new dates or job IDs. Check that the job is still open.','footnote')];
+ const more = element('button','Show all rows','button-secondary comparison-expand');
+ more.type = 'button';
+ more.ariaExpanded = 'false';
+ more.addEventListener('click', () => {
+  const expanded = more.ariaExpanded !== 'true';
+  more.ariaExpanded = String(expanded);
+  more.textContent = expanded ? 'Use my settings' : 'Show all rows';
+ });
+ return [table,more,element('p','Dates use UTC. Reposted jobs may have a new date or ID.','footnote')];
 }
 
 /**
@@ -3190,14 +3221,14 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
  }
  entry.append(...duplicateReviewEvidence(job,other));
  const details = element('details','','duplicate-sources');
- details.append(element('summary','Comparison details and links'),element('p',pair.reason,'footnote'));
+ details.append(element('summary','Saved links and match details'),element('p',pair.reason,'footnote'));
  for (const [label,listing] of [['This job',job],['Other job',other]]) {
   if (listing.canonical_url) details.append(element('p',`${label} · ${listing.canonical_url}`,'footnote'));
  }
  entry.append(details);
  const actions = element('div', '', 'multi-paging');
  const {compare, resultBox} = duplicateComparison(job, other, pair.revision);
- const keep = element('button', 'Same job, keep this', 'button-secondary');
+ const keep = element('button', 'Same job, keep this listing', 'button-secondary');
  const different = element('button', 'Different jobs', 'button-secondary');
  for (const [button, same] of [[keep, true], [different, false]]) {
   button.type = 'button';
@@ -3267,10 +3298,13 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  const previous = element('button', 'Previous', 'button-secondary');
  const next = element('button', 'Next', 'button-secondary');
  const reload = element('button', 'Refresh', 'button-secondary');
- for (const button of [previous, next, reload]) button.type = 'button';
+ const order = element('button', 'Matching titles first', 'button-secondary comparison-order');
+ order.hidden = true;
+ order.setAttribute('aria-pressed','false');
+ for (const button of [previous, next, reload, order]) button.type = 'button';
  previous.disabled = next.disabled = true;
  previous.hidden = next.hidden = true;
- controls.append(status, previous, next, reload);
+ controls.append(status, order, previous, next, reload);
  panel.append(element('summary', 'Possible duplicates'));
  if (allowSelection) panel.append(duplicatePairPicker(job, showSelectedPair));
  const related = allowSelection && job.source === 'greenhouse' ? relatedGreenhouseReview(job, showSelectedPair) : null;
@@ -3283,6 +3317,21 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  let loading = false;
  let loaded = false;
  let requestedPage = 0;
+ let entries = [];
+ // Reorder only expandable suggestions on this page. Keep changed decisions,
+ // missing records and saved outcomes in place. Never use a title to decide a pair.
+ function showEntries() {
+  const preferred = entries.filter(entry => entry.match);
+  const rest = entries.filter(entry => entry.movable && !entry.match);
+  order.hidden = !preferred.length || !rest.length;
+  const sorted = order.getAttribute('aria-pressed') === 'true' ? [...preferred,...rest] : null;
+  let i = 0;
+  list.replaceChildren(...entries.map(entry => (sorted && entry.movable ? sorted[i++] : entry).node));
+ }
+ order.addEventListener('click', () => {
+  order.setAttribute('aria-pressed',String(order.getAttribute('aria-pressed') !== 'true'));
+  showEntries();
+ });
  /**
   * Displays a selected duplicate pair instead of the page inventory.
   * @param {object} pair - Matching saved pair.
@@ -3299,6 +3348,8 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
   previous.disabled = next.disabled = true;
   reload.disabled = false;
   previous.hidden = next.hidden = true;
+  order.hidden = true;
+  entries = [];
   reload.textContent = 'Back to comparisons';
   status.textContent = 'Selected comparison';
   const selected = duplicateReviewPair(job, pair, actions);
@@ -3326,7 +3377,14 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
        || (data.next_cursor !== null && (typeof data.next_cursor !== 'string' || !data.next_cursor))) {
     throw new Error('The duplicate review returned an invalid page.');
    }
-   list.replaceChildren(...data.pairs.map(pair => duplicateReviewItem(job, pair, actions, data.pairs.length)));
+   const title = job.title?.trim();
+   entries = data.pairs.map(pair => {
+    const node = duplicateReviewItem(job, pair, actions, data.pairs.length);
+    const movable = node.matches('details.duplicate-item');
+    return {node, movable, match: movable && Boolean(title) && pair.other.title?.trim() === title};
+   });
+   order.textContent = page || data.next_cursor ? 'Matching titles first on this page' : 'Matching titles first';
+   showEntries();
    index = page;
    anchors[index] = after;
    anchors.length = index + 1;

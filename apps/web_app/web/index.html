@@ -124,6 +124,7 @@
 <div class="settings-group"><h3>Workspace</h3>
 <a href="#settings-interface" data-topics="appearance color colour theme accent text size font spacing motion animation panels reset"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4A2 2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8ZM7 12h.2M9 8h.2M14 7h.2M17 10h.2"/></svg>Appearance</a>
 <a href="#settings-list" data-topics="job list view overview compare check dates scores match postings dates posted first last seen source stage availability status company employer location lines dividers separators remote work menu options shortcuts listing links application page duplicates copy snapshot prepare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>Job list</a>
+<a href="#settings-comparison" data-topics="comparison compare duplicate jobs differences matching websites links empty rows"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6 9h3m6 0h3m-12 5h3m6 0h3"/></svg>Comparisons</a>
 <a href="#settings-reading" data-topics="reading font typeface line spacing width column letters background paper text"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reading</a>
 </div>
 <div class="settings-group"><h3>Files &amp; email</h3>
@@ -267,6 +268,27 @@
   <input type="checkbox" role="switch" aria-labelledby="list-duplicatetools-title" aria-describedby="list-duplicatetools-note" id="display-duplicatetools">
 </label>
 <div class="display-reset"><button type="button" class="button-secondary" id="reset-list">Restore job list defaults</button></div>
+</section>
+<section id="settings-comparison" hidden>
+<h2>Comparisons</h2>
+<p id="comparison-preferences-status" class="footnote" role="status">Choose what to see when you check for duplicate jobs in this tab.</p>
+<label class="display-row display-toggle">
+  <span><strong id="display-highlight-title">Highlight differences</strong><small id="display-highlight-note">See where the listings disagree, such as a different location or job ID.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-highlight-title" aria-describedby="display-highlight-note" id="display-highlight">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-sites-title">Show website names</strong><small id="display-sites-note">Show the domain from each saved link.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-sites-title" aria-describedby="display-sites-note" id="display-sites">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-foldsame-title">Hide matching details</strong><small id="display-foldsame-note">Skip identical locations and dates. Keep both titles, companies and job IDs.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-foldsame-title" aria-describedby="display-foldsame-note" id="display-foldsame">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="display-foldempty-title">Hide empty rows</strong><small id="display-foldempty-note">Keep a row if either listing has a value.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="display-foldempty-title" aria-describedby="display-foldempty-note" id="display-foldempty">
+</label>
+<div class="display-reset"><button type="button" class="button-secondary" id="reset-comparison">Restore comparison defaults</button></div>
 </section>
 <section id="settings-reading" hidden>
 <h2>Reading</h2>
