@@ -1337,6 +1337,33 @@ impl Workspace {
         Ok(())
     }
 
+    /// Save a browser observation inside the same transaction as the review reason.
+    /// Returns false for a retry of the latest receipt.
+    /// # Errors
+    /// Reports missing jobs and storage errors.
+    pub fn save_link_check(
+        &self,
+        job: &JobIdentityId,
+        source_route: bool,
+        binding: &Sha256Digest,
+        receipt: &Sha256Digest,
+        check: &waypoint_store::review::LinkCheck,
+    ) -> Result<bool, WorkspaceError> {
+        Ok(self
+            .store
+            .save_link_check(job, source_route, binding, receipt, check)?)
+    }
+
+    /// Read the last listing and application checks separately, even after review dismissal.
+    /// # Errors
+    /// Reports storage or decoding failures.
+    pub fn link_checks(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<Vec<waypoint_store::review::StoredLinkCheck>, WorkspaceError> {
+        Ok(self.store.link_checks(job)?)
+    }
+
     /// Bind one visual review to its attempt before starting the worker.
     pub fn begin_visual_attempt(
         &self,

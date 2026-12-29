@@ -4140,23 +4140,93 @@ function readSavedDescription(row) {
 }
 
 /**
+ * Describe one past observation. Absence of a form or a missing page is
+ * never a verdict on whether an employer is still accepting applications.
+ * @param {object} check Saved route summary, without page text or contact values.
+ * @returns {string} A historical result or a prompt to recheck changed details.
+ */
+function linkCheckSummary(check) {
+  if (check.matches_saved !== true) return 'The job or link changed. Check it again.';
+  const item = check.finding;
+  const incomplete = 'Couldn’t finish the check.';
+  switch (item?.kind) {
+    case 'changed_posting': return 'The link led to a different page. Check the job details.';
+    case 'redirected': return 'The link led to another site. Check the destination.';
+    case 'http': {
+      if (typeof item.followed !== 'boolean' || !Number.isInteger(item.status) || item.status < 400 || item.status > 599) return incomplete;
+      const page = item.followed ? 'Linked application page' : 'Page';
+      return `${page} unavailable (HTTP ${item.status}).`;
+    }
+    case 'inspected': {
+      if (!Number.isSafeInteger(item.fields) || item.fields < 0 ||
+          ['upload','followed','redirected','obstructed','sign_in','verification'].some(key => typeof item[key] !== 'boolean')) return incomplete;
+      const notes = [];
+      if (item.redirected) notes.push('The page address changed.');
+      if (item.followed) notes.push('Followed an application link.');
+      if (item.verification) notes.push('Verification may be required.');
+      if (item.sign_in) notes.push('Sign-in may be required.');
+      if (item.obstructed && !item.sign_in && !item.verification) notes.push('Part of the page needs review.');
+      if (!item.fields) notes.push('No fields detected.');
+      else notes.push(`${item.fields} ${item.fields === 1 ? 'field' : 'fields'} found${item.upload ? ', including a file upload' : ''}.`);
+      return notes.join(' ');
+    }
+    default: return incomplete;
+  }
+}
+
+/**
+ * Show the last observation for each entry point. This view cannot
+ * resume a browser, restore contacts, mark a job closed or start a task.
+ * @param {HTMLElement} panel Selected job's link history.
+ * @param {Array} checks Saved checks from the same snapshot as its description.
+ */
+function showLinkChecks(panel, checks) {
+  panel.hidden = true;
+  panel.replaceChildren();
+  if (!Array.isArray(checks) || !checks.length || checks.length > 2 ||
+      checks.some(item => typeof item?.source_route !== 'boolean') ||
+      new Set(checks.map(item => item.source_route)).size !== checks.length) return;
+  const list = element('div', '', 'link-checks-list');
+  for (const check of checks) {
+    const row = element('article');
+    const heading = element('strong', check.source_route ? 'Application page' : 'Job listing');
+    const date = new Date(Number.isSafeInteger(check.checked_at) && check.checked_at > 0 ? check.checked_at * 1000 : NaN);
+    const time = element('time');
+    if (Number.isNaN(date.getTime())) time.textContent = 'Date unknown';
+    else {
+      time.dateTime = date.toISOString();
+      const format = {day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit'};
+      time.append(element('span',date.toLocaleString(undefined,format),'check-local'),
+        element('span',date.toLocaleString(undefined,{...format,timeZone:'UTC'}) + ' UTC','check-utc'));
+    }
+    row.append(heading, time, element('p', linkCheckSummary(check)));
+    list.append(row);
+  }
+  panel.append(element('h3', 'Last link checks'), list,
+    element('p', 'These checks can’t confirm whether the job is still open.', 'footnote'));
+  panel.hidden = false;
+}
+
+/**
  * Displays the matching saved description and truncation notice or an explicit retry.
  * @param {object} row - Saved job row.
  * @param {HTMLElement} output - Description destination.
+ * @param {HTMLElement} history Selected job’s link history.
  * @returns {Promise<void>} Updates the destination only while it is attached.
  */
-async function showSavedDescription(row, output) {
+async function showSavedDescription(row, output, history) {
   output.replaceChildren(element('p', 'Loading saved description…'));
   try {
     const result = await readSavedDescription(row);
     if (!output.isConnected) return;
+    showLinkChecks(history, result.link_checks);
     output.replaceChildren(element('p', result.description.trim() || 'No description was saved for this listing.'));
     if (result.truncated) output.append(element('p', 'This excerpt was limited to the first 30,000 bytes.', 'footnote'));
   } catch (error) {
     if (!output.isConnected) return;
     const retry = element('button', 'Try again', 'button-secondary');
     retry.type = 'button';
-    retry.addEventListener('click', () => void showSavedDescription(row, output));
+    retry.addEventListener('click', () => void showSavedDescription(row, output, history));
     output.replaceChildren(element('p', error.message, 'review-label'), retry);
   }
 }
@@ -4253,7 +4323,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   }
   if (applicationChecks.has(job.id)) {
     const checked = applicationChecks.get(job.id);
-    panel.append(element('p', `Application route: ${applicationCheckMessage(checked, job, row)}`, 'selected-review-notice'));
+    panel.append(element('p', applicationCheckMessage(checked, job, row), 'selected-review-notice'));
     const contacts = routeContactActions(checked, job, row);
     if (contacts) panel.append(contacts);
   }
@@ -4264,6 +4334,8 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     panel.append(element('p', `Needs review · ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`, 'selected-review-notice'));
     panel.append(reviewReasonManager(job, scoped?.refreshJob, previouslyOpenedReasons === job.id));
   }
+  const linkHistory = element('section', '', 'link-checks');
+  linkHistory.hidden = true;
   const description = element('div', '', 'selected-description');
   const descriptionText = element('div');
   description.append(element('h3', 'Job description'), descriptionText);
@@ -4276,9 +4348,9 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     actions.append(jobReviewButton(job, reviewEntry, scoped.refreshJob));
     actions.append(scoped.visibilityAction);
     panel.append(actions);
-    panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true, scoped.duplicateActions),
+    panel.append(linkHistory, description, duplicateReview(job, previouslyOpenedReview === job.id, true, scoped.duplicateActions),
       attemptHistory(job, 'Application history'));
-    void showSavedDescription(row, descriptionText);
+    void showSavedDescription(row, descriptionText, linkHistory);
     return {id: job.id, badge: fitBadge, card: panel};
   }
   const actions = jobDetailsActions(row, reviewEntry);
@@ -4287,9 +4359,9 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   actions.append(jobVisibilityButton(row));
   panel.append(fitDetails, actions);
   if (listingComparisons.has(row)) showReinspectionPreview(panel, listingComparisons.get(row));
-  panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true));
+  panel.append(linkHistory, description, duplicateReview(job, previouslyOpenedReview === job.id, true));
   if (!activeWorkspaceJob(row)) panel.append(attemptHistory(job, 'Application history'));
-  void showSavedDescription(row, descriptionText);
+  void showSavedDescription(row, descriptionText, linkHistory);
   return shown ? null : { id: job.id, badge: fitBadge, card: panel };
 }
 

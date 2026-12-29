@@ -62,6 +62,45 @@ impl SavedListingBinding {
     }
 }
 
+/// Bind a dated observation to the exact saved revision and the starting URL.
+/// The destination can change independently of the listing text.
+pub(crate) fn check_key(revision: &Sha256Digest, destination: &str) -> Sha256Digest {
+    Sha256Digest::of(&json!([revision.as_str(), destination]).to_string())
+}
+
+/// Return only historical signals for the selected job. A changed destination
+/// or listing retains the date but hides all old control and contact evidence.
+/// # Errors
+/// Reports workspace reads and invalid stored observations.
+pub(crate) fn check_history(
+    ws: &Workspace,
+    job: &StoredJob,
+    description: Option<&str>,
+) -> Result<Vec<Value>, WorkspaceError> {
+    let checks = ws.link_checks(&job.id)?;
+    if checks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let revision = listing_revision(job, description);
+    checks
+        .into_iter()
+        .map(|saved| {
+            let destination = if saved.source_route {
+                ws.job_application_route(&job.id)?
+            } else {
+                job.canonical_url.clone()
+            };
+            let matches = destination.is_some_and(|url| {
+                Some(check_key(&revision, &url).as_str()) == saved.binding.as_deref()
+            });
+            Ok(json!({
+                "source_route":saved.source_route, "checked_at":saved.check.checked_at,
+                "matches_saved":matches, "finding":matches.then_some(saved.check.finding),
+            }))
+        })
+        .collect()
+}
+
 /// Only fields already available in the dashboard. The independent description
 /// is verified against the complete binding before reuse of a checked contact.
 pub(crate) fn display_identity(job: &StoredJob) -> Value {

@@ -618,6 +618,36 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX duplicate_prefixed_role_lookup ON job_employer_indexed(prefixed_role_key,job_id)
        WHERE prefixed_role_key IS NOT NULL;
      UPDATE meta SET value='80' WHERE key='schema_version';",
+    // v81. Keep one dated observation per saved job and entry point.
+    // Do not guess historical checks from free-text review reasons.
+    "CREATE TABLE link_checks(
+       job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+       source_route INTEGER NOT NULL CHECK(source_route IN (0,1)),
+       binding TEXT, receipt TEXT NOT NULL, observation TEXT NOT NULL,
+       PRIMARY KEY(job_id,source_route)
+     ) WITHOUT ROWID;
+     CREATE TRIGGER link_check_identity AFTER UPDATE OF title,employer,location,canonical_url,
+       content_hash,remote,source,requisition_id,posted_at ON jobs
+       WHEN OLD.title IS NOT NEW.title OR OLD.employer IS NOT NEW.employer
+       OR OLD.location IS NOT NEW.location OR OLD.canonical_url IS NOT NEW.canonical_url
+       OR OLD.content_hash IS NOT NEW.content_hash OR OLD.remote IS NOT NEW.remote
+       OR OLD.source IS NOT NEW.source OR OLD.requisition_id IS NOT NEW.requisition_id
+       OR OLD.posted_at IS NOT NEW.posted_at
+       BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=NEW.id; END;
+     CREATE TRIGGER link_check_description_edit AFTER UPDATE OF content ON job_descriptions
+       WHEN OLD.content IS NOT NEW.content
+       BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=NEW.job_id; END;
+     CREATE TRIGGER link_check_description_add AFTER INSERT ON job_descriptions
+       BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=NEW.job_id; END;
+     CREATE TRIGGER link_check_description_remove AFTER DELETE ON job_descriptions
+       BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=OLD.job_id; END;
+     CREATE TRIGGER link_check_route_edit AFTER UPDATE ON job_application_routes
+       WHEN OLD.application_url IS NOT NEW.application_url OR OLD.source IS NOT NEW.source
+       OR OLD.listing_url IS NOT NEW.listing_url
+       BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=NEW.job_id AND source_route=1; END;
+     CREATE TRIGGER link_check_route_remove AFTER DELETE ON job_application_routes
+       BEGIN UPDATE link_checks SET binding=NULL WHERE job_id=OLD.job_id AND source_route=1; END;
+     UPDATE meta SET value='81' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;

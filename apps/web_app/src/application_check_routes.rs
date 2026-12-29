@@ -178,32 +178,55 @@ fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
         Some((job_id, checked_url, result, review)) => {
             let job_id = JobIdentityId::new(&job_id).map_err(|e| e.to_string())?;
             let binding = application_check::listing_binding(id)?;
-            let (job_exists, listing_identity) =
-                ws.read_snapshot(|ws| -> Result<_, RequestError> {
-                    let job = ws.job(&job_id)?;
-                    let Some((job, binding)) = job.as_ref().zip(binding.as_ref()) else {
-                        return Ok((job.is_some(), None));
-                    };
-                    let identity = binding
-                        .matches_destination(ws, job, &checked_url)?
-                        .then(|| saved_listing_binding::display_identity(job));
-                    Ok((true, identity))
-                })?;
-            let current = result != application_check::STALE_CHECK && listing_identity.is_some();
-            let message = if current {
-                result
-            } else {
-                application_check::invalidate(id)?;
-                application_check::STALE_CHECK.into()
+            let evidence = application_check::evidence(id)?;
+            // First collection takes the writer reservation before checking the
+            // revision. A retry of an acknowledged response needs no write.
+            let collect = |ws: &Workspace| -> Result<_, RequestError> {
+                let job = ws.job(&job_id)?;
+                let current = match (job.as_ref(), binding.as_ref()) {
+                    (Some(job), Some(bound))
+                        if result != application_check::STALE_CHECK
+                            && bound.matches_destination(ws, job, &checked_url)? =>
+                    {
+                        Some((job, bound))
+                    }
+                    _ => None,
+                };
+                if current.is_none() {
+                    // A failed review write must never resurrect stale evidence on retry.
+                    application_check::invalidate(id)?;
+                }
+                if review && job.is_some() {
+                    if let Some((_, bound)) = current {
+                        let key = saved_listing_binding::check_key(bound.revision(), &checked_url);
+                        let receipt = Sha256Digest::of(
+                            &json!([id, key.as_str(), evidence.check.checked_at]).to_string(),
+                        );
+                        if ws.save_link_check(
+                            &job_id,
+                            bound.source_route,
+                            &key,
+                            &receipt,
+                            &evidence.check,
+                        )? {
+                            ws.mark_manual_review(&job_id, &result, now())?;
+                        }
+                    } else {
+                        ws.mark_manual_review(&job_id, application_check::STALE_CHECK, now())?;
+                    }
+                }
+                Ok(current.map(|(job, _)| saved_listing_binding::display_identity(job)))
             };
-            if review && job_exists {
-                ws.mark_manual_review(&job_id, &message, now())
-                    .map_err(|e| e.to_string())?;
-            }
-            let (contacts, inference) = if current {
-                application_check::evidence(id)?
+            let listing_identity = if review {
+                ws.write_transaction(collect)?
             } else {
-                (Vec::new(), None)
+                ws.read_snapshot(collect)?
+            };
+            let current = listing_identity.is_some();
+            let (message, contacts, inference) = if current {
+                (result, evidence.contacts, evidence.inference)
+            } else {
+                (application_check::STALE_CHECK.into(), Vec::new(), None)
             };
             application_check::acknowledge(id)?;
             let source_route = binding.as_ref().filter(|binding| binding.source_route);

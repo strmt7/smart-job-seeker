@@ -8,13 +8,15 @@ use url::Url;
 use waypoint_applications::driver::BrowserDriver;
 #[cfg(any(windows, test))]
 use waypoint_inference::Inference;
+use waypoint_store::review::{LinkCheck, LinkFinding};
 
 #[derive(Clone)]
-struct CheckResult {
+pub(crate) struct CheckResult {
+    pub(crate) check: LinkCheck,
     message: String,
     review: bool,
-    contacts: Vec<Value>,
-    inference: Option<Value>,
+    pub(crate) contacts: Vec<Value>,
+    pub(crate) inference: Option<Value>,
 }
 
 struct Task {
@@ -152,12 +154,35 @@ pub(crate) fn navigation_failure(
     stage: &str,
     error: &waypoint_applications::driver::DriverError,
 ) -> String {
-    let status = error
+    let status = navigation_status(error);
+    navigation_message(stage, status)
+}
+
+fn navigation_status(error: &waypoint_applications::driver::DriverError) -> Option<u16> {
+    error
         .0
         .strip_prefix("The page returned HTTP ")
         .and_then(|text| text.strip_suffix("; manual review is required"))
         .and_then(|text| text.parse::<u16>().ok())
-        .filter(|code| (400..=599).contains(code));
+        .filter(|code| (400..=599).contains(code))
+}
+
+// Keep HTTP failure on the original page separate from a failure
+// after following an application link. Never retain the raw driver error.
+fn failed_navigation(
+    finding: &mut LinkFinding,
+    stage: &str,
+    followed: bool,
+    error: &waypoint_applications::driver::DriverError,
+) -> String {
+    let status = navigation_status(error);
+    if let Some(status) = status {
+        *finding = LinkFinding::Http { status, followed };
+    }
+    navigation_message(stage, status)
+}
+
+fn navigation_message(stage: &str, status: Option<u16>) -> String {
     match status {
         Some(code @ (404 | 410)) => format!("The {stage} returned HTTP {code}; it could not be inspected. The page may have moved or been removed; this does not establish whether the vacancy is closed."),
         Some(code) => format!("The {stage} returned HTTP {code}; it could not be inspected."),
@@ -1008,23 +1033,24 @@ pub(crate) fn start_bound(
     let allow_external = options.allow_external;
     let (sender, receiver) = mpsc::channel();
     let inspected_url = url.clone();
-    let initial_page_label = if listing_binding
+    let (initial_page_label, initial_stage) = if listing_binding
         .as_ref()
         .is_some_and(|binding| binding.source_route)
     {
-        "application page"
+        ("application page", "application page")
     } else {
-        "listing"
+        ("listing", "listing page")
     };
     std::thread::Builder::new().name("application-check".into()).spawn(move || {
         let mut contacts = Vec::new();
         let mut inference = None;
+        let mut finding = LinkFinding::Incomplete;
         let result = (|| -> Result<(String, bool), String> {
             let mut browser = crate::runtime_setup::launch_browser(vec![], false)
                 .map_err(|error| browser_start_failure(&error).to_owned())?;
             let mut page = browser
                 .open(&url)
-                .map_err(|error| navigation_failure("listing page", &error))?;
+                .map_err(|error| failed_navigation(&mut finding, initial_stage, false, &error))?;
             let mut current = browser
                 .current_url()
                 .map_err(|_| "The listing destination could not be checked.")?;
@@ -1035,10 +1061,12 @@ pub(crate) fn start_bound(
             // fixture URL need an exact-URL equality check first.
             let redirected_external = original != reached && original.origin() != reached.origin();
             if posting_changed(&original, &reached) {
+                finding = LinkFinding::ChangedPosting;
                 return Ok(("The page no longer matches the saved job link. Check the employer and position before continuing.".into(), true));
             }
             if redirected_external {
                 if !eligible_external_redirect(&url, &current, allow_external) {
+                    finding = LinkFinding::Redirected;
                     return Ok((
                         "The listing redirected to another site; review the destination manually."
                             .into(),
@@ -1115,7 +1143,7 @@ pub(crate) fn start_bound(
                         .origin();
                     page = browser
                         .open(&destination)
-                        .map_err(|error| navigation_failure("application page", &error))?;
+                        .map_err(|error| failed_navigation(&mut finding, "application page", true, &error))?;
                     followed = true;
                     let final_url = browser
                         .current_url()
@@ -1123,10 +1151,12 @@ pub(crate) fn start_bound(
                     let final_parsed = Url::parse(&final_url).map_err(|e| e.to_string())?;
                     let final_origin = final_parsed.origin();
                     if final_origin != destination_origin {
+                        finding = LinkFinding::Redirected;
                         return Ok(("The application link redirected to another site; review the destination manually.".into(), true));
                     }
                     let requested = Url::parse(&destination).map_err(|e| e.to_string())?;
                     if posting_changed(&requested, &final_parsed) {
+                        finding = LinkFinding::ChangedPosting;
                         return Ok(("The application link opened a different page. Check the employer and position before continuing.".into(), true));
                     }
                     application_redirect_warning =
@@ -1237,7 +1267,8 @@ pub(crate) fn start_bound(
                     &mut message,
                 )?;
             }
-            if ensure_inspected_form(&mut browser, &current, &page)? {
+            let cleared = ensure_inspected_form(&mut browser, &current, &page)?;
+            if cleared {
                 message.push_str(" Earlier loading or obstruction signals cleared; the initial warnings remain and manual review is needed.");
             }
             ensure_inspected_text(&mut browser, &page_text_fingerprint)?;
@@ -1245,6 +1276,15 @@ pub(crate) fn start_bound(
             if page_text_fingerprint.1 {
                 message.push_str(" The text freshness check covered only the first 32,000 bytes; later content may have changed.");
             }
+            finding = LinkFinding::Inspected {
+                fields: page.schema.fields.len(),
+                upload: crate::form_task::has_upload_control(&page.schema.fields),
+                followed,
+                redirected: redirect_warning.is_some() || application_redirect_warning.is_some(),
+                obstructed: cleared || !page.walls.is_empty() || link_warning.is_some(),
+                sign_in: page.walls.iter().any(|wall| wall == "login required (page asks for a password)"),
+                verification: page.walls.iter().any(|wall| wall == "captcha present"),
+            };
             Ok((
                 report_inspected_page(message, inspected_url),
                 review || redirect_warning.is_some() || application_redirect_warning.is_some(),
@@ -1257,6 +1297,7 @@ pub(crate) fn start_bound(
         let (message, review) =
             result.unwrap_or_else(|error| (format!("{error} Manual review needed."), true));
         let _ = sender.send(CheckResult {
+            check: LinkCheck {checked_at: crate::now(), finding},
             message,
             review,
             contacts,
@@ -1302,6 +1343,10 @@ pub fn poll(id: &str) -> Result<Option<(String, String, String, bool)>, String> 
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => Some(CheckResult {
+                check: LinkCheck {
+                    checked_at: crate::now(),
+                    finding: LinkFinding::Incomplete,
+                },
                 message: "Application check stopped unexpectedly; manual review needed.".into(),
                 review: true,
                 contacts: Vec::new(),
@@ -1320,31 +1365,26 @@ pub fn poll(id: &str) -> Result<Option<(String, String, String, bool)>, String> 
 }
 
 /// Contacts and inference evidence follow the same stale-result checks.
-pub fn evidence(id: &str) -> Result<(Vec<Value>, Option<Value>), String> {
+pub(crate) fn evidence(id: &str) -> Result<CheckResult, String> {
     let state = STATE.lock().map_err(|_| "Application check unavailable")?;
     if let Some(current) = state.active.as_ref().filter(|task| task.id == id) {
         return current
             .result
             .as_ref()
-            .map(|result| (result.contacts.clone(), result.inference.clone()))
+            .cloned()
             .ok_or_else(|| "Application check is still running".into());
     }
     state
         .completed
         .as_ref()
         .filter(|completed| completed.id == id)
-        .map(|completed| {
-            (
-                completed.result.contacts.clone(),
-                completed.result.inference.clone(),
-            )
-        })
+        .map(|completed| completed.result.clone())
         .ok_or_else(|| "Application check not found".into())
 }
 
 #[cfg(test)]
 fn contacts(id: &str) -> Result<Vec<Value>, String> {
-    evidence(id).map(|(contacts, _)| contacts)
+    evidence(id).map(|result| result.contacts)
 }
 
 /// Returns the optional saved-listing binding retained by the exact active or completed check.
@@ -1368,6 +1408,7 @@ pub(crate) fn listing_binding(id: &str) -> Result<Option<SavedListingBinding>, S
 pub fn invalidate(id: &str) -> Result<(), String> {
     let invalidate = |result: &mut CheckResult| {
         result.message = STALE_CHECK.into();
+        result.check.finding = LinkFinding::Incomplete;
         result.contacts.clear();
         result.inference = None;
     };
@@ -2054,6 +2095,18 @@ mod tests {
 
     #[test]
     fn navigation_errors_expose_only_validated_http_status() {
+        let mut finding = super::LinkFinding::Incomplete;
+        let failure = waypoint_applications::driver::DriverError(
+            "The page returned HTTP 404; manual review is required".into(),
+        );
+        super::failed_navigation(&mut finding, "application page", true, &failure);
+        assert_eq!(
+            finding,
+            super::LinkFinding::Http {
+                status: 404,
+                followed: true
+            }
+        );
         use waypoint_applications::driver::DriverError;
         assert_eq!(
             super::navigation_failure(
@@ -2804,6 +2857,10 @@ mod tests {
         assert_eq!(running["source_route"], false);
         sender
             .send(CheckResult {
+                check: super::LinkCheck {
+                    checked_at: 1700000000,
+                    finding: super::LinkFinding::Incomplete,
+                },
                 message: "Review fictional route".into(),
                 review: true,
                 contacts: Vec::new(),
@@ -2851,6 +2908,7 @@ mod tests {
             listing_binding: Some(super::SavedListingBinding::capture(&job, None, false).unwrap()),
             receiver,
             result: Some(CheckResult {
+                check: super::LinkCheck {checked_at: 1700000000, finding: super::LinkFinding::Incomplete},
                 message: "The application page's fields or review signals changed during the check; inspect it again. Earlier inspection: 8 fields; later inspection: 9 fields. These snapshots may be incomplete. A possible CAPTCHA or verification challenge was observed in at least one inspection. Manual review needed.".into(),
                 review: true,
                 contacts: vec![serde_json::json!({"address":"jobs@example.invalid","source":"page_text"})],
@@ -2880,6 +2938,11 @@ mod tests {
     #[test]
     fn source_route_check_is_bound_to_listing_and_route_on_replay() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
+        #[cfg(all(windows, feature = "sqlcipher"))]
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(all(windows, feature = "sqlcipher"))]
+        let mut ws = waypoint_workspace::Workspace::open_encrypted(dir.path()).unwrap();
+        #[cfg(not(all(windows, feature = "sqlcipher")))]
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
         let target = [waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")];
         let board = "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true";
@@ -2906,6 +2969,13 @@ mod tests {
             listing_binding: Some(super::SavedListingBinding::capture(&job, None, true).unwrap()),
             receiver,
             result: Some(CheckResult {
+                check: super::LinkCheck {
+                    checked_at: 1700000000,
+                    finding: super::LinkFinding::Http {
+                        status: 410,
+                        followed: false,
+                    },
+                },
                 message: "Fictional inspection".into(),
                 review: true,
                 contacts: Vec::new(),
@@ -2917,6 +2987,32 @@ mod tests {
             assert_eq!(result["source_route"], true);
             assert_eq!(result["listing_url"], listing);
             assert_eq!(result["current"], attempt == 0);
+            #[cfg(all(windows, feature = "sqlcipher"))]
+            {
+                drop(ws);
+                ws = waypoint_workspace::Workspace::open_encrypted(dir.path()).unwrap();
+            }
+            let saved = ws.job(&job.id).unwrap().unwrap();
+            let mut response = Vec::new();
+            crate::workspace_read::Read::ListingDescription {
+                job: saved.id,
+                content_hash: saved.content_hash,
+            }
+            .reply(&ws, &mut response)
+            .unwrap();
+            let raw = std::str::from_utf8(&response).unwrap();
+            let details: serde_json::Value =
+                serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+            let checks = details["link_checks"].as_array().unwrap();
+            assert_eq!(checks.len(), 1);
+            assert_eq!(checks[0]["checked_at"], 1700000000);
+            assert_eq!(checks[0]["source_route"], true);
+            assert_eq!(checks[0]["matches_saved"], attempt == 0);
+            if attempt == 0 {
+                assert_eq!(checks[0]["finding"]["status"], 410);
+            } else {
+                assert!(checks[0]["finding"].is_null());
+            }
             if attempt == 0 {
                 let fetcher = waypoint_workspace::StaticFetcher::default().route(
                     board,
@@ -2932,7 +3028,8 @@ mod tests {
     #[test]
     fn changed_listing_is_reported_stale_on_status_and_replay() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
-        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = waypoint_workspace::Workspace::open(dir.path()).unwrap();
         let added = crate::manual_job::add(&mut ws, &serde_json::json!({"url":"https://example.org/old","title":"Role","employer":"Fixture"}), 1).unwrap();
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         let original = ws.job(&id).unwrap().unwrap();
@@ -2951,13 +3048,36 @@ mod tests {
             ),
             receiver,
             result: Some(CheckResult {
+                check: super::LinkCheck {
+                    checked_at: 1700000000,
+                    finding: super::LinkFinding::Incomplete,
+                },
                 message: "3 fields detected on old page".into(),
                 review: true,
                 contacts: vec![serde_json::json!({"address":"old@example.invalid"})],
                 inference: Some(serde_json::json!({"engine":"llama.cpp","stopped":true})),
             }),
         });
-        for attempt in 0..2 {
+        // A failed collection must leave a retryable task without its old evidence.
+        let db = rusqlite::Connection::open(dir.path().join("jobs.sqlite3")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER reject_review BEFORE INSERT ON manual_reviews
+            BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END;",
+        )
+        .unwrap();
+        let failed = crate::application_check_routes::reply(
+            &mut Vec::new(),
+            &ws,
+            "/api/application-check/status",
+            &serde_json::json!({"task_id":"stale-check"}),
+            false,
+        )
+        .unwrap();
+        assert!(failed.is_err());
+        assert!(ws.manual_review(&id).unwrap().is_none());
+        db.execute_batch("DROP TRIGGER reject_review").unwrap();
+        ws.import_job(original.clone()).unwrap();
+        for _ in 0..2 {
             let result = check_status_reply(&mut ws, "stale-check");
             assert_eq!(result["current"], false);
             assert_eq!(result["contacts"], serde_json::json!([]));
@@ -2967,9 +3087,7 @@ mod tests {
                 .unwrap()
                 .contains("listing changed"));
             assert!(!result["result"].as_str().unwrap().contains("3 fields"));
-            if attempt == 0 {
-                ws.import_job(original.clone()).unwrap();
-            }
+            assert!(ws.manual_review(&id).unwrap().is_some());
         }
     }
 
@@ -3001,6 +3119,10 @@ mod tests {
             listing_binding: Some(binding),
             receiver,
             result: Some(CheckResult {
+                check: super::LinkCheck {
+                    checked_at: 1700000000,
+                    finding: super::LinkFinding::Incomplete,
+                },
                 message: "Fictional inspection of the original role".into(),
                 review: true,
                 contacts: vec![serde_json::json!({"address":"old@example.invalid"})],
@@ -3015,6 +3137,16 @@ mod tests {
         );
         assert_eq!(initial["listing_revision"], revision);
         assert_eq!(initial["contacts"][0]["address"], "old@example.invalid");
+        let initial_checks =
+            crate::saved_listing_binding::check_history(&ws, &job, Some(previous)).unwrap();
+        assert_eq!(initial_checks[0]["matches_saved"], true);
+        assert_eq!(initial_checks[0]["source_route"], false);
+        assert!(!serde_json::to_string(&initial_checks)
+            .unwrap()
+            .contains("@"));
+        let revision = ws.manual_review(&id).unwrap().unwrap().revision;
+        assert_eq!(check_status_reply(&mut ws, task), initial);
+        assert_eq!(ws.manual_review(&id).unwrap().unwrap().revision, revision);
         assert!(!initial["inference"].is_null());
         assert_eq!(
             ws.replace_reviewed_description(&id, Some(previous), replacement, "2")
@@ -3035,6 +3167,10 @@ mod tests {
             waypoint_store::ReviewedDescriptionResult::Updated
         );
         assert_eq!(check_status_reply(&mut ws, task), stale);
+        let restored =
+            crate::saved_listing_binding::check_history(&ws, &job, Some(previous)).unwrap();
+        assert_eq!(restored[0]["matches_saved"], false);
+        assert!(restored[0]["finding"].is_null());
     }
 
     #[test]

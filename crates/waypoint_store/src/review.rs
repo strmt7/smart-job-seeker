@@ -1,6 +1,88 @@
 //! Explicit manual-review queue, independent of submission state.
 use crate::{Store, StoreError};
 use rusqlite::{params, OptionalExtension, Row};
+use waypoint_domain::{JobIdentityId, Sha256Digest};
+
+/// Historical browser evidence. No contact values, page text, URLs or delivery authority.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LinkCheck {
+    pub checked_at: i64,
+    pub finding: LinkFinding,
+}
+
+/// A point-in-time observation cannot decide whether a vacancy is open.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LinkFinding {
+    Incomplete,
+    Http {
+        status: u16,
+        followed: bool,
+    },
+    ChangedPosting,
+    Redirected,
+    Inspected {
+        fields: usize,
+        upload: bool,
+        followed: bool,
+        redirected: bool,
+        obstructed: bool,
+        sign_in: bool,
+        verification: bool,
+    },
+}
+
+/// Compare the binding against the current saved listing before display.
+pub struct StoredLinkCheck {
+    pub source_route: bool,
+    pub binding: Option<String>,
+    pub check: LinkCheck,
+}
+
+impl Store {
+    /// Record the latest observation. A repeated collection returns false so
+    /// a retry cannot re-open a review already handled by the user.
+    /// # Errors
+    /// Reports encoding, missing job or storage errors.
+    pub fn save_link_check(
+        &self,
+        job: &JobIdentityId,
+        source_route: bool,
+        binding: &Sha256Digest,
+        receipt: &Sha256Digest,
+        check: &LinkCheck,
+    ) -> Result<bool, StoreError> {
+        let value = serde_json::to_string(check)
+            .map_err(|e| StoreError::ToSqlConversionFailure(Box::new(e)))?;
+        Ok(self.conn.execute(
+            "INSERT INTO link_checks(job_id,source_route,binding,receipt,observation) VALUES(?1,?2,?3,?4,?5)
+             ON CONFLICT(job_id,source_route) DO UPDATE SET binding=excluded.binding,
+             receipt=excluded.receipt, observation=excluded.observation
+             WHERE link_checks.receipt<>excluded.receipt",
+            params![job.as_str(), source_route, binding.as_str(), receipt.as_str(), value],
+        )? == 1)
+    }
+
+    /// Load at most two summaries for one job. Do not copy these into every dashboard row.
+    /// # Errors
+    /// Reports query and observation decoding errors.
+    pub fn link_checks(&self, job: &JobIdentityId) -> Result<Vec<StoredLinkCheck>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT source_route,binding,observation FROM link_checks WHERE job_id=?1 ORDER BY source_route")?;
+        let rows = stmt.query_map([job.as_str()], |row| {
+            let value: String = row.get(2)?;
+            let check = serde_json::from_str(&value).map_err(|e| {
+                StoreError::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
+            })?;
+            Ok(StoredLinkCheck {
+                source_route: row.get(0)?,
+                binding: row.get(1)?,
+                check,
+            })
+        })?;
+        rows.collect()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualReview {
@@ -228,6 +310,88 @@ mod tests {
     use super::*;
     use crate::StoredJob;
     use waypoint_domain::{ApplicationState, JobIdentityId};
+
+    #[test]
+    fn link_checks_keep_each_entry_point_and_rollback_with_review() {
+        let store = Store::in_memory().unwrap();
+        store
+            .conn
+            .execute_batch(
+                r#"
+          INSERT INTO jobs(id,title,employer,location,state)
+              VALUES('saved','Role','Example','Berlin','"shortlisted"');
+          INSERT INTO job_application_routes VALUES ('saved','board','listing','first');
+        "#,
+            )
+            .unwrap();
+        let job = JobIdentityId::new("saved").unwrap();
+        let binding = Sha256Digest::of("revision");
+        let save = |source, time, finding| {
+            store.save_link_check(
+                &job,
+                source,
+                &binding,
+                &Sha256Digest::of(&format!("receipt-{time}")),
+                &LinkCheck {
+                    checked_at: time,
+                    finding,
+                },
+            )
+        };
+        assert!(save(false, 1, LinkFinding::Redirected).unwrap());
+        assert!(save(true, 2, LinkFinding::ChangedPosting).unwrap());
+        assert!(!save(true, 2, LinkFinding::Incomplete).unwrap());
+        let before = store.link_checks(&job).unwrap();
+        assert_eq!(before.len(), 2);
+        assert_eq!(before[1].check.finding, LinkFinding::ChangedPosting);
+        let rollback = store.write_transaction(|| -> Result<(), StoreError> {
+            save(true, 3, LinkFinding::Incomplete)?;
+            store.mark_manual_review(job.as_str(), "Temporary", 3)?;
+            Err(StoreError::InvalidQuery)
+        });
+        assert!(rollback.is_err());
+        assert!(store.manual_review(job.as_str()).unwrap().is_none());
+        assert_eq!(store.link_checks(&job).unwrap()[1].check, before[1].check);
+        let fields = LinkFinding::Inspected {
+            fields: 7,
+            upload: true,
+            followed: true,
+            redirected: false,
+            obstructed: false,
+            sign_in: false,
+            verification: false,
+        };
+        assert!(save(true, 4, fields.clone()).unwrap());
+        store
+            .conn
+            .execute_batch(
+                "
+          UPDATE jobs SET last_seen='new',state='prepared',title=title;
+          UPDATE job_application_routes SET application_url=application_url;
+        ",
+            )
+            .unwrap();
+        let after = store.link_checks(&job).unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[1].check.finding, fields);
+        assert!(after.iter().all(|r| r.binding.is_some()));
+        store
+            .conn
+            .execute_batch("DELETE FROM job_application_routes")
+            .unwrap();
+        let removed = store.link_checks(&job).unwrap();
+        assert!(removed[0].binding.is_some());
+        assert!(removed[1].binding.is_none());
+        store
+            .conn
+            .execute_batch("UPDATE jobs SET title='New role'; UPDATE jobs SET title='Role';")
+            .unwrap();
+        assert!(store
+            .link_checks(&job)
+            .unwrap()
+            .iter()
+            .all(|r| r.binding.is_none()));
+    }
 
     #[test]
     fn migration_preserves_and_accumulates_bounded_review_reasons() {

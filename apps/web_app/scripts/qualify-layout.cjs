@@ -927,7 +927,7 @@ async function checkSavedEmailDownload(address) {
     await page.setViewportSize({width:246,height:844});
     await settle();
     const shortLabels = await page.locator('.mobile-workspace-switch button, .list-jumps button')
-      .evaluateAll(buttons => buttons.length === 6 && buttons.every(button => {
+      .evaluateAll(buttons => buttons.length === 7 && buttons.every(button => {
         const range = document.createRange();
         range.selectNodeContents(button);
         return range.getClientRects().length === 1 && button.scrollWidth <= button.clientWidth + 1;

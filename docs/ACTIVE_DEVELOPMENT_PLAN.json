@@ -2414,6 +2414,7 @@
         "Labeled retrieval and actual-route reachability evidence"
       ],
       "evidence": [
+        "docs/g6/LINK_CHECK_HISTORY_2026-12-29.md",
         "docs/g6/TITLE_ORDER_2026-12-29.md",
         "docs/g6/SETTINGS_NAVIGATION_2026-12-29.md",
         "docs/g6/POSTING_TEXT_FIDELITY_2026-12-29.md",
@@ -2462,8 +2463,9 @@
       "start_requirements": [
         "Read-only discovery and offline development comparisons may use permitted public sources with dated provenance while R02 awaits a separate independent freeze. No candidate queries or employer form actions."
       ],
-      "next_action": "Freeze independent shortened and translated titles, same-title ties, distinct openings, reused forms and changed destinations. Measure the schema 80 upgrade on large workspaces. Grade the additional suggestions and compare review time and errors with the optional title sort. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and upgrade costs with real URL distributions. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
+      "next_action": "Freeze independent shortened and translated titles, same-title ties, distinct openings, reused forms and changed destinations. Grade last link checks against labeled rendered pages for closed, unavailable, sign-in, verification, email-only and usable application paths. Exercise interrupted upgrades. Grade the additional suggestions and compare review time and errors with the optional title sort. Assess review burden and wrong decisions independently of publisher grouping. Grade missing requirements and cross-role contamination on additional text-only and multilingual listings. Carry the identity through rendered capture, import, restart and comparison. Separate denied, uncertain and closed results. Measure false suggestions, remaining missed copies and upgrade costs with real URL distributions. See docs/DEPLOYMENT_PLAN_2026-12-28.md.",
       "completed_scopes": [
+        "29 December: Bound dated listing and application results to their entry points. Verified an encrypted restart and invalidation on a fictional destination change. Upgraded 6,567 real posting records and 512 controls from v79 through v81. Only 256 matching controls requeued.",
         "29 December: Checked 33 catalog links and 20 independently linked pages. Recovered controlled location-prefix misses in both orders. Similar titles first improved controlled ranking but lowered one shortened real title. Preserve default order pending independent review.",
         "29 December: Verified compact settings navigation and six display controls on an encrypted fictional comparison. Reading controls fit ten widths. Reviewer speed and decision accuracy need independent measurement.",
         "29 December: Preserving inline boundaries recovered 453 normalized descriptions, including three split pay figures. Verified 1,195 complete saved descriptions and 1,024 distinct pair reads after reopening. Semantic accuracy remains ungraded.",

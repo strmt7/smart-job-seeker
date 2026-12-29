@@ -8,7 +8,11 @@ const path = require('node:path');
 async function checkOrder(browser, file, result) {
   const asset = name => fs.readFileSync(path.join(__dirname, '../web', name), 'utf8');
   const source = asset('app.js');
-  const functions = ['listingSourceName', 'duplicateBoardEvidence', 'duplicateReviewItem', 'duplicateReview'];
+  const html = asset('index.html');
+  const settings = html.match(/<section id="settings-list"[^>]*hidden>([\s\S]*?)<\/section>/);
+  assert.ok(settings && settings[1].includes('id="display-checkutc"') && settings[1].includes('id="reset-list"'));
+  const functions = ['listingSourceName', 'duplicateBoardEvidence', 'duplicateReviewItem', 'duplicateReview',
+    'linkCheckSummary', 'showLinkChecks'];
   const renderer = functions.map(name => {
     const start = source.indexOf('function ' + name + '(');
     const end = source.indexOf('\n}', start);
@@ -28,7 +32,11 @@ async function checkOrder(browser, file, result) {
     await page.goto('about:blank');
     await page.setContent('<!doctype html><meta charset="utf-8"><style>' + asset('style.css') +
       '</style><style>' + asset('workspace-theme.css') +
-      '</style><section style="max-width:620px;margin:auto;padding:16px"></section>' +
+      '</style><section id="comparisons" style="max-width:620px;margin:auto;padding:16px"></section>' +
+      '<section class="link-checks" style="max-width:620px;margin-inline:auto;padding:16px"></section>' +
+      '<div id="workspace-pane" hidden></div>' +
+      '<div class="settings-content" style="max-width:620px;margin:auto;padding:16px">' +
+      '<section id="settings-list">' + settings[1] + '</section></div><script>' + asset('layout.js') + '</script>' +
       '<script>' + renderer.join('\n') + '</script>');
     const titles = ['Senior C# Engineer II', 'Senior C++ Engineer II – Αθήνα',
       'Senior C++ Engineer II, Graphics', 'Senior C++ Engineer 2'];
@@ -45,7 +53,7 @@ async function checkOrder(browser, file, result) {
         }));
         return {pairs, total:pairs.length, next_cursor:null};
       };
-      document.querySelector('section').append(duplicateReview({id:'main',title:'Sr. C++ Developer 2'},true));
+      document.querySelector('#comparisons').append(duplicateReview({id:'main',title:'Sr. C++ Developer 2'},true));
     }, titles);
     const labels = page.locator('.duplicate-item-info strong');
     const order = page.locator('.comparison-order');
@@ -65,7 +73,7 @@ async function checkOrder(browser, file, result) {
       assert.ok(await page.locator('.duplicate-review,.duplicate-tools,.comparison-order,.duplicate-item > summary')
         .evaluateAll(rows => rows.every(e => e.scrollWidth <= e.clientWidth + 1)));
       if (width === 1440 || width === 320) {
-        await page.locator('section').screenshot({path:file(width + '-order.png'), animations:'disabled'});
+        await page.locator('#comparisons').screenshot({path:file(width + '-order.png'), animations:'disabled'});
       }
       await order.click();
       assert.deepEqual(await bounds(),before);
@@ -73,6 +81,53 @@ async function checkOrder(browser, file, result) {
       result.cases.push(width);
     }
     assert.equal(await page.evaluate(() => window.reads),1);
+    await page.evaluate(() => {
+      showLinkChecks(document.querySelector('.link-checks'),[
+        {source_route:false,checked_at:1700000000,matches_saved:true,
+          finding:{kind:'http',status:410,followed:true}},
+        {source_route:true,checked_at:1700000060,matches_saved:true,
+          finding:{kind:'inspected',fields:8,upload:true,followed:false,redirected:false,
+            sign_in:false,verification:false,obstructed:false}}
+      ]);
+    });
+    const history = page.locator('.link-checks');
+    const stacked = () => history.locator('article').evaluateAll(items =>
+      items.length === 2 && items[0].getBoundingClientRect().bottom <= items[1].getBoundingClientRect().top);
+    for (const width of result.cases) {
+      await page.setViewportSize({width,height:900});
+      assert.equal(await stacked(), width < 552);
+      assert.equal(await history.locator('.check-local:visible').count(),2);
+      assert.equal(await history.locator('.check-utc:visible').count(),0);
+      if (width === 1440 || width === 320) {
+        await history.screenshot({path:file(width + '-links.png')});
+      }
+      const jumps = page.locator('.list-jumps button');
+      assert.equal(await jumps.count(),5);
+      assert.ok(await jumps.evaluateAll(buttons => buttons.every(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return range.getClientRects().length === 1 && button.scrollWidth <= button.clientWidth + 1 &&
+          document.getElementById(button.dataset.jump)?.tagName === 'H3';
+      })));
+      if (width === 1440 || width === 320 || width === 246) {
+        await page.locator('.list-jumps').screenshot({path:file(width + '-shortcuts.png'), animations:'disabled'});
+      }
+      await page.locator('[data-jump="list-checks"]').click();
+      await page.locator('#list-checks:focus').waitFor();
+      await page.locator('#display-stackchecks').check();
+      await page.locator('#display-checkutc').check();
+      await page.evaluate(() => {document.documentElement.dataset.text = 'larger';});
+      assert.equal(await stacked(), true);
+      assert.equal(await history.locator('.check-utc:visible').count(),2);
+      assert.equal(await history.locator('.check-local:visible').count(),0);
+      assert.ok(await history.locator('article,time,p').evaluateAll(nodes =>
+        nodes.every(n => n.scrollWidth <= n.clientWidth + 1)));
+      assert.ok(await page.locator('.display-row').evaluateAll(nodes =>
+        nodes.every(n => n.scrollWidth <= n.clientWidth + 1)));
+      await page.locator('#reset-list').click();
+      assert.equal(await stacked(), width < 552);
+      assert.equal(await history.locator('.check-local:visible').count(),2);
+    }
   } finally {
     await context.close();
   }

@@ -96,6 +96,7 @@
   const listDefaults = Object.freeze({
     ...facts, titles: false, stripes: false, outline: false,
     boldcompany: false, stacked: false, dividers: true,
+    stackchecks: false, checkutc: false,
     listingtools: false, formtools: false, copytools: false, duplicatetools: false,
   });
   const comparisonDefaults = Object.freeze({

@@ -192,6 +192,7 @@
 <button type="button" data-jump="list-layout">Layout</button>
 <button type="button" data-jump="list-details">Details</button>
 <button type="button" data-jump="list-dates">Dates</button>
+<button type="button" data-jump="list-checks">Links</button>
 <button type="button" data-jump="list-menu">Job menu</button>
 </nav>
 <h3 id="list-layout" tabindex="-1">Layout</h3>
@@ -254,6 +255,15 @@
   <input type="checkbox" role="switch" aria-labelledby="list-lastseen-title" aria-describedby="list-lastseen-note" id="display-lastseen">
 </label>
 <p class="footnote">Dates are shown in UTC when available.</p>
+<h3 id="list-checks" tabindex="-1">Link checks</h3>
+<label class="display-row display-toggle">
+  <span><strong id="list-stackchecks-title">Stack link checks</strong><small id="list-stackchecks-note">Show the job listing and application page on separate rows in Job details.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-stackchecks-title" aria-describedby="list-stackchecks-note" id="display-stackchecks">
+</label>
+<label class="display-row display-toggle">
+  <span><strong id="list-checkutc-title">Show check times in UTC</strong><small id="list-checkutc-note">Leave off to use your local time.</small></span>
+  <input type="checkbox" role="switch" aria-labelledby="list-checkutc-title" aria-describedby="list-checkutc-note" id="display-checkutc">
+</label>
 <h3 id="list-menu" tabindex="-1">Job menu</h3>
 <p class="footnote">Choose which sections start open in the three-dot menu. Shared links and checks in progress always appear.</p>
 <label class="display-row display-toggle">

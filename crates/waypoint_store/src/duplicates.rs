@@ -2130,6 +2130,121 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "sqlcipher")]
+    #[ignore = "requires the pinned, private 28 December title projection under target"]
+    fn measure_encrypted_prefix_upgrade() {
+        // Pin only a digest. The source rows and disposable database stay local.
+        const DIGEST: &str = "a908704ebffc9b333fd15a45a64b793ca99d2be7a44109343878241bb2399b96";
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let input = target.join(format!("titles-{DIGEST}.private.json"));
+        let metadata = input.symlink_metadata().unwrap();
+        assert!(metadata.is_file() && metadata.len() == 596626);
+        let bytes = std::fs::read(input).unwrap();
+        assert_eq!(waypoint_domain::sha256_hex(&bytes), DIGEST);
+        let mut rows: Vec<[String; 3]> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(rows.len(), 6567);
+        // Independent scan found no literal prefixes in the original sample.
+        // Add both controls at each point to exercise multiple migration pages.
+        for n in 0..256 {
+            for place in ["Αθήνα", "Berlin"] {
+                rows.push([
+                    format!("Studio {n}"),
+                    format!("{place} – Design Engineer"),
+                    "Αθήνα, Ελλάδα".into(),
+                ]);
+            }
+        }
+        let scratch = tempfile::tempdir_in(target).unwrap();
+        let db = scratch.path().join("upgrade.sqlite3");
+        let open = || {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch("PRAGMA key = 'fictional-test-key'; PRAGMA foreign_keys=ON;")
+                .unwrap();
+            conn
+        };
+        {
+            let mut conn = open();
+            let tx = conn.transaction().unwrap();
+            for migration in &crate::MIGRATIONS[..79] {
+                tx.execute_batch(migration).unwrap();
+            }
+            {
+                let mut insert = tx
+                    .prepare(
+                        r#"INSERT INTO jobs(id,employer,title,location,state)
+                  VALUES(?1,?2,?3,?4,'"discovered"')"#,
+                    )
+                    .unwrap();
+                let mut index = tx
+                    .prepare("INSERT INTO job_employer_indexed(job_id,role_key) VALUES(?1,?2)")
+                    .unwrap();
+                for (i, [company, title, location]) in rows.iter().enumerate() {
+                    let id = format!("j{i:05}");
+                    insert
+                        .execute(params![id, company, title, location])
+                        .unwrap();
+                    let words = title_words(title_without_location(title, location));
+                    index
+                        .execute(params![id, role_key(&employer_words(company), &words)])
+                        .unwrap();
+                }
+            }
+            tx.execute_batch(
+                "INSERT INTO manual_reviews(job_id,reason,updated_at)
+              VALUES('j06567','Review the original',1);",
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        let before = db.metadata().unwrap().len();
+        let conn = open();
+        let start = std::time::Instant::now();
+        let store = Store::migrate(conn).unwrap();
+        let elapsed = start.elapsed();
+        let verify = |store: &Store| {
+            let mut query = store
+                .conn
+                .prepare(
+                    "SELECT j.id FROM jobs j LEFT JOIN job_employer_indexed i
+                ON j.id=i.job_id WHERE i.job_id IS NULL ORDER BY j.id",
+                )
+                .unwrap();
+            let changed = query
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            let expected: Vec<_> = (6567..rows.len())
+                .step_by(2)
+                .map(|i| format!("j{i:05}"))
+                .collect();
+            assert_eq!(changed, expected);
+            assert_eq!(
+                store.manual_reviews().unwrap()[0].reason,
+                "Review the original"
+            );
+            let counts: (usize, usize) = store
+                .conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM jobs), (SELECT COUNT(*) FROM link_checks)",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(counts, (rows.len(), 0));
+        };
+        verify(&store);
+        drop(store);
+        verify(&Store::migrate(open()).unwrap());
+        println!(
+            "v79 upgrade {elapsed:?}, {} rows, 256 requeued, {before} to {} bytes",
+            rows.len(),
+            db.metadata().unwrap().len()
+        );
+        scratch.close().unwrap();
+    }
+
+    #[test]
     #[ignore = "file-backed schema upgrade with 30,000 synthetic saved records"]
     fn measure_hosted_post_upgrade() {
         let root = tempfile::tempdir().unwrap();

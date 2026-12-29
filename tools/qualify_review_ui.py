@@ -186,7 +186,8 @@ def main():
         inputs.extend([REPO / 'tools/qualify_form_development_panel.cjs', corpus])
     elif args.comparison_order:
         inputs.append(script.with_name('qualify-comparison-order.cjs'))
-        inputs.extend(REPO / 'apps/web_app/web' / name for name in ('app.js', 'style.css', 'workspace-theme.css'))
+        inputs.extend(REPO / 'apps/web_app/web' / name for name in
+                      ('index.html', 'layout.js', 'app.js', 'style.css', 'workspace-theme.css'))
     elif args.career_redraw or args.saved_handoff:
         inputs.append(script.with_name('qualify-saved-handoff.cjs' if args.saved_handoff else 'qualify-career-redraw.cjs'))
         inputs.extend(REPO / 'apps/web_app/web' / name for name in
@@ -263,7 +264,8 @@ def main():
             widths = [1440, 1120, 920, 851, 768, 390, 320, 246]
             if (result['exits'] != [0] or result['routes'] or result['cases'] != widths):
                 raise RuntimeError('Incomplete offline comparison evidence')
-            receipt['screenshots'] = {name: digest(folder / name) for name in ('1440-order.png', '320-order.png')}
+            receipt['screenshots'] = {name: digest(folder / name) for name in
+                                      ('1440-order.png', '320-order.png', '1440-links.png', '320-links.png')}
         elif args.restart:
             if (result['exits'] != [0, 0, 0] or len(result['cases']) != 1
                     or result['cases'][0].get('reopened') is not True

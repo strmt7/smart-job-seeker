@@ -293,14 +293,24 @@ fn saved_description(
     ws: &Workspace,
     job: &JobIdentityId,
     hash: Option<&str>,
+    include_checks: bool,
 ) -> Result<Value, RequestError> {
     let saved = ws.job(job)?.ok_or("This listing is no longer saved")?;
     if saved.content_hash.as_deref() != hash {
         return Err("The listing changed. Refresh saved jobs before reading it.".into());
     }
-    let text = ws.job_description(job)?.unwrap_or_default();
+    let description = ws.job_description(job)?;
+    let text = description.as_deref().unwrap_or_default();
     let end = text.floor_char_boundary(text.len().min(crate::manual_job::DESCRIPTION_BYTES));
-    Ok(json!({"job_id":job,"description":&text[..end],"truncated":end<text.len()}))
+    let mut value = json!({"job_id":job,"description":&text[..end],"truncated":end<text.len()});
+    if include_checks {
+        value["link_checks"] = json!(crate::saved_listing_binding::check_history(
+            ws,
+            &saved,
+            description.as_deref()
+        )?);
+    }
+    Ok(value)
 }
 
 impl Read {
@@ -369,7 +379,7 @@ impl Read {
             }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {
-                    saved_description(workspace, &job, content_hash.as_deref())
+                    saved_description(workspace, &job, content_hash.as_deref(), true)
                 })?;
                 crate::json_reply(stream, "200 OK", value);
             }
@@ -387,8 +397,9 @@ impl Read {
                             "This comparison changed. Refresh the list and try again.",
                         ));
                     }
-                    let first = saved_description(workspace, &job, content_hash.as_deref())?;
-                    let second = saved_description(workspace, &other, other_hash.as_deref())?;
+                    let first = saved_description(workspace, &job, content_hash.as_deref(), false)?;
+                    let second =
+                        saved_description(workspace, &other, other_hash.as_deref(), false)?;
                     Ok(json!({"revision":revision, "first":first, "second":second}))
                 })?;
                 crate::json_reply(stream, "200 OK", value);

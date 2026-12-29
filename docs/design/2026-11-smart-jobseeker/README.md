@@ -9,6 +9,7 @@ The [comparison review](../../g6/COMPARING_LISTINGS_2026-12-29.md) covers duplic
 The [description comparison](../../g6/DESCRIPTION_COMPARISON_2026-12-29.md) covers the two saved texts, highlighting and the compiled Windows checks.
 The [settings review](../../g6/SETTINGS_NAVIGATION_2026-12-29.md) covers compact navigation, search by option and description previews.
 The [title order review](../../g6/TITLE_ORDER_2026-12-29.md) covers similar titles, the sort indicator and compact comparison summaries.
+The [link check review](../../g6/LINK_CHECK_HISTORY_2026-12-29.md) covers dated results in Job details, local and UTC times and the stacked view.
 Earlier screenshots below show the design history.
 
 The December workspace redesign adds a dedicated Job details destination,

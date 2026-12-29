@@ -531,6 +531,24 @@ aside>section,.settings-content>section,.settings-content .local-tools { border-
 .selected-actions button:not(.job-primary),.selected-link { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent); }
 .selected-link { display: inline-flex; align-items: center; font-weight: 650; text-decoration: none; }
 .selected-actions button:not(.job-primary):hover:not(:disabled),.selected-link:hover { background: var(--accent-soft); filter: none; }
+.link-checks { margin-block: 16px; container-type: inline-size; }
+.link-checks h3 { margin: 0 0 8px; font-size: 16px; }
+.link-checks-list { display: grid; gap: 8px; }
+@container (min-width: 520px) {
+  html:not([data-stackchecks="true"]) .link-checks-list:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.link-checks-list article {
+  display: grid; align-content: start; gap: 4px; padding: 14px;
+  min-width: 0; overflow-wrap: anywhere;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.link-checks-list strong { font-size: calc(14px + var(--reading-step, 0px)); }
+.link-checks-list time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+html[data-checkutc="true"] .check-local, html:not([data-checkutc="true"]) .check-utc { display: none; }
+.link-checks-list article p { margin: 5px 0 0; font-size: calc(14px + var(--reading-step, 0px)); }
+.link-checks > .footnote { padding: 0; margin-block: 8px 0; color: var(--muted); }
 .selected-description { padding-top: 16px; border-top: 1px solid var(--line); }
 .selected-description h3 { margin: 0 0 8px; font-size: 18px; }
 #job-details-section .selected-description p { margin: 0; white-space: pre-wrap; color: var(--ink); font-size: 14px; }
@@ -856,7 +874,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 .view-feedback button[hidden] { display: none; }
 .view-feedback button,.list-jumps button { background: transparent; padding: 5px 9px; margin: 0; min-height: 32px; border: 0; color: var(--accent); font-size: calc(13px + var(--reading-step,0px)); }
 .view-feedback button:not([hidden]) { text-decoration: underline; text-underline-offset: 3px; }
-.list-jumps { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); min-height: 0; border: 0; margin: 10px 0 0; padding: 3px; border-radius: 10px; background: var(--canvas); }
+.list-jumps { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); min-height: 0; border: 0; margin: 10px 0 0; padding: 3px; border-radius: 10px; background: var(--canvas); }
 .list-jumps button { min-width: 0; margin: 0; font-weight: 600; border-radius: 8px; }
 .list-jumps button:hover { box-shadow: inset 0 0 0 1px var(--line); }
 .list-views button::after {
@@ -872,9 +890,14 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
 @container appearance (max-width: 490px) {
   .list-views { grid-template-columns: minmax(0,1fr); gap: 5px; }
   .list-views button { padding: 8px 10px; }
-  .list-jumps { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .list-jumps button { padding-inline: 3px; }
+  .list-jumps { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .list-jumps button { grid-column: span 2; padding-inline: 3px; }
+  .list-jumps button:nth-last-child(-n+2) { grid-column: span 3; }
   .list-views small { margin-top: 1px; }
+}
+@container appearance (max-width: 230px) {
+  .list-jumps button { grid-column: span 3; }
+  .list-jumps button:last-child { grid-column: 1 / -1; }
 }
 @media (forced-colors: active) {
   .list-views button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
@@ -1008,6 +1031,7 @@ html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-mo
   .job .job-more > summary:active, #job-list-options:active { transform: scale(.96); }
   .duplicate-item[open] > .duplicate-review-pair,
   .duplicate-facts:has(+ [aria-expanded="true"]) :is(.fact-same,.fact-site,.fact-empty),
+  .link-checks:not([hidden]),
   .view-feedback:has(button:not([hidden])) { animation: reveal-section var(--motion-normal) var(--ease-out); }
   html:not([data-motion="reduced"]) .display-toggle input:active::before { width: 21px; }
   html:not([data-motion="reduced"]) .display-toggle input:active:checked::before { transform: translateX(13px); }
