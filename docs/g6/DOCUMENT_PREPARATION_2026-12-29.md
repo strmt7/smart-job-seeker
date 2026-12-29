@@ -21,6 +21,7 @@ There is no background service and no additional inference queue.
 | `/api/preparation/status` | Read the latest batch or one exact request. An empty workspace returns a null batch. Includes the saved draft ID only for a saved or historical result. |
 | `/api/preparation/control` | Send the request ID, exact decimal string revision and `pause`, `resume` or `stop`. Pause and stop let the current draft finish. Stop cancels waiting documents. Late controls cannot overwrite newer work. |
 | `/api/draft/read` | Opening a batch result passes `batch_id` alongside `id` and `draft_id`. Recheck membership, listing, duplicate decisions and candidate context before displaying a current draft. Older documents stay readable. |
+| `/api/preparation/pdf` | Supply the exact `request_id`, job `id`, `draft_id`, `kind`, `task_id` and `document_id` from the row. Read the receipt and verify the stored bytes. Only a current result offers review tools. This read never converts, archives or sends. |
 
 The preferred listing must be selected. Confirmed copies are skipped.
 Conflicting, unresolved or previously attempted groups need review.
@@ -30,6 +31,21 @@ facts before starting and when collecting. Draft review also checks the
 template contents. A changed input cannot silently transfer work to another
 job. A new request may intentionally create a new draft for the same job.
 No document action grants delivery permission.
+
+Schema 84 adds a [draft ownership index](../../crates/waypoint_store/src/preparation_children.sql).
+The workspace checks it even when the draft library omits the batch ID.
+**Save reviewed PDF** still needs a review gesture. An export from a batch
+also requires a request ID. The open workspace collects the completed
+conversion if its tab closes. Publication rechecks eligibility and writes
+the document, receipt and batch link in one transaction. See the
+[recovery sequence](../architecture/APPLICATION_RUNS_2026-12-29.md#reviewed-pdf-recovery).
+
+Status includes `pdf` on each row, either null or the latest export's
+`id`, `task` and `text_matches`. The latter describes the extraction at
+publication. The batch revision orders drafting commands only. A second
+tab can publish a PDF without advancing it. The list compares individual
+rows so an unchanged open review stays in place. The archive and source
+text remain outside this status response.
 
 ## Windows checks
 
@@ -127,6 +143,52 @@ free physical memory sampled across the outer run, including the build,
 was 19,500,765,184 bytes. The local client closed. Strata continued
 serving. This verifies recovery and routing. Document quality and delivery
 were outside this check.
+
+## Reviewed PDF and host checks
+
+The updated [256K run](../g1/STRATA_CONTEXT_2026-12-29.md) repeated
+two-document preparation with a disconnected client. The PDF recovery
+test used a fictional completed conversion to exercise tab loss, reopening
+and a later duplicate decision. A separate test with the installed private
+LibreOffice and extraction runtimes passed in 81.06 seconds. After adding
+the job binding to the publication transaction it passed again in 115.00
+seconds. It exported original and edited text, compared receipts after
+reopening and rejected a stale request. These are separate checks. They
+do not prove one continuous journey.
+
+A cold conversion of a small fictional DOCX took 32.08 seconds on the bulk
+drive, exceeding the earlier 30-second limit. Office now has 90 seconds
+and extraction retains its own 30-second limit. The export test reuses
+its listener and polls once a second after repeated connections failed
+with Windows error 10055. The [Windows connection guidance](https://learn.microsoft.com/en-us/windows/client-management/troubleshoot-tcpip-port-exhaustion)
+and [Office worker discussion](https://github.com/gotenberg/gotenberg/discussions/526)
+informed the checks. The OS error alone cannot establish port exhaustion.
+No Windows network setting was changed.
+
+## PDF ownership and rendered details
+
+The [attachment checks](../architecture/APPLICATION_RUNS_2026-12-29.md#selecting-a-document-for-a-form-or-email)
+use one origin for form and email preparation. A known reviewed export
+needs its own finalized archive. A new copy with identical bytes cannot
+inherit another review. The previous document stays in the library but
+cannot replace the newer batch export. A job-specific template edit must
+retain its own completed receipt. Historical unkeyed files without an
+origin remain a limitation.
+
+Nine store checks covered migration, replacement and rollback. In the
+focused web group 37 tests passed and seven opt-in cases were skipped.
+The cases included tab loss, a later merge, an outdated choice during
+unsent email preparation and the same PDF bytes from separate reviews.
+The Office check above ran separately. No message or application was sent.
+
+At 1,440 × 900 and 390 × 844, `tools/qualify_review_ui.py --review-list`
+reopened a real local batch with four unavailable drafts. A separate
+fictional response exercised the PDF disclosure in the same compiled UI.
+Both widths sent the exact six identifiers, showed the review actions for
+the current CV and removed them for an earlier version. Both screenshots
+were inspected. The test read no real PDF in the browser. The browser
+ran in an isolated AppContainer and exited. All 467 interface tests
+passed after the copy and layout update.
 
 ## Remaining work
 

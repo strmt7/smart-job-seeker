@@ -1,4 +1,6 @@
 //! Single local PDF worker. Never loads PDF bytes into the web server's Python process.
+pub(crate) const WORKER_TIMEOUT_SECONDS: u64 = 30;
+
 #[cfg(not(windows))]
 use std::{
     io::{Read, Seek, SeekFrom, Write},
@@ -301,9 +303,20 @@ fn run(
     {
         let memory_limit = 512 * 1024 * 1024;
         let result = if input_kind == InputKind::Probe {
-            crate::pdf_job::run_setup(&command, memory_limit, 30, limit as usize)?
+            crate::pdf_job::run_setup(
+                &command,
+                memory_limit,
+                WORKER_TIMEOUT_SECONDS,
+                limit as usize,
+            )?
         } else {
-            crate::pdf_job::run(&command, Some(input), memory_limit, 30, limit as usize)?
+            crate::pdf_job::run(
+                &command,
+                Some(input),
+                memory_limit,
+                WORKER_TIMEOUT_SECONDS,
+                limit as usize,
+            )?
         };
         if !result.success {
             let message = String::from_utf8_lossy(&result.stdout);
@@ -350,7 +363,7 @@ fn run_local_worker(
                 return Err("Could not start PDF worker input writer".into());
             }
         };
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(WORKER_TIMEOUT_SECONDS);
     let outcome = loop {
         if probe {
             if let Err(error) = crate::runtime_start::check_shutting_down() {

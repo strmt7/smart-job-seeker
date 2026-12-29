@@ -458,10 +458,6 @@ pub(crate) fn finalized_reviewed_export(
     document_id: &str,
     expected_pdf_hash: Option<&str>,
 ) -> Result<GeneratedEvidence, String> {
-    let (_, info) = attempt_directory_metadata(archive_root(ws)?, job, document_id)?;
-    if info["status"] != "manual_review" {
-        return Err("The reviewed export archive is still awaiting confirmation".into());
-    }
     let pdf = ws
         .document_content(document_id)
         .map_err(|error| error.to_string())?
@@ -469,8 +465,22 @@ pub(crate) fn finalized_reviewed_export(
     if expected_pdf_hash.is_some_and(|expected| expected != waypoint_domain::sha256_hex(&pdf)) {
         return Err("The published PDF changed before archive confirmation".into());
     }
-    let evidence =
-        matching_generated_evidence_for_attempt(ws, job, document_id, &pdf, document_id)?;
+    reviewed_export_evidence(ws, job, document_id, &pdf)
+}
+
+/// Verify the completed archive against the exact bytes selected for attachment.
+/// Does not depend on the position of this export in the history list.
+pub(crate) fn reviewed_export_evidence(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    document_id: &str,
+    pdf: &[u8],
+) -> Result<GeneratedEvidence, String> {
+    let (_, info) = attempt_directory_metadata(archive_root(ws)?, job, document_id)?;
+    if info["status"] != "manual_review" {
+        return Err("The reviewed export archive is still awaiting confirmation".into());
+    }
+    let evidence = matching_generated_evidence_for_attempt(ws, job, document_id, pdf, document_id)?;
     evidence
         .found
         .filter(|_| !evidence.incomplete)

@@ -144,8 +144,15 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value> {
         for doc in &batch.documents {
             let job = ws.job(&doc.job)?;
             let saved = matches!(doc.outcome, Outcome::Saved | Outcome::Historical);
+            let pdf = if saved {
+                ws.prepared_pdf(&doc.task)?.map(|pdf| json!({
+                    "id": pdf.document, "task": pdf.task, "text_matches": pdf.text_matches
+                }))
+            } else {
+                None
+            };
             rows.push(json!({
-                "id": doc.job, "kind": doc.kind, "outcome": doc.outcome,
+                "pdf": pdf, "id": doc.job, "kind": doc.kind, "outcome": doc.outcome,
                 "title": job.as_ref().map(|j| &j.title),
                 "employer": job.as_ref().map(|j| &j.employer),
                 "preferred": doc.preferred, "draft_id": saved.then_some(&doc.task)
@@ -154,6 +161,44 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value> {
         Ok(json!({"batch": {
             "request_id": id, "revision": version.to_string(), "phase": batch.phase, "documents": rows
         }}))
+    })
+}
+
+/// Return the exact reviewed PDF receipt, without exposing sealed text or
+/// pending archival data. Check freshness separately from historical ownership.
+pub(crate) fn pdf(ws: &Workspace, body: &Value) -> Result<Value> {
+    let batch = draft_request_id(&body["request_id"])?.ok_or("Missing batch identifier")?;
+    let draft = draft_request_id(&body["draft_id"])?.ok_or("Missing draft identifier")?;
+    let job =
+        JobIdentityId::new(body["id"].as_str().ok_or("Missing job")?).map_err(|e| e.to_string())?;
+    let kind = body["kind"].as_str().ok_or("Missing document type")?;
+    ws.read_snapshot(|ws| {
+        let pdf = ws.prepared_pdf(&draft)?.ok_or("No reviewed PDF was saved for this draft.")?;
+        if body["document_id"] != pdf.document || body["task_id"] != pdf.task {
+            return Err("The saved PDF changed. Refresh the batch.".into());
+        }
+        let current = current_result(ws, &json!(batch), &job, &draft, kind)?;
+        let saved = ws.reviewed_export_receipt(&pdf.task)?.ok_or("Missing export receipt")?;
+        let receipt: Value = serde_json::from_slice(&saved.outcome)
+            .map_err(|_| "The saved export receipt is unreadable")?;
+        if saved.job_id != job.as_str() || saved.document_id != pdf.document
+            || !saved.provenance_available || receipt["id"] != pdf.document
+            || receipt["job_id"] != job.as_str() || receipt["kind"] != kind
+            || receipt["status"] != "complete"
+            || (receipt["text_check"]["status"] == "matches") != pdf.text_matches
+        {
+            return Err("The saved PDF does not match the selected draft.".into());
+        }
+        let bytes = ws.document_content(&pdf.document)?.ok_or("The saved PDF is unavailable.")?;
+        if waypoint_domain::sha256_hex(&bytes) != pdf.digest {
+            return Err("The saved PDF has changed. Please review it again.".into());
+        }
+        Ok(json!({
+            "id": pdf.document, "task_id": pdf.task, "job_id": job, "kind": kind,
+            "draft_id": draft, "request_id": batch, "current": current,
+            "name": receipt["name"], "text_check": receipt["text_check"],
+            "record_saved": receipt["record_saved"], "draft_provenance_saved": receipt["draft_provenance_saved"]
+        }))
     })
 }
 

@@ -70,6 +70,7 @@ fn attach(
     if !form_review_current(ws, &job, &current.url, current.listing_binding.as_ref())? {
         return Err("Job or destination changed; inspect again".into());
     }
+    crate::attachment_source::check(ws, &current.job_id, document_id)?;
     let live = current
         .driver
         .inspect_current()
@@ -157,12 +158,12 @@ fn attach(
         }
         None => None,
     };
-    let lookup =
-        attempt_record::matching_generated_evidence(ws, &current.job_id, document_id, &bytes)
-            .unwrap_or(attempt_record::GeneratedEvidenceLookup {
-                found: None,
-                incomplete: true,
-            });
+    let lookup = crate::attachment_source::Evidence::default().resolve(
+        ws,
+        &current.job_id,
+        document_id,
+        &bytes,
+    )?;
     let provenance_incomplete = lookup.incomplete;
     let generated_evidence = lookup.found;
     let context_current = generated_evidence.as_ref().is_some_and(|evidence| {
@@ -299,6 +300,8 @@ fn attach(
             return Err(reason.into());
         }
     };
+    // A replacement may have been published while the browser verified this field.
+    crate::attachment_source::check(ws, &current.job_id, document_id)?;
     current.staged_files.push(dir);
     let attachment_result = current
         .driver

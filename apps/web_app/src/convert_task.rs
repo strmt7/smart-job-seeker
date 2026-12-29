@@ -718,7 +718,7 @@ mod tests {
             ConversionKind::PlainText,
         )
         .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(65);
+        let deadline = std::time::Instant::now() + crate::document_convert::CONVERSION_TEST_TIMEOUT;
         loop {
             let result = poll("text-task", &ws).unwrap();
             if result["status"] == "complete" {
@@ -759,7 +759,7 @@ mod tests {
             ConversionKind::PlainText,
         )
         .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(65);
+        let deadline = std::time::Instant::now() + crate::document_convert::CONVERSION_TEST_TIMEOUT;
         loop {
             let result = poll("multipage-text-task", &ws).unwrap();
             if result["status"] == "complete" {
@@ -808,7 +808,7 @@ mod tests {
             ConversionKind::Image,
         )
         .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(65);
+        let deadline = std::time::Instant::now() + crate::document_convert::CONVERSION_TEST_TIMEOUT;
         loop {
             let result = poll("image-task", &ws).unwrap();
             if result["status"] == "complete" {
@@ -843,7 +843,7 @@ mod tests {
             ConversionKind::Docx,
         )
         .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(65);
+        let deadline = std::time::Instant::now() + crate::document_convert::CONVERSION_TEST_TIMEOUT;
         loop {
             let result = poll("fixture-task", &ws).unwrap();
             if result["status"] == "complete" {

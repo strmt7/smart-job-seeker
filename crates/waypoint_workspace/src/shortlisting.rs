@@ -57,6 +57,36 @@ impl Workspace {
         Ok(self.store.preparation_owner(id)?)
     }
 
+    /// Look up the retained parent of a draft, regardless of tab state.
+    pub fn preparation_for_draft(&self, draft: &str) -> Result<Option<String>, WorkspaceError> {
+        Ok(self.store.preparation_for_draft(draft)?)
+    }
+
+    /// Return the current reviewed export linked to this batch draft.
+    pub fn prepared_pdf(
+        &self,
+        draft: &str,
+    ) -> Result<Option<waypoint_store::preparation::PreparedPdf>, WorkspaceError> {
+        Ok(self.store.prepared_pdf(draft)?)
+    }
+
+    /// Resolve a PDF to its original job, regardless of which library view selected it.
+    pub fn pdf_origin(
+        &self,
+        document: &str,
+    ) -> Result<Option<waypoint_store::preparation::PdfOrigin>, WorkspaceError> {
+        Ok(self.store.pdf_origin(document)?)
+    }
+
+    /// Record the PDF in the same writer transaction as the file and any receipt.
+    pub fn record_job_pdf(
+        &self,
+        pdf: waypoint_store::preparation::PublishedPdf<'_>,
+        batch: Option<(&str, &str, &str)>,
+    ) -> Result<(), WorkspaceError> {
+        Ok(self.store.record_job_pdf(pdf, batch)?)
+    }
+
     /// Locate the most recent batch even when its original tab has closed.
     pub fn latest_preparation_id(&self) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.latest_preparation_id()?)

@@ -10,6 +10,7 @@ mod ats_check;
 mod ats_check_routes;
 #[cfg(any(windows, test))]
 mod attachment_mapping;
+mod attachment_source;
 mod attempt_history;
 mod attempt_record;
 mod attempt_review;
@@ -2151,6 +2152,7 @@ fn serve_open_workspace(
     let mut next_email_collect = Instant::now();
     let mut next_draft_save = Instant::now();
     let mut reopening_preparation = true;
+    let mut next_pdf_save = Instant::now();
     let mut next_discovery_collect = Instant::now();
     while !stop.load(std::sync::atomic::Ordering::Acquire) {
         if Instant::now() >= next_discovery_collect {
@@ -2199,6 +2201,16 @@ fn serve_open_workspace(
                 let _ = worker.join();
                 eprintln!("Background duplicate indexing stopped; using idle indexing");
             }
+        }
+        if Instant::now() >= next_pdf_save {
+            next_pdf_save = Instant::now()
+                + match letter_export::collect_prepared(&ws) {
+                    Ok(()) => Duration::from_secs(1),
+                    Err(error) => {
+                        eprintln!("Reviewed PDF could not be collected: {error}");
+                        Duration::from_secs(30)
+                    }
+                };
         }
         if Instant::now() >= next_draft_save {
             let saved = save_completed_draft(&ws).and_then(|_| {

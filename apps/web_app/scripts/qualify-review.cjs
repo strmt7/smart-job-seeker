@@ -120,6 +120,59 @@ async function checkEditors(page, current, screenshot) {
   current.selectionScoped = true;
 }
 
+// Browser-only receipt fixture. Keep it separate from the real stored batch.
+// Serve only these two bound reads and never resolve a preview or start a model.
+function syntheticPdf(job) {
+  const requestId = 'b-' + 'e'.repeat(32);
+  const draft = 'b-' + 'c'.repeat(32);
+  const pdf = {id:'a'.repeat(32), task:'reviewed-' + 'b'.repeat(32), text_matches:true};
+  const row = {id:job.id, title:job.title, employer:job.employer, kind:'cv', draft_id:draft, outcome:'saved', pdf};
+  const batch = {request_id:requestId, revision:'3', phase:'finished', documents:[row]};
+  let reads = 0;
+  return {
+    earlier() { row.outcome = 'historical'; },
+    reads() { return reads; },
+    reply(req, path) {
+      if (path === '/api/preparation/status') {
+        assert.deepEqual(req.postDataJSON(), {});
+        return {batch};
+      }
+      assert.equal(path, '/api/preparation/pdf');
+      assert.deepEqual(req.postDataJSON(), {request_id:requestId, draft_id:draft, id:job.id, kind:row.kind,
+        task_id:pdf.task, document_id:pdf.id});
+      reads++;
+      return {id:pdf.id, task_id:pdf.task, job_id:job.id, kind:row.kind, request_id:requestId,
+        draft_id:draft, current:row.outcome === 'saved', name:'CV-Μηχανικός-InternationalTransportAndEngineeringPartnership.pdf',
+        record_saved:true, draft_provenance_saved:true, text_check:{status:'matches'}};
+    },
+  };
+}
+
+async function checkPdfActions(page, drafts, fixture, width) {
+  const refresh = () => page.evaluate(() => preparationPanel.refresh());
+  await refresh();
+  const toggle = drafts.getByRole('button', {name:'PDF details', exact:true});
+  await toggle.click();
+  const details = drafts.locator('.export-status');
+  for (const name of ['Preview saved PDF','Check page layout','Recheck PDF text','Check CV against job']) {
+    await details.getByRole('button', {name, exact:true}).waitFor();
+  }
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await details.getAttribute('id'), await toggle.getAttribute('aria-controls'));
+  assert.ok(await drafts.evaluate(node => [node, ...node.querySelectorAll('li,.export-status,button,p')].every(
+    item => item.scrollWidth <= item.clientWidth + 1)));
+  await drafts.screenshot({path:file(width + '-pdf.png')});
+  await refresh();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  fixture.earlier();
+  await refresh();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  await toggle.click();
+  await details.getByText('This PDF is an earlier version.', {exact:false}).waitFor();
+  assert.equal(await details.getByRole('button').count(), 0);
+  assert.equal(fixture.reads(), 2);
+}
+
 async function check(browser, server, width, height) {
   const current = {width, height, polls: 0, stops: 0, settled: false};
   result.cases.push(current);
@@ -149,6 +202,7 @@ async function check(browser, server, width, height) {
   const delayed = Promise.withResolvers();
   const releaseBy = setTimeout(delayed.resolve, 6000);
   let finishing = false;
+  let pdfFixture;
   // Interception happens before Chromium applies its per-origin socket pool.
   const connections = Array.from({length: 6}, () => Promise.resolve());
   let next = 0;
@@ -159,6 +213,10 @@ async function check(browser, server, width, height) {
     result.routes.add(routeKey);
     try {
       assert.equal(origin, server.origin);
+      if (reviewList && pdfFixture && ['POST /api/preparation/status','POST /api/preparation/pdf'].includes(routeKey)) {
+        assert.equal(req.headers()['x-workspace-token'], server.token);
+        return await route.fulfill({json:pdfFixture.reply(req, pathname)});
+      }
       if (live) live.observe(req, pathname, current);
       else if (!restart && !reviewList && routeKey === 'POST /api/form/session-status') {
         return await route.fulfill({json: current.settled ? replies.after
@@ -294,6 +352,15 @@ async function check(browser, server, width, height) {
       assert.ok(await drafts.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       await drafts.screenshot({path:file(width + '-drafts.png')});
       current.batchReceipt = true;
+      pdfFixture = syntheticPdf(selected.jobs[0]);
+      try {
+        await checkPdfActions(page, drafts, pdfFixture, width);
+        current.syntheticPdfDetails = true;
+      } finally {
+        pdfFixture = undefined;
+      }
+      await page.evaluate(() => preparationPanel.refresh());
+      await drafts.getByText('Drafting finished · 0 of 4 saved for review').waitFor();
       if (width === 390) {
         await action('clear').click();
         await page.waitForFunction(() => reviewQueueSaved && reviewQueue.length === 0);

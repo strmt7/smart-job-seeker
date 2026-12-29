@@ -182,6 +182,7 @@ impl DraftRequest {
         let mut documents = Vec::with_capacity(self.selected.len());
         let mut total = 0usize;
         for selection in &self.selected {
+            crate::attachment_source::check(ws, &self.job, &selection.document)?;
             let document = ws
                 .document_info(&selection.document)
                 .map_err(|error| error.to_string())?
@@ -248,6 +249,7 @@ impl Preparation {
         let input = &self.request;
         let mut attachments = Vec::new();
         let mut reviews = Vec::new();
+        let evidence = crate::attachment_source::Evidence::default();
         for (selection, info) in input.selected.iter().zip(&bound.documents) {
             let bytes = ws
                 .document_content(&info.id)
@@ -263,8 +265,9 @@ impl Preparation {
                     crate::document_context::verified_visual_review(ws, &input.job, attempt, &bytes)
                 })
                 .transpose()?;
+            let lookup = evidence.resolve(ws, &input.job, &info.id, &bytes)?;
             attachments.push((info.name.clone(), bytes));
-            reviews.push(review);
+            reviews.push((review, lookup));
         }
         let mime = if let Some(sender) = &bound.sender {
             crate::application_email::PreparedApplicationEmail::prepare(
@@ -288,16 +291,14 @@ impl Preparation {
         if mime.is_empty() || mime.len() > DRAFT_BYTES {
             return Err("Email draft exceeds the download size limit".into());
         }
-        let index = (!attachments.is_empty())
-            .then(|| attempt_record::generated_evidence_index(ws, &input.job));
         let mut record =
             AttemptRecord::start_email_draft(ws, &input.job, &self.attempt, self.timestamp)?;
         let mut requirements = ReviewNeeds::default();
         let mut materials = Vec::new();
-        for ((selection, (name, bytes)), review) in
-            input.selected.iter().zip(&attachments).zip(&reviews)
+        for ((selection, (name, bytes)), (review, lookup)) in
+            input.selected.iter().zip(&attachments).zip(reviews)
         {
-            let visual = match (selection.visual.as_deref(), review) {
+            let visual = match (selection.visual.as_deref(), review.as_ref()) {
                 (Some(attempt), Some(review)) => {
                     let file = record.document_visual_evidence(attempt, review)?;
                     record.event(json!({"type":"document_visual_review_linked","time":self.timestamp,"source_attempt":attempt,"file":file,"document":name,"note":"Advisory review, not proof of correctness."}))?;
@@ -309,23 +310,6 @@ impl Preparation {
                     None
                 }
             };
-            let lookup = index
-                .as_ref()
-                .and_then(|index| index.as_ref().ok())
-                .and_then(|index| {
-                    attempt_record::matching_generated_evidence_in_index(
-                        ws,
-                        &input.job,
-                        &selection.document,
-                        bytes,
-                        index,
-                    )
-                    .ok()
-                })
-                .unwrap_or(attempt_record::GeneratedEvidenceLookup {
-                    found: None,
-                    incomplete: true,
-                });
             requirements.evidence_incomplete |= lookup.incomplete;
             if let Some(evidence) = lookup.found {
                 let current = crate::draft_context_digest(ws, &input.job, &evidence.kind)

@@ -20,6 +20,7 @@ pub(crate) fn reply(
 ) -> Option<Result<(), RequestError>> {
     let response = match path {
         "/api/preparation/start" => crate::preparation::start(ws, body),
+        "/api/preparation/pdf" => crate::preparation::pdf(ws, body),
         "/api/preparation/status" => crate::preparation::status(ws, body),
         "/api/preparation/control" => crate::preparation::control(ws, body),
         "/api/draft/start" => draft_start::start(ws, body),

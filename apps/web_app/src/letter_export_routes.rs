@@ -85,7 +85,7 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
         }
         _ => return Err("Invalid export request ID".into()),
     };
-    let (kind, text, digest) = ws.read_snapshot(|ws| -> Result<_, RequestError> {
+    let (kind, text, digest, parent) = ws.read_snapshot(|ws| -> Result<_, RequestError> {
         let job = ws
             .job(&id)
             .map_err(|e| e.to_string())?
@@ -104,9 +104,25 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
                     .into(),
             );
         }
-        Ok((kind, text, digest))
+        let parent = if let Some(task) = draft_identifier()? {
+            let parent = ws.preparation_for_draft(task)?;
+            if let Some(batch) = &parent {
+                if admission.is_none() {
+                    return Err("A batch PDF requires an export request ID.".into());
+                }
+                if !crate::preparation::current_result(ws, &json!(batch), &id, task, kind)? {
+                    return Err(
+                        "The job or its duplicate listings changed. Review the batch again.".into(),
+                    );
+                }
+            }
+            parent
+        } else {
+            None
+        };
+        Ok((kind, text, digest, parent))
     })?;
-    let draft_provenance = match draft_identifier()? {
+    let mut draft_provenance = match draft_identifier()? {
         None => None,
         Some(draft_id) => match load_draft_result(ws, &id, draft_id) {
             Ok(cached) if cached["status"] == "complete" => Some(draft_task::export_provenance(
@@ -122,6 +138,12 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
             Err(error) => return Err(error.into()),
         },
     };
+    if let Some(batch) = parent {
+        let provenance = draft_provenance
+            .as_mut()
+            .ok_or("The saved batch draft is missing.")?;
+        provenance["batch_id"] = json!(batch);
+    }
     let (task_id, request_hash) = match admission {
         Some((task_id, hash)) => (task_id, Some(hash)),
         None => (random_id()?, None),

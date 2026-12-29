@@ -8,6 +8,15 @@ use std::{
     process::{Command, Stdio},
 };
 
+// Includes starting an isolated user profile from cold storage. The worker
+// still exits as soon as the conversion finishes or the workspace shuts down.
+const OFFICE_TIMEOUT_SECONDS: u64 = 90;
+
+#[cfg(test)]
+pub(crate) const CONVERSION_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
+    OFFICE_TIMEOUT_SECONDS + crate::pdf_extract::WORKER_TIMEOUT_SECONDS + 5,
+);
+
 fn checked_office_path(value: &str) -> Result<PathBuf, String> {
     if value.len() > 2048 || value.chars().any(char::is_control) {
         return Err("Choose an existing absolute path to soffice.com".into());
@@ -393,8 +402,9 @@ fn office_to_pdf_using(
         .stderr(Stdio::null());
     #[cfg(windows)]
     {
-        let result = crate::pdf_job::run(&command, None, 768 * 1024 * 1024, 30, 0)
-            .map_err(|e| format!("LibreOffice conversion: {e}"))?;
+        let result =
+            crate::pdf_job::run(&command, None, 768 * 1024 * 1024, OFFICE_TIMEOUT_SECONDS, 0)
+                .map_err(|e| format!("LibreOffice conversion: {e}"))?;
         if !result.success {
             return Err(format!("LibreOffice conversion failed ({:?})", result.code));
         }
@@ -404,7 +414,7 @@ fn office_to_pdf_using(
         let mut child = command
             .spawn()
             .map_err(|e| format!("Could not start LibreOffice: {e}"))?;
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(OFFICE_TIMEOUT_SECONDS);
         loop {
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 if !status.success() {

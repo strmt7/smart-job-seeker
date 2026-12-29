@@ -6944,6 +6944,7 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
       const result = await followLetterExport(completedTask, job);
       task = null;
       showExportedPdf(status, result, completedTask);
+      if (draftId && typeof preparationPanel !== 'undefined') void preparationPanel?.refresh();
       await refreshDocumentLibrary().catch(error => notify(`Saved, but the document list could not refresh: ${error.message}`));
     } catch (error) {
       if (request && error.httpStatus >= 400 && error.httpStatus < 500 && ![408, 429].includes(error.httpStatus)) {
@@ -7018,25 +7019,25 @@ function appendSavedExportRecheck(entry,job,record){if(typeof record.export_docu
  * @returns {void} Replaces the export status with saved PDF evidence and its available review actions.
  */
 function showExportedPdf(panel, result, task) {
-  panel.replaceChildren(element('p', `${result.name} saved under Documents. Review its layout before attaching.`));
+  panel.replaceChildren(element('p', `${result.name} · Saved in Documents`));
   const textStatus = result.text_check?.status;
   if (textStatus === 'matches') {
-    panel.append(element('p', 'Selectable PDF text matched the reviewed draft after whitespace normalization. Review the visual layout.', 'footnote'));
+    panel.append(element('p', 'The PDF text matches your draft, ignoring spacing. Check the layout before attaching it.', 'footnote'));
   } else if (textStatus === 'differs') {
-    panel.append(element('p', 'Selectable PDF text differs from the reviewed draft. Review the PDF and correct it before attaching.', 'review-label'));
+    panel.append(element('p', 'The PDF text differs from your draft. Correct it before attaching the file.', 'review-label'));
   } else if (result.text_check?.reason_code === 'missing_pdf_tools') {
-    panel.append(element('p', 'Selectable PDF text could not be checked. Set up PDF tools in Settings > PDF tools, then use Recheck PDF text. Review the PDF manually before attaching.', 'review-label'));
+    panel.append(element('p', 'PDF text hasn’t been checked. Set up PDF tools in Settings, then choose Recheck PDF text. Inspect the pages before attaching the file.', 'review-label'));
   } else {
-    panel.append(element('p', 'Selectable PDF text could not be checked against the reviewed draft. Review it manually before attaching.', 'review-label'));
+    panel.append(element('p', 'We couldn’t compare the PDF text with your draft. Check each page before attaching it.', 'review-label'));
   }
   if (result.record_saved === true) {
-    panel.append(element('p', 'The reviewed text, PDF, and any selected template were saved in the job’s application records.', 'footnote'));
+    panel.append(element('p', 'The job record includes your reviewed text, PDF and any template you used.', 'footnote'));
     if (result.draft_provenance_saved === true) {
-      panel.append(element('p', 'The original generated draft and its advisory evidence checks were also saved. They do not verify later edits.', 'footnote'));
+      panel.append(element('p', 'It also includes the original draft and its checks. Those checks don’t cover later edits.', 'footnote'));
     } else if (result.draft_provenance_saved === false) {
-      panel.append(element('p', 'The generated draft evidence was unavailable and was not added to the application record.', 'review-label'));
+      panel.append(element('p', 'The original draft checks were unavailable and aren’t in the job record.', 'review-label'));
     }
-    const recheck = element('button', 'Recheck PDF text');
+    const recheck = element('button', 'Recheck PDF text', 'button-secondary');
     const recheckResult = element('p', '', 'review-label');
     recheck.type = 'button';
     recheck.addEventListener('click', async () => {
@@ -7087,7 +7088,7 @@ function showExportedPdf(panel, result, task) {
   }
   const doc = {id: result.id, name: result.name, job_id: result.job_id};
   const preview = element('button', 'Preview saved PDF');
-  const visual = element('button', 'Check page layout');
+  const visual = element('button', 'Check page layout', 'button-secondary');
   preview.type = visual.type = 'button';
   preview.addEventListener('click', () => {
     previewPdf(doc);
@@ -7096,7 +7097,7 @@ function showExportedPdf(panel, result, task) {
   visual.addEventListener('click', () => showDocumentVisual(doc));
   panel.append(preview, visual);
   if (result.kind === 'cv') {
-    const ats = element('button', 'Check CV against job');
+    const ats = element('button', 'Check CV against job', 'button-secondary');
     ats.type = 'button';
     ats.addEventListener('click', () => showAtsCheck(doc));
     panel.append(ats);
@@ -7153,6 +7154,7 @@ async function recoverPendingLetterExport(panel) {
     throw error;
   }
   showExportedPdf(panel, result, pending.task);
+  if (typeof preparationPanel !== 'undefined') void preparationPanel?.refresh();
   await refreshDocumentLibrary().catch(error => notify(`Saved, but the document list could not refresh: ${error.message}`));
   return true;
 }
@@ -16409,7 +16411,7 @@ async function restorePendingReviewWork() {
 void restorePendingReviewWork();
 preparationPanel = createPreparationPanel({
   api, element, newDraftRequestId, setWorkspaceView, updateReviewSelection, notify,
-  openConfirmedSavedJob, showStoredDrafts,
+  openConfirmedSavedJob, showStoredDrafts, showExportedPdf,
 });
 void preparationPanel.refresh();
 

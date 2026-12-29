@@ -237,6 +237,36 @@ fn pending() -> Result<Option<String>, String> {
     Ok(pending_details()?.map(|(id, _)| id))
 }
 
+/// A job-specific edit must have a completed archive for its owning job.
+/// Never mistake an older job edit missing its binding for an ordinary upload.
+pub(crate) fn check_edit_origin(
+    ws: &Workspace,
+    id: &str,
+    pdf: &str,
+    job: Option<&JobIdentityId>,
+) -> Result<(), String> {
+    let saved = published_edit(ws, id)?.ok_or("Missing template edit receipt")?;
+    let owner = job.map(JobIdentityId::as_str);
+    let status = saved
+        .response
+        .get("record_saved")
+        .ok_or("Missing edit status")?;
+    let complete = match owner {
+        Some(_) => status.as_bool() == Some(true),
+        None => status.is_null(),
+    };
+    if saved.response["pdf_id"] != pdf
+        || saved.pending_archive.is_some()
+        || saved
+            .scope
+            .is_some_and(|scope| scope.job_id.as_deref() != owner)
+        || !complete
+    {
+        return Err("Review the original template and save a new PDF for this job.".into());
+    }
+    Ok(())
+}
+
 /// Reads the saved receipt without collecting its pending job record.
 /// Returns None when no published file remains for this task.
 fn published_edit(ws: &Workspace, id: &str) -> Result<Option<CompletedEdit>, String> {
@@ -528,6 +558,18 @@ fn publish_edit(
         let save_error = |error| format!("Could not save edited files; retry status: {error}");
         let saved_docx = docx.map(|bytes| save("docx", bytes)).transpose().map_err(save_error)?;
         let (pdf_id, pdf_name) = save("pdf", pdf).map_err(save_error)?;
+        let pdf_digest = sha256_hex(pdf);
+        if let Some(job) = task.job_id.as_deref() {
+            let job = JobIdentityId::new(job).map_err(|error| error.to_string())?;
+            ws.record_job_pdf(waypoint_store::preparation::PublishedPdf {
+                document: &pdf_id,
+                job: &job,
+                kind: "template",
+                context: task.context_digest.as_deref().ok_or("Missing template context")?,
+                digest: &pdf_digest,
+                text_matches: text_check["status"] == "matches",
+            }, None)?;
+        }
         let pending_archive = task.job_id.as_deref().zip(task.context_digest.as_deref())
             .filter(|_| ws.db_path.is_some())
             .map(|(job, context_digest)| -> Result<_, String> {
@@ -539,7 +581,7 @@ fn publish_edit(
                     docx: saved_docx.as_ref().zip(docx).map(|((id,_), bytes)| ArchiveFile {
                         id: id.clone(), digest: sha256_hex(bytes),
                     }),
-                    pdf: ArchiveFile { id: pdf_id.clone(), digest: sha256_hex(pdf) },
+                    pdf: ArchiveFile { id: pdf_id.clone(), digest: pdf_digest },
                     edits: task.edits.clone(),
                 })
             }).transpose()?;
@@ -1038,6 +1080,8 @@ mod tests {
         assert_eq!(first["status"], "complete");
         assert_eq!(first["record_saved"], false);
         assert_eq!(first["record_retryable"], true);
+        let id = first["pdf_id"].as_str().unwrap();
+        assert!(crate::attachment_source::check(&ws, &job, id).is_err());
         assert_eq!(poll("retry-edit", &ws).unwrap(), first);
         std::fs::remove_file(&archive).unwrap();
         (ws, job, first)
@@ -1054,6 +1098,10 @@ mod tests {
         assert_eq!(recovered["docx_id"], first["docx_id"]);
         assert_eq!(recovered["pdf_id"], first["pdf_id"]);
         assert_eq!(poll("retry-edit", &ws).unwrap(), recovered);
+        let pdf = first["pdf_id"].as_str().unwrap();
+        assert!(crate::attachment_source::check(&ws, &job, pdf).is_ok());
+        let other = JobIdentityId::new("other-job").unwrap();
+        assert!(crate::attachment_source::check(&ws, &other, pdf).is_err());
         assert_eq!(ws.documents().unwrap().len(), 3);
         let attempts = crate::attempt_record::list(&ws, &job).unwrap();
         let attempts = attempts["attempts"].as_array().unwrap();

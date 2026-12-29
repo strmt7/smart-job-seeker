@@ -361,12 +361,21 @@ pub(crate) fn read(ws: &Workspace, body: &Value) -> Result<Value, RequestError> 
     let id = body["draft_id"].as_str().ok_or("missing draft id")?;
     let value = stored(ws, &job, id)?.ok_or("Saved draft not found")?;
     let kind = value["kind"].as_str().ok_or("Saved draft is invalid")?;
+    // A draft selected from the library has the same parent as one opened
+    // directly from the batch. The browser cannot relax its freshness rules.
+    let parent = ws.preparation_for_draft(id)?.map(Value::String);
+    if body
+        .get("batch_id")
+        .is_some_and(|request| Some(request) != parent.as_ref())
+    {
+        return Err("This draft does not belong to the selected batch.".into());
+    }
     let (current, header) = review(
         ws,
         &job,
         kind,
         &value,
-        body.get("batch_id").map(|batch| (batch, id)),
+        parent.as_ref().map(|batch| (batch, id)),
     )?;
     Ok(json!({"current":current,"job":header,"result":value}))
 }

@@ -666,6 +666,10 @@ const MIGRATIONS: &[&str] = &[
      ) STRICT;
      CREATE UNIQUE INDEX preparation_active ON preparation_batches(active) WHERE active=1;
      UPDATE meta SET value='83' WHERE key='schema_version';",
+    // v84. An immutable draft belongs to exactly one preparation, including
+    // selections made before the upgrade. A later export replaces only the
+    // current pointer. All earlier receipts and documents remain intact.
+    include_str!("preparation_children.sql"),
 ];
 
 pub mod archive_history;

@@ -1369,3 +1369,12 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 #preparation-items li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 12px; border-block-start: 1px solid var(--line); }
 #preparation-items li > div { flex: 1 1 16rem; min-width: 0; }
 #preparation-items .footnote { margin: 4px 0 0; padding: 0; font-size: .875rem; }
+#preparation-items li > .export-status:not([hidden]) {
+  flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 14px; border-radius: 10px; background: var(--accent-soft);
+}
+#preparation-items .export-status > p { flex: 1 1 100%; min-width: 0; margin: 0; line-height: 1.45; }
+#preparation-items .export-status > p:first-child { font-weight: 600; }
+#preparation-items .export-status > p:empty { display: none; }
+#preparation-items button { max-width: 100%; white-space: normal; }
+#preparation-items button[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }

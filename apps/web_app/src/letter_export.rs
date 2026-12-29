@@ -329,6 +329,20 @@ fn publish_export(
                 "The job, qualifications, profile or template changed during export; draft and review again",
             )),
         };
+        let parent = task.draft_provenance.as_ref()
+            .and_then(|e| e.get("batch_id").map(|batch| (batch, &e["draft_id"])));
+        let binding = if let Some((batch, draft)) = parent {
+            let request = batch.as_str().ok_or("Invalid preparation identity")?;
+            let draft = draft.as_str().ok_or("Invalid prepared draft identity")?;
+            if !crate::preparation::current_result(ws, batch, job_id, draft, &task.kind)? {
+                return Ok(ExportPublication::Rejected(
+                    "The selection or duplicate listings changed during export. Review the job again.",
+                ));
+            }
+            Some((request, draft))
+        } else {
+            None
+        };
         let Some(pdf_digest) = pdf_digest else {
             return Ok(ExportPublication::Rejected("Exported PDF exceeds 10 MiB"));
         };
@@ -371,7 +385,17 @@ fn publish_export(
             ws.add_reviewed_export_receipt(
                 &task.id, request_hash, job_id, &document_id, task.draft_provenance.is_some(), &bytes,
             )?;
+        } else if binding.is_some() {
+            return Err("A prepared PDF needs a saved export request.".into());
         }
+        ws.record_job_pdf(waypoint_store::preparation::PublishedPdf {
+            document: &document_id,
+            job: job_id,
+            kind: &task.kind,
+            context: &task.digest,
+            digest: &pdf_digest,
+            text_matches: text_check["status"] == "matches",
+        }, binding.map(|(batch, draft)| (batch, draft, task.id.as_str())))?;
         Ok(ExportPublication::Saved(PublishedExport {
             document_id,
             pdf_digest,
@@ -514,6 +538,28 @@ fn finish_receipt(ws: &Workspace, id: &str, request_hash: &str, outcome: &Value)
     }
 }
 
+/// Collect a finished keyed batch export even if its browser tab has closed.
+/// Keep the original poll path for archival recovery and never start another conversion.
+pub(crate) fn collect_prepared(ws: &Workspace) -> Result<(), String> {
+    let ready = TASK
+        .lock()
+        .map_err(|_| "Export state unavailable")?
+        .as_ref()
+        .filter(|t| {
+            t.result.is_some()
+                && t.request_hash.is_some()
+                && t.draft_provenance
+                    .as_ref()
+                    .is_some_and(|p| p["batch_id"].is_string())
+        })
+        .map(|t| (t.id.clone(), t.job_id.clone()));
+    if let Some((id, job)) = ready {
+        let job = JobIdentityId::new(job).map_err(|e| e.to_string())?;
+        poll(&id, ws, Some(&job))?;
+    }
+    Ok(())
+}
+
 /// Returns the running state, cached outcome or saved receipt for export `id`.
 /// A supplied `expected_job` must match before collection or replay.
 /// A database write failure keeps the converted PDF available for retry. An
@@ -559,9 +605,7 @@ pub(crate) fn poll(
                         ws,
                         &job_id,
                         template.as_ref(),
-                        task.request_hash
-                            .as_ref()
-                            .map(|_| export.document_id.as_str()),
+                        Some(&export.document_id),
                         ExportRecord {
                             document_id: &export.document_id,
                             kind: &task.kind,
@@ -810,6 +854,10 @@ mod tests {
     /// Sends one JSON request through the loopback handler for the fixture workspace.
     fn post(ws: &mut Workspace, path: &str, body: &Value) -> Value {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        post_on(&listener, ws, path, body)
+    }
+
+    fn post_on(listener: &TcpListener, ws: &mut Workspace, path: &str, body: &Value) -> Value {
         let port = listener.local_addr().unwrap().port();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
         let body = body.to_string();
@@ -828,15 +876,201 @@ mod tests {
     fn collect(ws: &mut Workspace, path: &str, started: &Value) -> Value {
         let id = started["task_id"].as_str().unwrap();
         let query = json!({"task_id":id});
-        let deadline = Instant::now() + Duration::from_secs(30);
+        // One workspace listener and the browser's polling cadence. The two
+        // serial workers (Office, PDF text) each have their own deadline.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let deadline = Instant::now() + crate::document_convert::CONVERSION_TEST_TIMEOUT;
         loop {
-            let response = post(ws, path, &query);
+            let response = post_on(&listener, ws, path, &query);
             if response["status"] != "running" {
                 return response;
             }
             assert!(Instant::now() < deadline, "{path} timed out");
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    #[cfg(all(windows, feature = "sqlcipher"))]
+    #[test]
+    fn batch_pdf_survives_tab_loss_and_merge_cannot_publish_another_copy() {
+        use waypoint_domain::{ApplicationState, JobIdentityId};
+        use waypoint_store::preparation::{Outcome, Phase};
+
+        let _draft = crate::draft_task::TEST_LOCK.lock().unwrap();
+        let _export = TASK_TEST_LOCK.lock().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open_encrypted(root.path()).unwrap();
+        let add = |ws: &mut Workspace, link: &str| {
+            let job = crate::manual_job::add(
+                ws,
+                &json!({
+                    "url":link, "title":"Analyst", "employer":"Fictional Rail",
+                    "description":"Review the evidence for service changes."
+                }),
+                1,
+            )
+            .unwrap();
+            JobIdentityId::new(job["id"].as_str().unwrap()).unwrap()
+        };
+        let job = add(&mut ws, "https://example.org/first");
+        ws.set_state(&job, ApplicationState::Shortlisted).unwrap();
+        let batch_id = format!("b-{}", crate::random_id().unwrap());
+        crate::preparation::start(
+            &ws,
+            &json!({"request_id":batch_id, "ids":[job], "kind":"cv"}),
+        )
+        .unwrap();
+        let (version, mut batch) = ws.preparation_batch(None).unwrap().unwrap();
+        let draft_id = batch.documents[0].task.clone();
+        let digest = crate::draft_review::draft_context_digest(&ws, &job, "cv").unwrap();
+        let result = json!({"status":"complete","job_id":job,"kind":"cv","digest":digest,
+            "draft":{"kind":"cv","paragraphs":[{"text":"Fictional evidence.","facts":[1]}],"facts":["Fictional evidence."]}});
+        ws.save_generated_draft(
+            &draft_id,
+            &job,
+            "cv",
+            1,
+            &serde_json::to_vec(&result).unwrap(),
+        )
+        .unwrap();
+        batch.phase = Phase::Finished;
+        batch.documents[0].outcome = Outcome::Saved;
+        assert!(ws.save_preparation(version, &batch).unwrap());
+
+        let converted = |task: &str| {
+            let mut evidence = crate::draft_task::export_provenance(
+                &result,
+                &draft_id,
+                job.as_str(),
+                "cv",
+                &digest,
+                "Reviewed text",
+            )
+            .unwrap();
+            evidence["batch_id"] = json!(batch_id);
+            *super::TASK.lock().unwrap() = Some(super::Task {
+                id: task.into(),
+                job_id: job.as_str().into(),
+                request_hash: Some("a".repeat(64)),
+                kind: "cv".into(),
+                digest: digest.clone(),
+                reviewed_text: "Reviewed text".into(),
+                draft_provenance: Some(evidence),
+                result: Some(Ok((
+                    b"%PDF-fictional".to_vec(),
+                    json!({"status":"matches"}),
+                ))),
+            });
+        };
+        let export = format!("reviewed-{}", crate::random_id().unwrap());
+        converted(&export);
+        super::collect_prepared(&ws).unwrap();
+        super::collect_prepared(&ws).unwrap();
+        assert!(super::pending().unwrap().is_none());
+        let published = super::poll(&export, &ws, Some(&job)).unwrap();
+        assert_eq!(published["record_saved"], true, "{published}");
+        assert_eq!(ws.documents().unwrap().len(), 1);
+        drop(ws);
+        *super::COMPLETED.lock().unwrap() = None;
+
+        let mut ws = Workspace::open_encrypted(root.path()).unwrap();
+        let status = crate::preparation::status(&ws, &json!({})).unwrap();
+        let pdf = &status["batch"]["documents"][0]["pdf"];
+        assert_eq!(pdf["id"], published["id"]);
+        assert_eq!(pdf["task"], export);
+        let scope = json!({"request_id":batch_id,"draft_id":draft_id,"id":job,
+            "kind":"cv","document_id":pdf["id"],"task_id":export});
+        let read = crate::preparation::pdf(&ws, &scope).unwrap();
+        assert_eq!(read["current"], true);
+        assert!(read.get("archive_pending").is_none());
+        for key in [
+            "id",
+            "kind",
+            "document_id",
+            "draft_id",
+            "request_id",
+            "task_id",
+        ] {
+            let mut other = scope.clone();
+            other[key] = json!(format!("b-{}", crate::random_id().unwrap()));
+            assert!(crate::preparation::pdf(&ws, &other).is_err(), "{key}");
+        }
+        let document = pdf["id"].as_str().unwrap();
+        let compose = |id: &str| {
+            json!({"id":job, "recipient":"archive@example.invalid",
+            "subject":"Fictional analyst role", "message":"Local test only.", "documents":[id]})
+        };
+        let previous =
+            crate::email_prepare::Preparation::admit(&ws, &compose(document), false).unwrap();
+        let evidence = crate::attachment_source::Evidence::default();
+        assert!(evidence
+            .resolve(&ws, &job, document, b"%PDF-altered")
+            .is_err());
+        let verified = evidence
+            .resolve(&ws, &job, document, b"%PDF-fictional")
+            .unwrap();
+        assert_eq!(verified.found.unwrap().attempt_id, document);
+        assert!(!verified.incomplete);
+
+        // Identical bytes and filename still refer to different reviews.
+        let replacement = format!("reviewed-{}", crate::random_id().unwrap());
+        converted(&replacement);
+        super::collect_prepared(&ws).unwrap();
+        let latest = ws.prepared_pdf(&draft_id).unwrap().unwrap().document;
+        assert_ne!(latest, document);
+        assert!(crate::preparation::pdf(&ws, &scope).is_err());
+        assert!(previous.save(&ws).is_err_and(|e| e.contains("out of date")));
+        assert!(crate::attachment_source::check(&ws, &job, document).is_err());
+        let current =
+            crate::email_prepare::Preparation::admit(&ws, &compose(&latest), false).unwrap();
+        let saved = current.save(&ws).unwrap();
+        assert_eq!(saved.receipt.mime_bytes, saved.mime.len());
+        assert_eq!(saved.receipt.evidence_status(), "linked");
+        let mut scope = scope;
+        scope["document_id"] = json!(latest);
+        scope["task_id"] = json!(replacement);
+        assert_eq!(
+            crate::preparation::pdf(&ws, &scope).unwrap()["current"],
+            true
+        );
+
+        let second = format!("reviewed-{}", crate::random_id().unwrap());
+        converted(&second);
+        let mirror = add(&mut ws, "https://example.org/second");
+        let wrong_job = crate::attachment_source::check(&ws, &mirror, &latest);
+        assert!(wrong_job.is_err_and(|e| e.to_string().contains("another job")));
+        ws.select_duplicate_pair(&job, &mirror).unwrap().unwrap();
+        assert!(ws.decide_duplicate(&job, &mirror, true).unwrap());
+        super::collect_prepared(&ws).unwrap();
+        assert_eq!(
+            super::poll(&second, &ws, Some(&job)).unwrap()["status"],
+            "failed"
+        );
+        assert!(ws.reviewed_export_receipt(&second).unwrap().is_none());
+        assert_eq!(ws.documents().unwrap().len(), 2);
+        assert_eq!(
+            crate::preparation::pdf(&ws, &scope).unwrap()["current"],
+            false
+        );
+        assert!(crate::attachment_source::check(&ws, &job, &latest).is_err());
+        assert!(current.acknowledge(&ws, &saved.receipt).is_err());
+        let library = json!({"id":job,"draft_id":draft_id});
+        assert_eq!(
+            crate::draft_review::read(&ws, &library).unwrap()["current"],
+            false
+        );
+        let stale = json!({"id":job, "draft_id":draft_id, "kind":"cv", "text":"Reviewed text",
+            "context_digest":digest,"reviewed":true,"request_id":crate::random_id().unwrap()});
+        let error = crate::letter_export_routes::reply(
+            &mut Vec::new(),
+            &ws,
+            "/api/letter/export-start",
+            &stale,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert!(error.to_string().contains("duplicate listings"), "{error}");
+        assert!(super::pending().unwrap().is_none());
     }
 
     #[test]
@@ -1884,7 +2118,7 @@ mod tests {
                 digest: digest.clone(),
                 draft_provenance: Some(provenance),
             }).unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            let deadline = std::time::Instant::now() + crate::document_convert::CONVERSION_TEST_TIMEOUT;
             let result = loop {
                 let result = super::poll(label, &ws, None).unwrap();
                 if result["status"] != "running" { break result; }

@@ -80,7 +80,7 @@ sequenceDiagram
 
 The [document batch](../g6/DOCUMENT_PREPARATION_2026-12-29.md) runs
 independently of tab polling. Selection for inspection and selection
-for drafting remain separate. The following path ends at review.
+for drafting remain separate. The drafting path ends at review.
 
 ```mermaid
 flowchart TD
@@ -115,6 +115,81 @@ flowchart TD
 A stop lets the active document settle and cancels the rest. The
 workspace retains the original request identity after completion.
 Completion of a draft does not advance a job to submitted or approved.
+
+### Reviewed PDF recovery
+
+Schema 84 indexes the immutable batch and draft IDs, including drafts
+created under schema 83. A batch row points to its latest reviewed PDF.
+Older exports retain their own documents and receipts. Text review does
+not establish visual correctness or permission to apply.
+
+```mermaid
+sequenceDiagram
+  participant Tab as Batch or draft library
+  participant App as Open workspace
+  participant DB as Encrypted storage
+  participant Worker as Office and PDF tools
+  participant Files as Application records
+  Tab->>App: Save reviewed text with draft ID and fresh request ID
+  App->>DB: Resolve parent, check job, source, candidate and duplicates
+  alt Known identical request
+    DB-->>App: Return original export identity
+  else Current draft
+    App->>Worker: Convert reviewed text and compare extracted text
+    Worker-->>App: PDF bytes and text result
+    Note over App: The open workspace collects even after the tab closes
+    App->>DB: Recheck inputs inside the publication transaction
+    alt Description, destination, duplicate group or source changed
+      App-->>Tab: Refuse publication on status read
+    else Still current
+      App->>DB: Commit PDF, request receipt and draft pointer together
+      App->>Files: Archive original listing, draft, review and PDF
+      Files-->>App: Saved or pending repair
+      App->>DB: Finalize receipt only after archive success
+    end
+  end
+  Tab->>App: Read exact batch, draft, job, kind, export and PDF
+  App->>DB: Check membership, freshness, receipt and content hash
+  App-->>Tab: Review tools, earlier version or refresh required
+```
+
+An application exit during conversion can still lose the in-memory
+worker result. The atomic publication boundary is the recovery point.
+After publication a failed archive can be retried from the receipt
+without changing the original bytes. PDF review and form evidence still
+need to converge on one attempt.
+
+### Selecting a document for a form or email
+
+The document library is shared across jobs. A filename or even a byte
+match cannot identify the intended draft. The [origin lookup](../../apps/web_app/src/attachment_source.rs)
+resolves the selected document in the encrypted store. The form and
+email paths check it again before using that selection.
+
+```mermaid
+flowchart TD
+  Select[Selected PDF and job] --> Owner{Recorded origin}
+  Owner -->|Batch| Active{Latest export for this exact draft and job}
+  Active -->|Yes| Current{Job, duplicate group and inputs current}
+  Active -->|No| Review[Require review]
+  Current -->|No| Review
+  Current -->|Yes| Archive[Check content digest and archived review]
+  Owner -->|Reviewed export| Archive
+  Owner -->|Template edit| Template[Check edit receipt and owner]
+  Owner -->|No recorded origin| Manual[Existing upload and evidence checks]
+  Template --> Check{All applicable checks passed}
+  Archive --> Check
+  Manual --> Check
+  Check -->|No| Review
+  Check -->|Yes| Selected[Selection available for preparation]
+```
+
+A new export stores the job, document type, context and PDF digest with
+the document. Replacing a batch PDF changes only its current pointer.
+Earlier keyed exports retain the job from the old receipt. An older
+job-specific template without a verifiable binding needs a fresh review.
+An older unkeyed PDF with no recoverable identity cannot be given a job
+by guessing from the filename. Selecting a file never creates an approval.
 
 ### Adjacent capabilities
 

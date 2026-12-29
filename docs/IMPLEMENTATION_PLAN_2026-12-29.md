@@ -64,9 +64,13 @@ now survives a new browser session and checks the opening revision at
 inspection start. [Document preparation](g6/DOCUMENT_PREPARATION_2026-12-29.md)
 now survives a disconnected client. The store distinguishes two linked
 listings from a separate same-title job. A merge invalidates pending work.
-The updated runtime saved both documents once and skipped the mirror.
-Next, carry the exact selected job through PDF review and an offline form. Keep this milestone
-open until that journey survives interruption and recovery.
+The [shared Muse run](g1/STRATA_CONTEXT_2026-12-29.md#workspace-checks-with-the-saved-muse-settings)
+saved both drafts once and skipped the mirror. Schema 84 links each
+batch draft to its latest reviewed PDF. Form and email preparation now
+check the selected file against its job and evidence. The conversion,
+tab-loss and attachment checks used separate cases. Next, carry both
+drafts through real conversion, an isolated offline form and the same
+unsent attempt record, then repeat across interruption and recovery.
 
 1. Retain the [two development cases](g6/MULTI_EMPLOYER_RANKING_2026-12-29.md).
    Muse found the correct link after ownership filtering, including a

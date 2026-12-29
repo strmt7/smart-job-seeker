@@ -18,12 +18,12 @@ function renderResult(details) {
   return panel.items.map(item => item.textContent).join(' ');
 }
 
-assert.match(renderResult({draft_provenance_saved: true}), /advisory evidence checks were also saved/);
-assert.match(renderResult({draft_provenance_saved: false}), /generated draft evidence was unavailable/);
+assert.match(renderResult({draft_provenance_saved: true}), /includes the original draft and its checks. Those checks don’t cover later edits/);
+assert.match(renderResult({draft_provenance_saved: false}), /original draft checks were unavailable and aren’t in the job record/);
 for (const [status, expected] of [
-  ['matches', /Selectable PDF text matched/],
-  ['differs', /Selectable PDF text differs/],
-  ['unavailable', /Selectable PDF text could not be checked/],
+  ['matches', /PDF text matches your draft, ignoring spacing. Check the layout before attaching/],
+  ['differs', /PDF text differs from your draft. Correct it before attaching/],
+  ['unavailable', /couldn’t compare the PDF text with your draft. Check each page before attaching/],
 ]) {
   assert.match(renderResult({text_check: {status}}), expected);
 }
